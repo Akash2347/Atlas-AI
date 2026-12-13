@@ -1,0 +1,1538 @@
+"""FastAPI for the React UI and user-scoped SQL-provider selection."""
+from __future__ import annotations
+
+import asyncio
+from dataclasses import dataclass, field
+import json
+import logging
+import os
+from pathlib import Path
+import re
+import secrets
+import threading
+import time
+from typing import Any, Literal
+from uuid import UUID, uuid4
+
+from fastapi import (
+    Cookie,
+    Depends,
+    FastAPI,
+    File,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+)
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
+from memory.chat_history import ChatHistory
+from memory.dashboard_store import DashboardAccessError, DashboardNotFoundError, DashboardStore
+from pydantic import BaseModel, Field, field_validator
+
+from agent.cancellation import cancellation_scope, CancelledGeneration, check_cancelled
+from agent.orchestrator import DataAgent
+from agent.runtime.execution_budget import (
+    active_budget,
+    budgeted_lock,
+    BudgetExceeded,
+    ExecutionBudget,
+)
+from agent.runtime.result_store import ResultStore, ResultUnavailable
+from agent.schemas import ChatResponse
+from auth.user_store import AuthError, UserStore
+from config import (
+    ACTIVE_SPREADSHEET_EXTENSIONS,
+    ANSWER_MODE,
+    DB_PATH,
+    GEMINI_MODEL,
+    LLM_PROVIDER,
+    NVIDIA_MODEL,
+    AMD_API_KEY,
+    AMD_MODEL,
+    OPENAI_API_KEY,
+    OPENAI_MODEL,
+    QWEN_MODEL,
+    RESULT_PAGE_SIZE,
+    SMTP_TIMEOUT_SECONDS,
+    SQL_PROVIDER_MODELS,
+)
+from connectors.connection_diagnostics import diagnose_connection_failure
+from connectors.database_store import DatabaseStore
+from connectors.excel_connector import ExcelConnector
+from connectors.sqlalchemy_connector import database_type_options
+from email_service.account_store import EmailAccountStore
+from email_service.drafter import generate_draft
+from email_service.mailer import build_message, parse_recipients, send_message
+from web_api.formatters import format_answer, public_dashboard, public_result, public_schema
+from web_api.currency import converted_rows, presentation_context
+
+BASE = Path(__file__).resolve().parents[1]
+# Preserve the same on-disk account, chat and connection schema as the old app.
+USERS = UserStore(DB_PATH)
+CHATS = ChatHistory(DB_PATH)
+DBS = DatabaseStore(DB_PATH)
+EMAILS = EmailAccountStore(DB_PATH)
+DASHBOARDS = DashboardStore(DB_PATH)
+RESULTS = ResultStore()
+
+
+def _get_signing_secret() -> str:
+    env = os.getenv("WEB_SESSION_SECRET", "").strip()
+    if env:
+        return env
+    file = Path("data/.web_session_secret")
+    file.parent.mkdir(parents=True, exist_ok=True)
+    if not file.exists():
+        try:
+            with open(file, "x", encoding="utf-8") as handle:
+                handle.write(secrets.token_urlsafe(48))
+            try:
+                os.chmod(file, 0o600)
+            except OSError:
+                pass
+        except FileExistsError:
+            pass
+    return file.read_text(encoding="utf-8").strip()
+
+
+SIGNER = URLSafeTimedSerializer(_get_signing_secret(), salt="analyst-web-auth-v1")
+COOKIE = "analyst_session"
+SESSION_AGE_SECONDS = 60 * 60 * 24 * 7
+COOKIE_SECURE = os.getenv("WEB_SECURE_COOKIES", "false").lower() in {"true", "1", "yes"}
+DEV_ORIGINS = {"http://localhost:5173", "http://127.0.0.1:5173", "https://intake-recognized-truck-thumbnails.trycloudflare.com"}
+ALLOWED_ORIGINS = DEV_ORIGINS | {
+    entry.strip().rstrip("/") for entry in os.getenv("WEB_ORIGINS", "").split(",") if entry.strip()
+}
+
+app = FastAPI(title="AI Data Analyst API", version="1.0.0", docs_url=None, redoc_url=None)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=sorted(ALLOWED_ORIGINS),
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PUT", "DELETE", "PATCH"],
+    allow_headers=["Content-Type"],
+)
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+        origin = request.headers.get("origin")
+        # Same-origin requests are allowed. Cross-origin changes are permitted only
+        # from an explicitly allowed React development or deployment origin.
+        if origin:
+            destination = str(request.base_url).rstrip("/")
+            if origin.rstrip("/") not in ALLOWED_ORIGINS | {destination}:
+                return Response("Origin not allowed", status_code=403)
+        else:
+            # Browser cross-site form submissions usually have Origin. Reject
+            # cross-site Fetch Metadata requests even if Origin was omitted.
+            if request.headers.get("sec-fetch-site", "same-origin") == "cross-site":
+                return Response("Cross-site request rejected", status_code=403)
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+def _current_user(session: str | None = Cookie(None, alias=COOKIE)) -> dict:
+    if not session:
+        raise HTTPException(401, "Please sign in.")
+    try:
+        data = SIGNER.loads(session, max_age=SESSION_AGE_SECONDS)
+        identifier = int(data["user_id"])
+    except (BadSignature, SignatureExpired, KeyError, TypeError, ValueError):
+        raise HTTPException(401, "Your session expired. Please sign in again.")
+    # Look up current user each time; do not trust user data in the signed token.
+    with USERS._connect() as connection:
+        row = connection.execute("SELECT id,name,email FROM users WHERE id = ?", (identifier,)).fetchone()
+    if not row:
+        raise HTTPException(401, "Please sign in again.")
+    return dict(row)
+
+
+def _set_session(response: Response, user: dict):
+    token = SIGNER.dumps({"user_id": user["id"]})
+    response.set_cookie(
+        COOKIE, token, max_age=SESSION_AGE_SECONDS, httponly=True,
+        secure=COOKIE_SECURE, samesite="lax", path="/",
+    )
+
+
+class Credentials(BaseModel):
+    email: str
+    password: str
+
+
+class SignUp(Credentials):
+    name: str
+
+
+class DatabaseInput(BaseModel):
+    label: str
+    host: str
+    port: int = Field(default=0, ge=0, le=65535)
+    username: str
+    password: str
+    database: str
+    dialect: Literal["mssql", "mysql"] = "mssql"
+
+
+class ChatInput(BaseModel):
+    question: str = Field(min_length=1, max_length=6000)
+    chat_id: int | None = None
+    request_id: UUID | None = None
+    resume_id: str | None = Field(default=None, max_length=64)
+    analysis_mode: str = Field(default="exploratory", pattern="^exploratory$")
+
+    @field_validator("analysis_mode", mode="before")
+    @classmethod
+    def legacy_policy(cls, value):
+        return "exploratory" if value == "strict" else value
+
+
+class StopInput(BaseModel):
+    request_id: UUID
+
+
+class ChatRename(BaseModel):
+    title: str = Field(min_length=1, max_length=100)
+
+
+class ModelSelection(BaseModel):
+    provider: str
+    model: str
+
+
+class EmailInput(BaseModel):
+    email: str
+    password: str
+    smtp_host: str = ""
+    smtp_port: int | None = None
+
+
+class EmailSendInput(BaseModel):
+    chat_id: int
+    message_id: int
+    sender_id: int
+    recipients: str
+    subject: str
+    body: str
+    attach_excel: bool = True
+
+
+class DashboardPatchInput(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=180)
+    description: str | None = Field(default=None, max_length=1000)
+    filters: list[dict[str, Any]] | None = None
+    layout: list[dict[str, Any]] | None = None
+    widgets: list[dict[str, Any]] | None = None
+    display_currency: str | None = Field(default=None, max_length=16)
+    rate_date: str | None = Field(default=None, max_length=16)
+    change_summary: str = Field(default="Updated dashboard configuration", max_length=300)
+
+
+class DashboardRefreshInput(BaseModel):
+    widget_id: str | None = None
+    filters: list[dict[str, Any]] | None = None
+    changed_filter_ids: list[str] | None = None
+    bypass_cache: bool = False
+    request_version: int | None = None
+
+
+class DashboardWidgetAddInput(BaseModel):
+    question: str = Field(min_length=2, max_length=1000)
+    widget_type: Literal["kpi", "chart", "table"] | None = None
+    preferred_chart_type: str | None = None
+
+
+class DashboardDrilldownInput(BaseModel):
+    dimension_column: str = Field(min_length=1, max_length=128)
+    dimension_value: Any
+
+
+class DashboardPermissionInput(BaseModel):
+    target_user_id: int
+    role: Literal["viewer", "editor"] = "viewer"
+
+
+class SchemaLayoutInput(BaseModel):
+    scope_key: str = Field(default="all", min_length=1, max_length=180)
+    layout_version: int = Field(default=1, ge=1, le=100)
+    positions: dict[str, dict[str, float]] = Field(default_factory=dict)
+    viewport: dict[str, float] | None = None
+    left_open: bool = True
+    right_open: bool = True
+    view_mode: Literal["relationships", "focus", "overview"] = "relationships"
+    hidden_ids: list[str] = Field(default_factory=list, max_length=2000)
+    collapsed_ids: list[str] = Field(default_factory=list, max_length=2000)
+
+
+@dataclass
+class Workspace:
+    authorization_context: str = "local"
+    sql_provider: str = LLM_PROVIDER
+    sql_model: str = NVIDIA_MODEL
+    connectors: dict[str, Any] = field(default_factory=dict)
+    sheets: dict[str, Any] = field(default_factory=dict)
+    agent: DataAgent | None = None
+    # RUN lock: serializes long agent work (chat answers, schema refresh). Page
+    # endpoints (overview, data sources, files) must NOT wait on it, otherwise
+    # switching tabs during a long query would freeze those pages.
+    lock: threading.RLock = field(default_factory=threading.RLock)
+    # STATE lock: guards connectors/sheets/agent pointer. Held only briefly.
+    state_lock: threading.RLock = field(default_factory=threading.RLock)
+    # Separate lock: stopping must never wait for the running SQL/model worker.
+    active_lock: threading.Lock = field(default_factory=threading.Lock)
+    active_requests: dict[str, threading.Event] = field(default_factory=dict)
+
+    schema_progress: dict = field(default_factory=lambda: {
+        "status": "idle",
+        "component": "",
+        "detail": "Waiting to inspect schema",
+    })
+
+
+_workspaces: dict[int, Workspace] = {}
+_workspaces_lock = threading.Lock()
+
+
+def workspace(user_id: int) -> Workspace:
+    with _workspaces_lock:
+        if user_id not in _workspaces:
+            selection = USERS.sql_selection(user_id)
+            _workspaces[user_id] = Workspace(authorization_context=str(user_id),
+                                              sql_provider=selection["provider"], sql_model=selection["model"])
+        return _workspaces[user_id]
+
+
+def agent_for(ws: Workspace) -> DataAgent:
+    with ws.state_lock:
+        if ws.agent is None or ws.agent.llm_provider != ws.sql_provider or ws.agent.sql_model != ws.sql_model:
+            # Snapshots: an in-flight request keeps a consistent view even if
+            # the user connects or removes a source from another tab.
+            ws.agent = DataAgent(
+                sql_connectors=dict(ws.connectors),
+                excel_sources=dict(ws.sheets),
+                llm_provider=ws.sql_provider,
+                sql_model=ws.sql_model,
+                authorization_context=ws.authorization_context,
+            )
+        return ws.agent
+
+
+def _owned_chat(chat_id: int, user: dict):
+    if not CHATS.chat_belongs_to(chat_id, user["id"]):
+        raise HTTPException(404, "Chat not found.")
+
+
+def _chat_messages(chat_id: int, user: dict) -> list[dict]:
+    _owned_chat(chat_id, user)
+    return CHATS.get_messages(chat_id, user["id"])
+
+
+def _user_chat_list(user_id: int):
+    return [dict(record) for record in CHATS.get_chats(user_id)]
+
+
+@app.get("/api/health")
+def health():
+    return {"status": "ok", "models": {
+        "sql": {"provider": LLM_PROVIDER, "model": SQL_PROVIDER_MODELS.get(LLM_PROVIDER, "")},
+        "schema": QWEN_MODEL,
+    }, "providers": {"nvidia": bool(os.getenv("NVIDIA_API_KEY", "").strip() and NVIDIA_MODEL),
+                   "gemini": bool(os.getenv("GEMINI_API_KEY", "").strip() and GEMINI_MODEL),
+                   "amd": bool(AMD_API_KEY and AMD_MODEL)}, "process_id": os.getpid()}
+@app.get("/api/auth/me")
+def whoami(user: dict = Depends(_current_user)):
+    return {"user": user}
+
+
+@app.post("/api/auth/signup")
+def signup(data: SignUp, response: Response):
+    try:
+        user, is_first = USERS.create_user(data.name, data.email, data.password)
+        if is_first:
+            CHATS.claim_orphan_chats(user["id"])
+    except AuthError as exc:
+        raise HTTPException(400, str(exc))
+    _set_session(response, user)
+    return {"user": user}
+
+
+_login_attempts: dict[str, list[float]] = {}
+_login_lock = threading.Lock()
+
+
+@app.post("/api/auth/login")
+def login(data: Credentials, request: Request, response: Response):
+    client = request.client.host if request.client else "unknown"
+    now = time.time()
+    with _login_lock:
+        recent = [t for t in _login_attempts.get(client, []) if now - t < 120]
+        if len(recent) >= 10:
+            raise HTTPException(429, "Too many attempts. Please try again later.")
+        _login_attempts[client] = recent
+    try:
+        user = USERS.authenticate(data.email, data.password)
+    except AuthError as exc:
+        with _login_lock:
+            _login_attempts.setdefault(client, []).append(now)
+        raise HTTPException(401, str(exc))
+    with _login_lock:
+        _login_attempts.pop(client, None)
+    _set_session(response, user)
+    return {"user": user}
+
+
+@app.post("/api/auth/logout")
+def logout(response: Response):
+    response.delete_cookie(COOKIE, path="/")
+    return {"ok": True}
+
+
+@app.get("/api/overview")
+def overview(user: dict = Depends(_current_user)):
+    ws = workspace(user["id"])
+    with ws.state_lock:
+        _restore_sheets(ws, user["id"])
+        connections = list(ws.connectors.values())
+        sheets = list(ws.sheets)
+        agent = ws.agent
+        selection = {"provider": ws.sql_provider, "model": ws.sql_model}
+    try:
+        stats = dict(agent.schema_understanding_status) if agent else {}
+    except RuntimeError:  # status dict is being updated by a running worker
+        stats = {}
+    # Count tables without fetching contents; errors do not break the dashboard.
+    table_count = 0
+    for connector in connections:
+        try:
+            table_count += len(connector.get_tables())
+        except Exception:
+            pass
+    return {
+        "connected_databases": len(connections), "table_count": table_count,
+        "loaded_sheets": len(sheets), "saved_chats": len(_user_chat_list(user["id"])),
+        "provider": selection["provider"], "model": selection["model"],
+        "models": {"sql": selection, "schema": QWEN_MODEL},
+        "available_models": SQL_PROVIDER_MODELS,
+        "provider_status": {"nvidia": bool(os.getenv("NVIDIA_API_KEY", "").strip() and SQL_PROVIDER_MODELS["nvidia"]),
+                            "gemini": bool(os.getenv("GEMINI_API_KEY", "").strip() and SQL_PROVIDER_MODELS["gemini"]),
+                            "amd": bool(AMD_API_KEY and AMD_MODEL),
+                            "openai": bool(OPENAI_API_KEY and OPENAI_MODEL)},
+        "schema_status": stats,
+        "sources": [{"id": c.connection_id, "label": c.label, "kind": c.dialect} for c in connections]
+                    + [{"id": k, "label": k, "kind": "file"} for k in sheets],
+    }
+
+
+@app.get("/api/model")
+def model_selection(user: dict = Depends(_current_user)):
+    return USERS.sql_selection(user["id"])
+
+
+@app.put("/api/model")
+def update_model_selection(selection: ModelSelection, user: dict = Depends(_current_user)):
+    provider = selection.provider.strip().lower()
+    model = selection.model.strip()
+    try:
+        saved = USERS.set_sql_selection(user["id"], provider, model)
+    except AuthError as exc:
+        raise HTTPException(400, str(exc))
+    ws = workspace(user["id"])
+    with ws.state_lock:
+        ws.sql_provider, ws.sql_model = saved["provider"], saved["model"]
+        ws.agent = None
+    logging.getLogger("atlas.pipeline").info("ai_provider_selected provider=%s model=%s user_id=%s",
+                                             saved["provider"], saved["model"], user["id"])
+    return saved
+
+
+@app.get("/api/model/health")
+def model_health(provider: str = Query(default="", min_length=0), user: dict = Depends(_current_user)):
+    selected = (provider.strip().lower() or USERS.sql_selection(user["id"])["provider"])
+    if selected == "amd":
+        from agent.gemini_qwen_pipeline import AMDTokenLabClient, ModelGatewayError
+        try:
+            return {"provider": selected, **AMDTokenLabClient().check_connection()}
+        except ModelGatewayError as exc:
+            return {"provider": selected, "configured": exc.category != "configuration",
+                    "reachable": False, "error": exc.category}
+    if selected == "openai":
+        from agent.gemini_qwen_pipeline import ModelGatewayError, OpenAIClient
+        try:
+            return {"provider": selected, **OpenAIClient().check_connection()}
+        except ModelGatewayError as exc:
+            return {"provider": selected, "configured": exc.category != "configuration",
+                    "reachable": False, "error": exc.category}
+    if selected not in SQL_PROVIDER_MODELS:
+        raise HTTPException(400, "Unknown AI provider.")
+    return {"provider": selected,
+            "configured": bool(SQL_PROVIDER_MODELS[selected] and os.getenv(f"{selected.upper()}_API_KEY", "").strip()),
+            "reachable": None, "detail": "Connectivity check is only available for AMD Token Lab."}
+
+
+@app.get("/api/database-types")
+def available_database_types(user: dict = Depends(_current_user)):
+    return database_type_options()
+
+
+@app.get("/api/databases")
+def databases(user: dict = Depends(_current_user)):
+    ws = workspace(user["id"])
+    with ws.state_lock:
+        active = set(ws.connectors)
+    entries = [{**row, "connected": row["id"] in active} for row in DBS.list_connections(user["id"])]
+    return entries
+
+
+@app.post("/api/databases")
+def database_add(payload: DatabaseInput, user: dict = Depends(_current_user)):
+    row = None
+    try:
+        row = DBS.add_connection(user["id"], payload.label, payload.host, payload.port,
+                                 payload.username, payload.password, payload.database, dialect=payload.dialect)
+        connector = DBS.build_connector(user["id"], row["id"])
+        connector.test_connection()
+    except AuthError as exc:
+        raise HTTPException(400, str(exc))
+    except Exception as exc:
+        # The saved record can be retried later; never expose the original DSN or password.
+        reason = diagnose_connection_failure(exc)
+        if row is None:
+            raise HTTPException(422, reason) from exc
+        return {**row, "connected": False, "warning": f"Saved but not connected. {reason}"}
+    ws = workspace(user["id"])
+    with ws.state_lock:
+        ws.connectors[row["id"]] = connector
+        ws.agent = None
+    return {**row, "connected": True}
+
+
+@app.post("/api/databases/{connection_id}/connect")
+def database_connect(connection_id: str, user: dict = Depends(_current_user)):
+    try:
+        connector = DBS.build_connector(user["id"], connection_id)
+        connector.test_connection()
+    except AuthError as exc:
+        raise HTTPException(404, str(exc))
+    except Exception as exc:
+        raise HTTPException(422, diagnose_connection_failure(exc)) from exc
+    ws = workspace(user["id"])
+    with ws.state_lock:
+        ws.connectors[connection_id] = connector
+        ws.agent = None
+    return {"ok": True}
+
+
+@app.post("/api/databases/{connection_id}/disconnect")
+def database_disconnect(connection_id: str, user: dict = Depends(_current_user)):
+    # Avoid letting a user disconnect an unknown record belonging to someone else.
+    DBS.get_credentials(user["id"], connection_id)
+    ws = workspace(user["id"])
+    with ws.state_lock:
+        old_connector = ws.connectors.pop(connection_id, None)
+        if old_connector and hasattr(old_connector, "close"):
+            old_connector.close()
+        ws.agent = None
+    return {"ok": True}
+
+
+@app.delete("/api/databases/{connection_id}")
+def database_delete(connection_id: str, user: dict = Depends(_current_user)):
+    if connection_id == "env":
+        raise HTTPException(400, "The configured connection is managed in your .env file.")
+    DBS.delete_connection(user["id"], connection_id)
+    ws = workspace(user["id"])
+    with ws.state_lock:
+        old_connector = ws.connectors.pop(connection_id, None)
+        if old_connector and hasattr(old_connector, "close"):
+            old_connector.close()
+        ws.agent = None
+    return {"ok": True}
+
+
+# Uploaded spreadsheets persist privately under a per-user directory, and are
+# lazily loaded in the current server process upon first use.
+UPLOAD_ROOT = Path(os.getenv("ATLAS_UPLOAD_DIRECTORY", "data/web_uploads"))
+MAX_UPLOAD_BYTES = 15 * 1024 * 1024
+
+
+def _uploaded_files(user_id: int):
+    user_dir = UPLOAD_ROOT / str(user_id)
+    return sorted([p for p in user_dir.iterdir() if p.is_file() and p.suffix.lower() in {".csv", ".xlsx", ".xls"}]) if user_dir.exists() else []
+
+
+def _restore_sheets(ws: Workspace, user_id: int):
+    with ws.state_lock:
+        if ws.sheets:
+            return
+        for path in _uploaded_files(user_id):
+            if path.suffix.lower() not in ACTIVE_SPREADSHEET_EXTENSIONS:
+                continue  # Preserve unsupported historical uploads.
+            try:
+                ws.sheets.update(ExcelConnector(path).load_all())
+            except Exception:
+                continue
+
+
+@app.get("/api/files")
+def files_list(user: dict = Depends(_current_user)):
+    ws = workspace(user["id"])
+    with ws.state_lock:
+        _restore_sheets(ws, user["id"])
+        names = list(ws.sheets)
+    return {"files": [{"filename": path.name, "size": path.stat().st_size,
+                       "supported": path.suffix.lower() in ACTIVE_SPREADSHEET_EXTENSIONS} for path in _uploaded_files(user["id"])],
+            "sheets": names}
+
+
+@app.post("/api/files")
+async def file_upload(file: UploadFile = File(...), user: dict = Depends(_current_user)):
+    original = Path(file.filename or "upload").name
+    extension = Path(original).suffix.lower()
+    if extension not in ACTIVE_SPREADSHEET_EXTENSIONS:
+        raise HTTPException(400, "Please upload an Excel workbook (.xlsx or .xls) or CSV file (.csv).")
+    data = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise HTTPException(413, "File exceeds the 15 MB upload limit.")
+    normalized = re.sub(r"[^a-zA-Z0-9_.-]", "_", Path(original).stem)[:55] or "dataset"
+    user_dir = UPLOAD_ROOT / str(user["id"])
+    user_dir.mkdir(parents=True, exist_ok=True)
+    path = user_dir / f"{normalized}_{uuid4().hex[:8]}{extension}"
+    path.write_bytes(data)
+    try:
+        sheets = ExcelConnector(path).load_all()
+    except Exception:
+        path.unlink(missing_ok=True)
+        raise HTTPException(422, "Unable to read the spreadsheet. Check its file format.")
+    ws = workspace(user["id"])
+    with ws.state_lock:
+        # After a server restart nothing is loaded yet. Restore earlier uploads
+        # first, otherwise the new file would hide them until the next restart.
+        _restore_sheets(ws, user["id"])
+        ws.sheets.update(sheets)
+        ws.agent = None
+    return {"filename": path.name, "sheets": list(sheets)}
+
+
+@app.delete("/api/files/{filename}")
+def file_delete(filename: str, user: dict = Depends(_current_user)):
+    if Path(filename).name != filename:
+        raise HTTPException(400, "Invalid filename.")
+    directory = UPLOAD_ROOT / str(user["id"])
+    path = directory / filename
+    if not path.is_file():
+        raise HTTPException(404, "File not found.")
+    path.unlink()
+    ws = workspace(user["id"])
+    with ws.state_lock:
+        ws.sheets = {}
+        _restore_sheets(ws, user["id"])
+        ws.agent = None
+    return {"ok": True}
+
+
+@app.get("/api/chats")
+def chats_list(user: dict = Depends(_current_user)):
+    return _user_chat_list(user["id"])
+
+
+@app.post("/api/chats")
+def chat_create(user: dict = Depends(_current_user)):
+    chat_id = CHATS.create_chat("New conversation", user["id"])
+    return {"id": chat_id, "title": "New conversation"}
+
+
+@app.get("/api/chats/{chat_id}")
+def chat_get(chat_id: int, user: dict = Depends(_current_user)):
+    messages = _chat_messages(chat_id, user)
+    ws = workspace(user["id"])
+    cached_schema = getattr(ws.agent, "_schema", None) if ws.agent else None
+    from agent.dashboard.orchestrator import DashboardOrchestrator
+    hydrator = DashboardOrchestrator(None, store=DASHBOARDS, result_store=RESULTS)
+    serialized = []
+    for idx, msg in enumerate(messages):
+        raw_result = msg.get("result")
+        if isinstance(raw_result, dict) and isinstance(raw_result.get("dashboard"), dict):
+            dash_id = raw_result["dashboard"].get("dashboard_id")
+            if dash_id:
+                try:
+                    persisted_dash = DASHBOARDS.get_dashboard(str(dash_id), user["id"])
+                    hydrated_dash = hydrator.hydrate_dashboard(persisted_dash, user["id"], schema=cached_schema)
+                    raw_result = {**raw_result, "dashboard": hydrated_dash}
+                except (DashboardAccessError, DashboardNotFoundError):
+                    raw_result = {k: v for k, v in raw_result.items() if k != "dashboard"}
+        pub_res = public_result(raw_result)
+        if (
+            idx == len(messages) - 1
+            and msg.get("role") == "assistant"
+            and isinstance(pub_res, dict)
+            and not pub_res.get("follow_up_suggestions")
+            and isinstance(raw_result, dict)
+            and not raw_result.get("error")
+        ):
+            prev_user_q = next(
+                (str(m.get("content", "")) for m in reversed(messages[:idx]) if m.get("role") == "user"),
+                "",
+            )
+            if prev_user_q:
+                from agent.followup_suggestions import generate_follow_up_suggestions
+                prior_hist = [
+                    {"role": m["role"], "content": m["content"], "result": m.get("result")}
+                    for m in messages[: max(0, idx - 1)][-8:]
+                ]
+                pub_res["follow_up_suggestions"] = generate_follow_up_suggestions(
+                    prev_user_q,
+                    str(msg.get("content") or ""),
+                    raw_result,
+                    schema=cached_schema,
+                    history=prior_hist,
+                )
+        serialized.append({
+            "id": msg["id"],
+            "role": msg["role"],
+            "content": msg["content"],
+            "result": pub_res,
+            "created_at": msg["created_at"],
+        })
+    return {"id": chat_id, "messages": serialized}
+
+
+@app.patch("/api/chats/{chat_id}")
+def chat_rename(chat_id: int, payload: ChatRename, user: dict = Depends(_current_user)):
+    _owned_chat(chat_id, user)
+    CHATS.rename_chat(chat_id, payload.title)
+    return {"ok": True}
+
+
+@app.delete("/api/chats/{chat_id}")
+def chat_delete(chat_id: int, user: dict = Depends(_current_user)):
+    _owned_chat(chat_id, user)
+    CHATS.delete_chat(chat_id)
+    return {"ok": True}
+
+
+@app.get("/api/schema")
+async def schema_get(
+    refresh: bool = False,
+    user: dict = Depends(_current_user),
+):
+    ws = workspace(user["id"])
+
+    ws.schema_progress = {
+        "status": "running",
+        "component": "schema",
+        "detail": "Starting schema inspection...",
+    }
+
+    def run():
+        with ws.lock:
+            _restore_sheets(ws, user["id"])
+            agent = agent_for(ws)
+
+            def on_progress(component, phase, detail):
+                ws.schema_progress = {
+                    "status": "running",
+                    "component": component,
+                    "phase": phase,
+                    "detail": detail,
+                }
+
+            agent.activity_callback = on_progress
+
+            try:
+                schema = (
+                    agent.refresh_schema()
+                    if refresh
+                    else agent.build_schema_context()
+                )
+
+                result = {
+                    "schema": public_schema(schema),
+                    "status": agent.schema_understanding_status,
+                    "errors": agent.schema_errors,
+                }
+
+                ws.schema_progress = {
+                    "status": "completed",
+                    "component": "schema",
+                    "detail": "Schema is ready",
+                }
+
+                return result
+
+            except Exception:
+                ws.schema_progress = {
+                    "status": "error",
+                    "component": "schema",
+                    "detail": "Schema building failed",
+                }
+                raise
+
+            finally:
+                agent.activity_callback = None
+
+    return await asyncio.to_thread(run)
+
+
+@app.get("/api/schema/progress")
+async def schema_progress_get(
+    user: dict = Depends(_current_user),
+):
+    ws = workspace(user["id"])
+    return dict(ws.schema_progress)
+
+
+@app.get("/api/schema/layout")
+def schema_layout_get(
+    scope_key: str = Query(default="all", min_length=1, max_length=180),
+    user: dict = Depends(_current_user),
+):
+    saved = DASHBOARDS.get_schema_layout(user["id"], scope_key)
+    return saved or {"scope_key": scope_key, "positions": {}}
+
+
+@app.put("/api/schema/layout")
+def schema_layout_put(
+    payload: SchemaLayoutInput,
+    user: dict = Depends(_current_user),
+):
+    # Strictly sanitize coordinates to finite numbers; never touches database schema metadata.
+    clean_positions: dict[str, dict[str, float]] = {}
+    for node_id, pos in list(payload.positions.items())[:1000]:
+        if isinstance(pos, dict) and isinstance(pos.get("x"), (int, float)) and isinstance(pos.get("y"), (int, float)):
+            x, y = float(pos["x"]), float(pos["y"])
+            if abs(x) < 1e7 and abs(y) < 1e7:
+                clean_positions[str(node_id)[:240]] = {"x": round(x, 2), "y": round(y, 2)}
+    clean_viewport = None
+    if isinstance(payload.viewport, dict):
+        vx, vy, vz = payload.viewport.get("x"), payload.viewport.get("y"), payload.viewport.get("zoom")
+        if all(isinstance(v, (int, float)) for v in (vx, vy, vz)):
+            clean_viewport = {"x": round(float(vx), 2), "y": round(float(vy), 2), "zoom": max(0.1, min(4.0, round(float(vz), 4)))}
+    saved = DASHBOARDS.save_schema_layout(
+        user["id"],
+        payload.scope_key,
+        {
+            "scope_key": payload.scope_key,
+            "layout_version": int(payload.layout_version),
+            "positions": clean_positions,
+            "viewport": clean_viewport,
+            "left_open": bool(payload.left_open),
+            "right_open": bool(payload.right_open),
+            "view_mode": payload.view_mode,
+            "hidden_ids": [str(i)[:240] for i in payload.hidden_ids[:2000]],
+            "collapsed_ids": [str(i)[:240] for i in payload.collapsed_ids[:2000]],
+        },
+    )
+    return saved
+
+@app.post("/api/chat/stop")
+def chat_stop(payload: StopInput, user: dict = Depends(_current_user)):
+    """Stop only the requesting user's matching active chat request."""
+    ws = workspace(user["id"])
+    with ws.active_lock:
+        event = ws.active_requests.get(str(payload.request_id))
+    if event is not None:
+        event.set()
+    return {"ok": True, "stopped": event is not None}
+
+
+@app.post("/api/chat/ask")
+async def chat_ask(payload: ChatInput, user: dict = Depends(_current_user)):
+    """SSE events: progress, answer, error. The model and SQL always run locally.
+
+    A stream closes after the answer. The React client reads it incrementally.
+    """
+    response_started = time.perf_counter()
+    if payload.chat_id is not None:
+        _owned_chat(payload.chat_id, user)
+    ws = workspace(user["id"])
+    user_id = user["id"]
+    loop = asyncio.get_running_loop()
+    queue: asyncio.Queue = asyncio.Queue()
+    request_id = str(payload.request_id or uuid4())
+    cancel_event = threading.Event()
+    request_budget = ExecutionBudget.configured()
+    request_budget.request_id = request_id
+    with ws.active_lock:
+        if request_id in ws.active_requests:
+            raise HTTPException(409, "This request is already running.")
+        ws.active_requests[request_id] = cancel_event
+
+    def send(event: str, data: dict):
+        if event == "answer":
+            with request_budget.stage("result_serialization"):
+                encoded = json.dumps(data, default=str)
+        else:
+            encoded = json.dumps(data, default=str)
+        if not loop.is_closed():
+            loop.call_soon_threadsafe(queue.put_nowait, (event, encoded))
+
+    def execute():
+        budget_token = active_budget.set(request_budget)
+        try:
+            with cancellation_scope(cancel_event):
+                with budgeted_lock(ws.lock, request_budget):
+                    check_cancelled()
+                    _restore_sheets(ws, user_id)
+                    check_cancelled()
+                    with ws.state_lock:
+                        has_sources = bool(ws.connectors or ws.sheets)
+                    if not has_sources:
+                        send("error", {"message": "Connect a database or upload a file to ask questions."})
+                        return
+                    chat_id = payload.chat_id or CHATS.create_chat(payload.question[:80], user_id)
+                    if payload.chat_id is not None:
+                        current = CHATS.get_messages(chat_id, user_id)
+                        history = [{"role": m["role"], "content": m["content"],
+                                    "result": m.get("result"), "plan": m.get("plan")} for m in current[-8:]]
+                        if not current:
+                            CHATS.rename_chat(chat_id, payload.question[:80])
+                    else:
+                        history = []
+                    check_cancelled()
+                    CHATS.add_message(chat_id, "user", payload.question)
+                    agent = agent_for(ws)
+                    agent.activity_callback = lambda component, phase, detail: send("progress", {
+                        "component": component, "phase": phase, "detail": detail,
+                    })
+                    try:
+                        active_chat_dash = DASHBOARDS.get_latest_for_chat(chat_id, user_id)
+                        plan, result, timing = agent.ask(
+                            payload.question, history, analysis_scope=str(chat_id), authorization=str(user_id),
+                            resume_id=payload.resume_id, mode=payload.analysis_mode,
+                            chat_id=chat_id, request_id=request_id,
+                            dashboard_store=DASHBOARDS, active_dashboard=active_chat_dash)
+                        check_cancelled()
+                        if result.get("error"):
+                            answer = getattr(plan, "answer", "The analysis could not complete.")
+                            CHATS.add_message(chat_id, "assistant", answer, result=result, plan=plan)
+                            send("error", {"chat_id": chat_id, "message": answer, "result": public_result(result),
+                                           "code": (result.get("error") or {}).get("code", "QUERY_WORKFLOW_FAILED")})
+                            return
+                        conversion = result.get("currency_conversion")
+                        conversion_limits = []
+                        if not conversion and not result.get("dashboard"):
+                            conversion, conversion_limits = presentation_context(result, payload.question, history)
+                        if conversion_limits:
+                            result["limitations"] = list(dict.fromkeys((result.get("limitations") or []) + conversion_limits))
+                        display_result = dict(result)
+                        if conversion:
+                            result["column_semantics"] = conversion["column_semantics"]
+                            display_result["column_semantics"] = conversion["column_semantics"]
+                            display_result["rows"] = result.get("display_rows") or converted_rows(result.get("rows") or [], conversion)
+                            display_result["currency_conversion"] = conversion
+                            result["currency_conversion"] = conversion
+                            result["display_rows"] = display_result["rows"]
+                        if isinstance(plan, ChatResponse):
+                            # ResultInterpreter validates answer and description separately; only the
+                            # direct answer belongs in the chat message above the result view.
+                            answer = plan.answer
+                        else:
+                            answer = format_answer(display_result, payload.question)
+                        if not result.get("follow_up_suggestions") and not result.get("error") and not result.get("dashboard"):
+                            from agent.followup_suggestions import generate_follow_up_suggestions
+                            result["follow_up_suggestions"] = generate_follow_up_suggestions(
+                                payload.question,
+                                answer,
+                                display_result,
+                                schema=getattr(agent, "_schema", None),
+                                history=history,
+                            )
+                        elapsed_ms = round((time.perf_counter() - response_started) * 1000)
+                        result.setdefault("performance", {})["response_time_ms"] = elapsed_ms
+                        check_cancelled()
+                        persisted_result = result
+                        if isinstance(result.get("dashboard"), dict) and result["dashboard"].get("dashboard_id"):
+                            # Store compact dashboard reference in message history; live version/rows hydrate from DashboardStore + ResultStore.
+                            dash_ref = {
+                                "dashboard_id": result["dashboard"]["dashboard_id"],
+                                "title": result["dashboard"].get("title"),
+                                "version": result["dashboard"].get("version"),
+                            }
+                            persisted_result = {**result, "dashboard": dash_ref}
+                        CHATS.add_message(chat_id, "assistant", answer, result=persisted_result, plan=plan)
+                        messages = CHATS.get_messages(chat_id, user_id)
+                        msg_id = messages[-1]["id"]
+                        if isinstance(result.get("dashboard"), dict) and result["dashboard"].get("dashboard_id"):
+                            try:
+                                DASHBOARDS.link_message(str(result["dashboard"]["dashboard_id"]), user_id, chat_id, msg_id)
+                            except Exception:
+                                pass
+                        send("answer", {"chat_id": chat_id, "message_id": msg_id,
+                                        "answer": answer, "result": public_result(result)})
+                    except CancelledGeneration:
+                        send("cancelled", {})
+                    except BudgetExceeded as exc:
+                        send("error", {"chat_id": chat_id, "message": str(exc), "code": exc.code,
+                                       "stage": exc.stage or request_budget.failure_stage,
+                                       "remaining_budget": request_budget.remaining if request_budget.timeout_seconds is not None else None})
+                    
+                    except Exception as exc:
+                        if cancel_event.is_set():
+                            send("cancelled", {})
+                        else:
+
+                            logger = logging.getLogger(__name__)
+                            error_type = type(exc).__name__
+                            error_id = uuid4().hex[:10]
+
+                            # Always record the error type and reference.
+                            # Do not expose raw SQL or credentials to the UI.
+                            logger.error(
+                                "Atlas AI request failed | id=%s | type=%s",
+                                error_id,
+                                error_type,
+                            )
+
+                            # Enable only for local debugging:
+                            # ATLAS_DEBUG_ERRORS=1
+                            # Tracebacks can contain SQL and data values.
+                            if os.getenv("ATLAS_DEBUG_ERRORS") == "1":
+                                logger.exception(
+                                    "Atlas AI diagnostic traceback | id=%s",
+                                    error_id,
+                                )
+
+                            if isinstance(exc, UnboundLocalError):
+                                explanation = (
+                                    "An internal query-processing error occurred."
+                                )
+                            elif isinstance(exc, (ValueError, KeyError)):
+                                explanation = (
+                                    "The query plan could not be validated "
+                                    "against the available data."
+                                )
+                            else:
+                                explanation = (
+                                    "The analysis failed during planning "
+                                    "or execution. Check the backend error log."
+                                )
+
+                            explanation += f" Reference: {error_id}"
+
+                            CHATS.add_message(
+                                chat_id,
+                                "assistant",
+                                "⚠️ " + explanation,
+                            )
+                            send(
+                                "error",
+                                {
+                                    "chat_id": chat_id,
+                                    "message": explanation,
+                                },
+                            )
+
+                    finally:
+                        agent.activity_callback = None
+        except CancelledGeneration:
+            send("cancelled", {})
+        except BudgetExceeded as exc:
+            send("error", {"chat_id": payload.chat_id, "message": str(exc), "code": exc.code,
+                           "stage": exc.stage or request_budget.failure_stage,
+                           "remaining_budget": request_budget.remaining if request_budget.timeout_seconds is not None else None})
+        except Exception as exc:
+            logging.getLogger(__name__).error("chat_worker_failed error_type=%s", type(exc).__name__)
+            send("error", {"chat_id": payload.chat_id, "message": "The request could not complete.", "code": "REQUEST_FAILED"})
+        finally:
+            active_budget.reset(budget_token)
+            with ws.active_lock:
+                ws.active_requests.pop(request_id, None)
+            send("end", {})
+
+    task = asyncio.create_task(asyncio.to_thread(execute))
+
+    async def events():
+        try:
+            while True:
+                try:
+                    event, data = await asyncio.wait_for(queue.get(), timeout=min(15.0, max(0.01, request_budget.remaining)))
+                except asyncio.TimeoutError:
+                    if request_budget.remaining <= 0:
+                        cancel_event.set()
+                        data = json.dumps({"chat_id": payload.chat_id, "message": "The request deadline expired. Pending work was cancelled.",
+                                           "code": "ANALYSIS_DEADLINE", "stage": request_budget.failure_stage or request_budget.current_stage, "remaining_budget": 0})
+                        yield f"event: error\ndata: {data}\n\n"
+                        break
+                    yield ": heartbeat\n\n"
+                    progress = json.dumps({"component": request_budget.current_stage, "phase": "running",
+                        "detail": f"{request_budget.current_stage.replace('_', ' ').capitalize()} is running; {int(time.monotonic() - request_budget.started)} seconds elapsed. You can cancel this analysis."})
+                    yield f"event: progress\ndata: {progress}\n\n"
+                    continue
+                if event == "end":
+                    break
+                yield f"event: {event}\ndata: {data}\n\n"
+            if task.done():
+                await task
+        finally:
+            # Browser navigation/AbortController disconnects the stream.
+            # Signal the worker even if no explicit /api/chat/stop arrived.
+            if not task.done():
+                cancel_event.set()
+
+    return StreamingResponse(events(), media_type="text/event-stream", headers={"X-Accel-Buffering": "no"})
+
+
+@app.get("/api/results/{result_id}")
+def result_page(result_id: str, page: int = Query(1, ge=1), page_size: int = Query(RESULT_PAGE_SIZE, ge=1, le=500), user: dict = Depends(_current_user)):
+    try:
+        return RESULTS.page(result_id, user["id"], page=page, page_size=page_size)
+    except ResultUnavailable as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+@app.get("/api/results/{result_id}/export")
+def result_export(result_id: str, user: dict = Depends(_current_user)):
+    try:
+        # Check ownership/expiry before committing streaming headers.
+        RESULTS.page(result_id, user["id"], page_size=1)
+    except ResultUnavailable as exc:
+        raise HTTPException(404, str(exc)) from exc
+    async def chunks():
+        iterator = RESULTS.csv_chunks(result_id, user["id"])
+        try:
+            for chunk in iterator:
+                yield chunk
+        finally:
+            iterator.close()
+    return StreamingResponse(chunks(), media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="atlas-result-{result_id}.csv"', "X-Accel-Buffering": "no"})
+
+
+# =============================================================================
+# NATIVE BI DASHBOARD ENDPOINTS (OWNER / ROLE AUTHORIZED)
+# =============================================================================
+
+def _dashboard_orchestrator(ws: Workspace):
+    from agent.dashboard.orchestrator import DashboardOrchestrator
+    agent = agent_for(ws)
+    return agent, DashboardOrchestrator(agent.pipeline, store=DASHBOARDS, result_store=RESULTS)
+
+
+@app.get("/api/dashboards")
+def dashboards_list(chat_id: int | None = Query(default=None), user: dict = Depends(_current_user)):
+    return DASHBOARDS.list_dashboards(user["id"], chat_id=chat_id)
+
+
+_dashboard_refresh_lock = threading.Lock()
+_active_dashboard_refreshes: dict[tuple[int, str], threading.Event] = {}
+
+
+@app.get("/api/dashboards/{dashboard_id}")
+def dashboard_get(dashboard_id: str, version: int | None = Query(default=None, ge=1), user: dict = Depends(_current_user)):
+    try:
+        record = DASHBOARDS.get_dashboard(dashboard_id, user["id"], version=version)
+    except DashboardAccessError as exc:
+        raise HTTPException(403, str(exc)) from exc
+    except DashboardNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    ws = workspace(user["id"])
+    cached_schema = getattr(ws.agent, "_schema", None) if ws.agent else None
+    from agent.dashboard.orchestrator import DashboardOrchestrator
+    hydrated = DashboardOrchestrator(None, store=DASHBOARDS, result_store=RESULTS).hydrate_dashboard(
+        record, user["id"], schema=cached_schema
+    )
+    return public_dashboard(hydrated)
+
+
+@app.patch("/api/dashboards/{dashboard_id}")
+def dashboard_patch(dashboard_id: str, payload: DashboardPatchInput, user: dict = Depends(_current_user)):
+    from agent.dashboard.orchestrator import DashboardOrchestrator
+    from web_api.currency import currency_code as _currency_code
+
+    has_structural_edit = any(
+        val is not None for val in (payload.title, payload.description, payload.filters, payload.layout, payload.widgets)
+    )
+    try:
+        # Fast, zero-SQL presentation-only currency switch (user-scoped, viewer+ allowed!)
+        if payload.display_currency is not None:
+            norm_curr = _currency_code(payload.display_currency)
+            if not norm_curr:
+                raise HTTPException(400, f"Unsupported currency code: {payload.display_currency}")
+            DASHBOARDS.set_user_currency_preference(
+                dashboard_id, user["id"], norm_curr, rate_date=payload.rate_date
+            )
+            if not has_structural_edit:
+                current = DASHBOARDS.get_dashboard(dashboard_id, user["id"])
+                hydrated = DashboardOrchestrator(None, store=DASHBOARDS, result_store=RESULTS).hydrate_dashboard(current, user["id"])
+                return public_dashboard(hydrated)
+
+        current = DASHBOARDS.get_dashboard(dashboard_id, user["id"])
+        next_widgets = None
+        if payload.widgets is not None:
+            by_id = {w["id"]: w for w in current["widgets"]}
+            merged = []
+            for incoming in payload.widgets:
+                wid = str(incoming.get("id") or "")
+                base = dict(by_id.get(wid, {}))
+                if not base:
+                    continue
+                for safe_key in ("title", "description", "widget_type", "visualization", "config", "layout"):
+                    if safe_key in incoming and incoming[safe_key] is not None:
+                        base[safe_key] = incoming[safe_key]
+                merged.append(base)
+            next_widgets = merged
+        updated = DASHBOARDS.update_dashboard(
+            dashboard_id,
+            user["id"],
+            title=payload.title,
+            description=payload.description,
+            filters=payload.filters,
+            layout=payload.layout,
+            widgets=next_widgets,
+            change_summary=payload.change_summary,
+        )
+    except DashboardAccessError as exc:
+        raise HTTPException(403, str(exc)) from exc
+    except DashboardNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    hydrated = DashboardOrchestrator(None, store=DASHBOARDS, result_store=RESULTS).hydrate_dashboard(updated, user["id"])
+    return public_dashboard(hydrated)
+
+
+@app.post("/api/dashboards/{dashboard_id}/refresh")
+async def dashboard_refresh(dashboard_id: str, payload: DashboardRefreshInput, user: dict = Depends(_current_user)):
+    try:
+        DASHBOARDS.authorize(dashboard_id, user["id"], required_role="viewer")
+    except DashboardAccessError as exc:
+        raise HTTPException(403, str(exc)) from exc
+    ws = workspace(user["id"])
+    req_id = uuid4().hex[:12]
+    refresh_key = (user["id"], str(dashboard_id))
+    cancel_event = threading.Event()
+
+    # Cancel any earlier in-flight filter refresh for this user+dashboard so rapid clicks never queue up.
+    if payload.widget_id is None:
+        with _dashboard_refresh_lock:
+            previous = _active_dashboard_refreshes.get(refresh_key)
+            if previous is not None:
+                previous.set()
+            _active_dashboard_refreshes[refresh_key] = cancel_event
+
+    def run():
+        try:
+            with ws.state_lock:
+                _restore_sheets(ws, user["id"])
+                agent, orch = _dashboard_orchestrator(ws)
+                cached_schema = getattr(agent, "_schema", None)
+            # Reuse cached physical schema (enrich=False: never trigger Qwen enrichment on filter clicks).
+            schema = cached_schema if isinstance(cached_schema, dict) and (cached_schema.get("sql") or cached_schema.get("excel")) else agent.build_schema_context(enrich=False)
+            agent.pipeline.sql_connectors = agent.sql_connectors
+            agent.pipeline.excel_sources = agent.excel_sources
+            with cancellation_scope(cancel_event):
+                return orch.refresh_dashboard(
+                    dashboard_id,
+                    user["id"],
+                    schema,
+                    widget_id=payload.widget_id,
+                    filters=payload.filters,
+                    changed_filter_ids=payload.changed_filter_ids,
+                    bypass_cache=payload.bypass_cache,
+                    request_id=req_id,
+                    request_version=payload.request_version,
+                    cancel_event=cancel_event,
+                )
+        finally:
+            if payload.widget_id is None:
+                with _dashboard_refresh_lock:
+                    if _active_dashboard_refreshes.get(refresh_key) is cancel_event:
+                        _active_dashboard_refreshes.pop(refresh_key, None)
+
+    try:
+        refreshed = await asyncio.to_thread(run)
+    except CancelledGeneration:
+        return {"dashboard_id": dashboard_id, "stale": True, "request_version": payload.request_version}
+    except DashboardAccessError as exc:
+        raise HTTPException(403, str(exc)) from exc
+    except DashboardNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    if refreshed.get("stale"):
+        return {"dashboard_id": dashboard_id, "stale": True, "request_version": payload.request_version}
+    return public_dashboard(refreshed)
+
+
+@app.post("/api/dashboards/{dashboard_id}/widgets")
+async def dashboard_add_widget(dashboard_id: str, payload: DashboardWidgetAddInput, user: dict = Depends(_current_user)):
+    try:
+        DASHBOARDS.authorize(dashboard_id, user["id"], required_role="editor")
+    except DashboardAccessError as exc:
+        raise HTTPException(403, str(exc)) from exc
+    ws = workspace(user["id"])
+
+    def run():
+        with ws.lock:
+            _restore_sheets(ws, user["id"])
+            agent, orch = _dashboard_orchestrator(ws)
+            schema = agent.build_schema_context(enrich=True)
+            agent.pipeline.sql_connectors = agent.sql_connectors
+            agent.pipeline.excel_sources = agent.excel_sources
+            return orch.add_widget_to_dashboard(
+                dashboard_id,
+                user["id"],
+                payload.question,
+                schema,
+                widget_type=payload.widget_type,
+                preferred_chart_type=payload.preferred_chart_type,
+            )
+
+    try:
+        updated = await asyncio.to_thread(run)
+    except DashboardAccessError as exc:
+        raise HTTPException(403, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return public_dashboard(updated)
+
+
+@app.post("/api/dashboards/{dashboard_id}/widgets/{widget_id}/drilldown")
+async def dashboard_widget_drilldown(
+    dashboard_id: str,
+    widget_id: str,
+    payload: DashboardDrilldownInput,
+    user: dict = Depends(_current_user),
+):
+    try:
+        DASHBOARDS.authorize(dashboard_id, user["id"], required_role="viewer")
+    except DashboardAccessError as exc:
+        raise HTTPException(403, str(exc)) from exc
+    ws = workspace(user["id"])
+
+    def run():
+        with ws.lock:
+            _restore_sheets(ws, user["id"])
+            agent, orch = _dashboard_orchestrator(ws)
+            schema = agent.build_schema_context(enrich=True)
+            agent.pipeline.sql_connectors = agent.sql_connectors
+            agent.pipeline.excel_sources = agent.excel_sources
+            return orch.drilldown_widget(
+                dashboard_id,
+                user["id"],
+                widget_id,
+                payload.dimension_column,
+                payload.dimension_value,
+                schema,
+            )
+
+    try:
+        return await asyncio.to_thread(run)
+    except DashboardAccessError as exc:
+        raise HTTPException(403, str(exc)) from exc
+    except KeyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+@app.get("/api/dashboards/{dashboard_id}/versions")
+def dashboard_versions(dashboard_id: str, user: dict = Depends(_current_user)):
+    try:
+        return {"dashboard_id": dashboard_id, "versions": DASHBOARDS.list_versions(dashboard_id, user["id"])}
+    except DashboardAccessError as exc:
+        raise HTTPException(403, str(exc)) from exc
+
+
+@app.post("/api/dashboards/{dashboard_id}/restore/{version_number}")
+def dashboard_restore_version(dashboard_id: str, version_number: int, user: dict = Depends(_current_user)):
+    try:
+        restored = DASHBOARDS.restore_version(dashboard_id, user["id"], version_number)
+    except DashboardAccessError as exc:
+        raise HTTPException(403, str(exc)) from exc
+    except DashboardNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    from agent.dashboard.orchestrator import DashboardOrchestrator
+    hydrated = DashboardOrchestrator(None, store=DASHBOARDS, result_store=RESULTS).hydrate_dashboard(restored, user["id"])
+    return public_dashboard(hydrated)
+
+
+@app.post("/api/dashboards/{dashboard_id}/permissions")
+def dashboard_grant_permission(dashboard_id: str, payload: DashboardPermissionInput, user: dict = Depends(_current_user)):
+    try:
+        DASHBOARDS.grant_permission(dashboard_id, user["id"], payload.target_user_id, payload.role)
+    except DashboardAccessError as exc:
+        raise HTTPException(403, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"ok": True}
+
+
+@app.get("/api/dashboards/{dashboard_id}/export")
+def dashboard_export(
+    dashboard_id: str,
+    converted: bool = Query(default=False),
+    user: dict = Depends(_current_user),
+):
+    try:
+        record = DASHBOARDS.get_dashboard(dashboard_id, user["id"])
+    except DashboardAccessError as exc:
+        raise HTTPException(403, str(exc)) from exc
+    except DashboardNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    import csv as _csv
+    import io as _io
+    from web_api.currency import converted_rows as _conv_rows, presentation_context as _pres_ctx
+
+    pref = DASHBOARDS.get_user_currency_preference(dashboard_id, user["id"])
+    target_curr = pref.get("display_currency") if converted else None
+    rate_date = pref.get("rate_date") if converted else None
+
+    buf = _io.StringIO(newline="")
+    writer = _csv.writer(buf)
+    header_meta = ["Dashboard", record["title"], "Version", record["version"]]
+    if target_curr:
+        header_meta.extend(["Display Currency", target_curr])
+        if rate_date:
+            header_meta.extend(["Rate Date", rate_date])
+    writer.writerow(header_meta)
+    writer.writerow([])
+    for w in record.get("widgets") or []:
+        writer.writerow(["Widget", w["title"], "Type", w["widget_type"]])
+        rid = w.get("result_id")
+        if rid:
+            try:
+                rows, cols, _ = RESULTS.all_rows(rid, user["id"])
+                export_rows = rows[:5000]
+                if target_curr and export_rows:
+                    ctx, _ = _pres_ctx(
+                        {"rows": export_rows, "columns": cols, "sql": w.get("sql"), "dialect": w.get("dialect")},
+                        question=w.get("question") or w.get("title") or "",
+                        target_currency=target_curr,
+                        rate_date=rate_date,
+                    )
+                    if ctx and ctx.get("conversions"):
+                        export_rows = _conv_rows(export_rows, ctx)
+                        sample_conv = next(iter(ctx["conversions"].values()))
+                        writer.writerow([
+                            "Currency Conversion",
+                            f"{sample_conv.get('source_currency')} -> {target_curr}",
+                            "Rate",
+                            sample_conv.get("rate"),
+                            "Provider",
+                            sample_conv.get("provider"),
+                        ])
+                writer.writerow(cols)
+                for r in export_rows:
+                    vals = [r.get(c) for c in cols]
+                    vals = ["'" + v if isinstance(v, str) and v.startswith(("=", "+", "-", "@", "\t", "\r")) else v for v in vals]
+                    writer.writerow(vals)
+            except ResultUnavailable:
+                writer.writerow(["Snapshot expired; refresh dashboard to export latest rows."])
+        writer.writerow([])
+    safe_name = re.sub(r"[^a-zA-Z0-9_\-]", "_", record["title"])[:40] or "dashboard"
+    suffix = f"-{target_curr.lower()}" if target_curr else ""
+    return Response(
+        content=buf.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="atlas-{safe_name}{suffix}.csv"'},
+    )
+
+
+@app.delete("/api/dashboards/{dashboard_id}")
+def dashboard_delete(dashboard_id: str, user: dict = Depends(_current_user)):
+    try:
+        DASHBOARDS.delete_dashboard(dashboard_id, user["id"])
+    except DashboardAccessError as exc:
+        raise HTTPException(403, str(exc)) from exc
+    return {"ok": True}
+
+
+@app.get("/api/email/accounts")
+def email_accounts(user: dict = Depends(_current_user)):
+    return EMAILS.list_accounts(user["id"])
+
+
+@app.post("/api/email/accounts")
+def email_add(payload: EmailInput, user: dict = Depends(_current_user)):
+    try:
+        return EMAILS.add_account(user["id"], payload.email, payload.password,
+                                  payload.smtp_host, payload.smtp_port)
+    except (AuthError, ValueError) as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.delete("/api/email/accounts/{account_id}")
+def email_delete(account_id: int, user: dict = Depends(_current_user)):
+    EMAILS.get_credentials(user["id"], account_id)
+    EMAILS.delete_account(user["id"], account_id)
+    return {"ok": True}
+
+
+@app.post("/api/email/accounts/{account_id}/default")
+def email_default(account_id: int, user: dict = Depends(_current_user)):
+    EMAILS.get_credentials(user["id"], account_id)
+    EMAILS.set_default(user["id"], account_id)
+    return {"ok": True}
+
+
+@app.get("/api/email/draft/{chat_id}/{message_id}")
+async def email_draft(chat_id: int, message_id: int, user: dict = Depends(_current_user)):
+    messages = _chat_messages(chat_id, user)
+    target = next((m for m in messages if m["id"] == message_id and m["role"] == "assistant"), None)
+    if not target or not (target.get("result") or {}).get("rows"):
+        raise HTTPException(404, "This answer does not contain a data table.")
+    idx = messages.index(target)
+    question = next((m["content"] for m in reversed(messages[:idx]) if m["role"] == "user"), "")
+    def draft_with_budget():
+        budget = ExecutionBudget.configured()
+        budget.request_id = str(uuid4())
+        token = active_budget.set(budget)
+        try:
+            with budget.substage("email_content_generation"):
+                return generate_draft(question, target["result"], target["content"], "ollama")
+        finally:
+            active_budget.reset(token)
+    return await asyncio.to_thread(draft_with_budget)
+
+
+@app.post("/api/email/send")
+async def email_send(payload: EmailSendInput, user: dict = Depends(_current_user)):
+    messages = _chat_messages(payload.chat_id, user)
+    target = next((m for m in messages if m["id"] == payload.message_id and m["role"] == "assistant"), None)
+    if not target or not (target.get("result") or {}).get("rows"):
+        raise HTTPException(404, "Select an answer that contains a data table.")
+    recipients, invalid = parse_recipients(payload.recipients)
+    if invalid:
+        raise HTTPException(400, "Please check the recipient email addresses.")
+    try:
+        credentials = EMAILS.get_credentials(user["id"], payload.sender_id)
+        email_result = dict(target["result"])
+        result_id = email_result.get("result_id")
+        if result_id:
+            rows, columns, total_rows = RESULTS.all_rows(result_id, user["id"])
+            if len(rows) != total_rows:
+                raise AuthError("The complete result snapshot could not be read; no email was sent.")
+            email_result.update(rows=rows, columns=columns, row_count=len(rows), total_row_count=total_rows,
+                                pagination=None, truncated=False)
+        elif email_result.get("pagination") and email_result.get("total_row_count", len(email_result.get("rows", []))) > len(email_result.get("rows", [])):
+            raise AuthError("The complete result snapshot is unavailable; no partial email was sent.")
+        message = build_message(
+            sender_email=credentials["email"], sender_name=user["name"],
+            recipients=recipients, subject=payload.subject, body=payload.body,
+            result=email_result, attach_excel=payload.attach_excel,
+        )
+        await asyncio.to_thread(send_message, message, credentials, SMTP_TIMEOUT_SECONDS, request_id=str(uuid4()))
+    except AuthError as exc:
+        raise HTTPException(400, str(exc))
+    return {"ok": True}
+
+
+# In production, a built frontend is served by the same FastAPI origin.
+# During development Vite runs on :5173 with a proxy for /api.
+DIST = BASE / "frontend" / "dist"
+if DIST.is_dir():
+    assets = DIST / "assets"
+    if assets.is_dir():
+        app.mount("/assets", StaticFiles(directory=assets), name="assets")
+
+    @app.get("/{path:path}", include_in_schema=False)
+    def spa_fallback(path: str):
+        request_path = DIST / path
+        if path and ".." not in Path(path).parts and request_path.is_file():
+            return FileResponse(request_path)
+        return FileResponse(DIST / "index.html")

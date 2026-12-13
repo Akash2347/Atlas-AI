@@ -1,0 +1,57 @@
+# Environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+.secret_key
+.web_session_secret
+
+# Python environments, bytecode, and test caches
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.pytest-*
+.pytest_*
+.coverage
+htmlcov/
+
+# Node dependencies and frontend build outputs
+node_modules/
+frontend/node_modules/
+frontend/dist/
+*.tsbuildinfo
+
+# Persistent local app data, uploads, and local database files
+data/
+*.sqlite
+*.sqlite3
+*.db
+*.db-wal
+*.db-shm
+
+# Reproducible validation artifacts, temporary files, and logs
+artifacts/
+graphify-out/
+tmp/
+*.log
+# Local-only model weights
+*.gguf
+*.bin
+*.safetensors
+*.pt
+*.onnx
+
+# OS and editor metadata
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+.agents/
+.codex/

@@ -1,0 +1,132 @@
+"""Environment-driven configuration for the Gemini + local Qwen workflow."""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+_ONTOLOGY_PROCESS_OVERRIDE = "ATLAS_FINANCIAL_ONTOLOGY_ENABLED" in os.environ
+load_dotenv(Path(__file__).resolve().parent / ".env")
+ATLAS_FINANCIAL_ONTOLOGY_CONFIG_SOURCE = "process_environment" if _ONTOLOGY_PROCESS_OVERRIDE else "project_dotenv" if "ATLAS_FINANCIAL_ONTOLOGY_ENABLED" in os.environ else "default"
+AUTO_AUTHORIZE_INFERRED = os.getenv("ATLAS_AUTO_AUTHORIZE_INFERRED", "false").strip().lower() in {"1", "true", "yes"}
+SQL_GENERATION_PROVIDER = os.getenv("SQL_GENERATION_PROVIDER", "nvidia").strip().lower()
+LLM_PROVIDER = SQL_GENERATION_PROVIDER
+OLLAMA_HOST = os.getenv("OLLAMA_HOST", "")
+OLLAMA_HTTP_HEADERS = os.getenv("OLLAMA_HTTP_HEADERS", "{}")
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "").strip()
+GEMINI_PRIMARY_MODEL = os.getenv("GEMINI_PRIMARY_MODEL", GEMINI_MODEL).strip()
+GEMINI_MODEL = GEMINI_PRIMARY_MODEL  # compatibility name used by status endpoints
+GEMINI_FALLBACK_MODELS = tuple(dict.fromkeys(
+    model.strip() for model in os.getenv("GEMINI_FALLBACK_MODELS", "").split(",") if model.strip()
+))
+GEMINI_FALLBACK_ENABLED = os.getenv("GEMINI_FALLBACK_ENABLED", "true").strip().lower() in {"1", "true", "yes"}
+GEMINI_MAX_RETRIES_PER_MODEL = max(0, int(os.getenv("GEMINI_MAX_RETRIES_PER_MODEL", "2")))
+GEMINI_RETRY_BASE_DELAY = max(0.0, float(os.getenv("GEMINI_RETRY_BASE_DELAY", "2")))
+GEMINI_RETRY_MAX_DELAY = max(GEMINI_RETRY_BASE_DELAY, float(os.getenv("GEMINI_RETRY_MAX_DELAY", "8")))
+GEMINI_MAX_TOTAL_ATTEMPTS = max(0, int(os.getenv("GEMINI_MAX_TOTAL_ATTEMPTS", "0")))
+GEMINI_TIMEOUT_SECONDS = max(1.0, float(os.getenv("GEMINI_TIMEOUT_SECONDS", "90")))
+NVIDIA_API_KEY = os.getenv("NVIDIA_API_KEY", "")
+NVIDIA_BASE_URL = os.getenv("NVIDIA_BASE_URL", "https://integrate.api.nvidia.com/v1").rstrip("/")
+NVIDIA_MODEL = os.getenv("NVIDIA_MODEL", "z-ai/glm-5.3").strip()
+NVIDIA_TIMEOUT_SECONDS = max(1.0, float(os.getenv("NVIDIA_TIMEOUT_SECONDS", "90")))
+AMD_API_KEY = os.getenv("AMD_API_KEY", "").strip()
+AMD_BASE_URL = os.getenv("AMD_BASE_URL", "https://api.tokenlab.amd.com/v1").rstrip("/")
+AMD_MODEL = os.getenv("AMD_MODEL", "").strip()
+AMD_TIMEOUT_SECONDS = max(1.0, float(os.getenv("AMD_TIMEOUT_SECONDS", "90")))
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "").strip()
+OPENAI_MODEL = os.getenv("OPENAI_MODEL", "").strip()
+OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
+OPENAI_TIMEOUT_SECONDS = max(1.0, float(os.getenv("OPENAI_TIMEOUT", "90")))
+OPENAI_MAX_OUTPUT_TOKENS = max(1, int(os.getenv("OPENAI_MAX_OUTPUT_TOKENS", "4096")))
+OPENAI_MAX_RETRIES = max(0, min(4, int(os.getenv("OPENAI_MAX_RETRIES", "2"))))
+OPENAI_ORGANIZATION = os.getenv("OPENAI_ORGANIZATION", "").strip()
+OPENAI_PROJECT = os.getenv("OPENAI_PROJECT", "").strip()
+SQL_PROVIDER_MODELS = {"nvidia": NVIDIA_MODEL, "gemini": GEMINI_MODEL, "amd": AMD_MODEL, "openai": OPENAI_MODEL}
+QWEN_MODEL = os.getenv("QWEN_MODEL", os.getenv("OLLAMA_SCHEMA_MODEL", ""))
+QWEN_TIMEOUT_SECONDS = max(1.0, float(os.getenv("QWEN_TIMEOUT_SECONDS", "120")))
+# Compatibility names for existing status consumers; the active SQL path is Gemini.
+OLLAMA_SQL_MODEL = ""
+OLLAMA_MODEL = GEMINI_MODEL
+OLLAMA_SCHEMA_MODEL = QWEN_MODEL
+OLLAMA_KEEP_ALIVE = os.getenv("OLLAMA_KEEP_ALIVE", "2m")
+OLLAMA_SCHEMA_KEEP_ALIVE = os.getenv("OLLAMA_SCHEMA_KEEP_ALIVE", "0")
+OLLAMA_NUM_CTX = max(1024, int(os.getenv("OLLAMA_NUM_CTX", "4096")))
+OLLAMA_SQL_MAX_TOKENS = max(128, int(os.getenv("OLLAMA_SQL_MAX_TOKENS", "1000")))
+OLLAMA_SCHEMA_MAX_TOKENS = max(256, int(os.getenv("OLLAMA_SCHEMA_MAX_TOKENS", "1100")))
+OLLAMA_INTERPRETATION_MAX_TOKENS = max(256, int(os.getenv("OLLAMA_INTERPRETATION_MAX_TOKENS", "700")))
+OLLAMA_INTERPRETATION_NUM_CTX = max(1024, int(os.getenv("OLLAMA_INTERPRETATION_NUM_CTX", "4096")))
+SCHEMA_UNDERSTANDING_ENABLED = os.getenv("SCHEMA_UNDERSTANDING_ENABLED", "true").lower() in ("1", "true", "yes")
+ATLAS_FINANCIAL_ONTOLOGY_ENABLED = os.getenv("ATLAS_FINANCIAL_ONTOLOGY_ENABLED", "false").lower() in {"1", "true", "yes"}
+SCHEMA_UNDERSTANDING_CACHE_PATH = os.getenv("SCHEMA_UNDERSTANDING_CACHE_PATH", "data/schema_understanding_cache.jsonl")
+SQL_GENERATION_SCHEMA_PATH = os.getenv("SQL_GENERATION_SCHEMA_PATH", "data/sql_generation_schema.json")
+SQL_REPAIR_ATTEMPTS = max(0, min(2, int(os.getenv("SQL_REPAIR_ATTEMPTS", "3"))))
+ANSWER_MODE = os.getenv("ATLAS_ANSWER_MODE", "auto").strip().lower()  
+FAST_RESULT_SUMMARY = os.getenv("FAST_RESULT_SUMMARY", "true").lower() in ("1", "true", "yes")
+ATLAS_PERFORMANCE_LOGGING = os.getenv("ATLAS_PERFORMANCE_LOGGING", "true").lower() in ("1", "true", "yes")
+SCHEMA_CONTEXT_TTL_SECONDS = max(30, int(os.getenv("SCHEMA_CONTEXT_TTL_SECONDS", "86400")))
+RESULT_PAGE_SIZE = max(1, min(500, int(os.getenv("ATLAS_RESULT_PAGE_SIZE", "100"))))
+# Compatibility name: delivery page size, never an analytical LIMIT.
+MAX_RESULT_ROWS = RESULT_PAGE_SIZE
+RESULT_BATCH_SIZE = max(1, int(os.getenv("ATLAS_RESULT_BATCH_SIZE", "500")))
+RESULT_TTL_SECONDS = max(60, int(os.getenv("ATLAS_RESULT_TTL_SECONDS", "86400")))
+EXCHANGE_RATE_URL = os.getenv("ATLAS_EXCHANGE_RATE_URL", "https://api.frankfurter.dev").rstrip("/")
+EXCHANGE_RATE_TIMEOUT_SECONDS = max(1.0, float(os.getenv("ATLAS_EXCHANGE_RATE_TIMEOUT_SECONDS", "5")))
+EXCHANGE_RATE_CACHE_SECONDS = max(0, int(os.getenv("ATLAS_EXCHANGE_RATE_CACHE_SECONDS", "3600")))
+# Monetary display policy. This is deliberately independent from source-data metadata:
+# when a source has no currency metadata, it is an auditable application assumption.
+ATLAS_DEFAULT_CURRENCY = os.getenv("ATLAS_DEFAULT_CURRENCY", "INR").strip().upper() or "INR"
+DB_PATH = os.getenv("APP_DB_PATH", "data/chat_history.db")
+APP_SECRET_KEY = os.getenv("APP_SECRET_KEY", "")
+ACTIVE_SQL_SOURCE_TYPES = frozenset({"mssql", "mysql"})
+ACTIVE_SPREADSHEET_EXTENSIONS = frozenset({".xlsx", ".xls", ".csv"})
+
+# One exploratory policy; all deterministic verification remains mandatory.
+ATLAS_REASONING_MAX_CALLS = max(1, int(os.getenv("ATLAS_REASONING_MAX_CALLS", "3")))
+ATLAS_SQL_FALLBACK_MAX_CALLS = max(0, min(1, int(os.getenv("ATLAS_SQL_FALLBACK_MAX_CALLS", "1"))))
+ATLAS_MAX_ACTIVE_CANDIDATES = max(1, int(os.getenv("ATLAS_MAX_ACTIVE_CANDIDATES", "3")))
+ATLAS_ANALYSIS_TIMEOUT_SECONDS = None  # Deprecated setting: no overall request cutoff.
+ATLAS_MODEL_OPERATION_TIMEOUT_SECONDS = max(1.0, float(os.getenv("ATLAS_MODEL_OPERATION_TIMEOUT_SECONDS", "900")))
+ATLAS_MODEL_STALL_TIMEOUT_SECONDS = max(1.0, float(os.getenv("ATLAS_MODEL_STALL_TIMEOUT_SECONDS", "300")))
+ATLAS_SQL_GENERATION_MAX_CALLS = max(1, int(os.getenv("ATLAS_SQL_GENERATION_MAX_CALLS", "2")))
+ATLAS_SQL_SEMANTIC_EVALUATION_ENABLED = os.getenv("ATLAS_SQL_SEMANTIC_EVALUATION_ENABLED", "false").lower() in {"1", "true", "yes"}
+ATLAS_SQL_GENERATION_ENABLED = os.getenv("ATLAS_SQL_GENERATION_ENABLED", "true").lower() in {"1", "true", "yes"}
+ATLAS_DB_OPERATION_TIMEOUT_SECONDS = max(1.0, float(os.getenv("ATLAS_DB_OPERATION_TIMEOUT_SECONDS", "900")))
+ATLAS_DB_CONNECT_TIMEOUT_SECONDS = max(1, int(os.getenv("ATLAS_DB_CONNECT_TIMEOUT_SECONDS", "15")))
+ATLAS_REASONING_MAX_TOKENS = max(512, int(os.getenv("ATLAS_REASONING_MAX_TOKENS", "3000")))
+ATLAS_PLANNING_MAX_TOKENS = max(512, int(os.getenv("ATLAS_PLANNING_MAX_TOKENS", str(min(3072, ATLAS_REASONING_MAX_TOKENS)))))
+ATLAS_REPAIR_MAX_TOKENS = max(256, int(os.getenv("ATLAS_REPAIR_MAX_TOKENS", "1536")))
+ATLAS_PLAN_CACHE_TTL_SECONDS = max(0, int(os.getenv("ATLAS_PLAN_CACHE_TTL_SECONDS", "600")))
+ATLAS_CLARIFICATION_TTL_SECONDS = max(60, int(os.getenv("ATLAS_CLARIFICATION_TTL_SECONDS", "86400")))
+ATLAS_EXECUTION_RESERVE_SECONDS = max(0.0, float(os.getenv("ATLAS_EXECUTION_RESERVE_SECONDS", "10")))
+ATLAS_MIN_REPAIR_SECONDS = max(0.0, float(os.getenv("ATLAS_MIN_REPAIR_SECONDS", "15")))
+ATLAS_MIN_MODEL_SECONDS = max(0.0, float(os.getenv("ATLAS_MIN_MODEL_SECONDS", "5")))
+ATLAS_REASONING_NUM_CTX = max(1024, int(os.getenv("ATLAS_REASONING_NUM_CTX", "6144")))
+OLLAMA_REASONING_KEEP_ALIVE = os.getenv("OLLAMA_REASONING_KEEP_ALIVE", OLLAMA_KEEP_ALIVE)
+ATLAS_MODEL_CONCURRENCY = max(1, int(os.getenv("ATLAS_MODEL_CONCURRENCY", "1")))
+ATLAS_MODEL_REPETITION_MAX = max(3, int(os.getenv("ATLAS_MODEL_REPETITION_MAX", "3")))
+ATLAS_REASONING_REPAIR_TEMPERATURE = max(0.0, min(1.0, float(os.getenv("ATLAS_REASONING_REPAIR_TEMPERATURE", "0.1"))))
+ATLAS_MODEL_SEED = int(os.getenv("ATLAS_MODEL_SEED", "0"))
+
+ATLAS_METRIC_INTELLIGENCE_ENABLED = os.getenv("ATLAS_METRIC_INTELLIGENCE_ENABLED", "true").lower() in {"1", "true", "yes"}
+SMTP_TIMEOUT_SECONDS = max(1.0, float(os.getenv("SMTP_TIMEOUT_SECONDS", "30")))
+EMAIL_MAX_ATTACHMENT_BYTES = max(1, int(os.getenv("EMAIL_MAX_ATTACHMENT_BYTES", str(20 * 1024 * 1024))))
+
+ATLAS_FINANCIAL_ONTOLOGY_ENABLED=os.getenv("ATLAS_FINANCIAL_ONTOLOGY_ENABLED", "false").lower() in {"1", "true", "yes"}
+ATLAS_COMMERCE_ONTOLOGY_ENABLED=os.getenv("ATLAS_COMMERCE_ONTOLOGY_ENABLED", "false").lower() in {"1", "true", "yes"}
+ATLAS_CUSTOMER_ONTOLOGY_ENABLED=os.getenv("ATLAS_CUSTOMER_ONTOLOGY_ENABLED", "false").lower() in {"1", "true", "yes"}
+ATLAS_MARKETING_ONTOLOGY_ENABLED=os.getenv("ATLAS_MARKETING_ONTOLOGY_ENABLED", "false").lower() in {"1", "true", "yes"}
+ATLAS_OPERATIONS_ONTOLOGY_ENABLED=os.getenv("ATLAS_OPERATIONS_ONTOLOGY_ENABLED", "false").lower() in {"1", "true", "yes"}
+
+# Native BI Dashboard configuration (never prefixed with ATLAS_INTENT_).
+ATLAS_DASHBOARD_ENABLED = os.getenv("ATLAS_DASHBOARD_ENABLED", "true").strip().lower() in {"1", "true", "yes"}
+ATLAS_DASHBOARD_MAX_WIDGETS = max(1, min(16, int(os.getenv("ATLAS_DASHBOARD_MAX_WIDGETS", "12"))))
+ATLAS_DASHBOARD_PROFILE_TTL_SECONDS = max(30, int(os.getenv("ATLAS_DASHBOARD_PROFILE_TTL_SECONDS", "1800")))
+ATLAS_DASHBOARD_PROFILE_MAX_TABLES = max(1, min(30, int(os.getenv("ATLAS_DASHBOARD_PROFILE_MAX_TABLES", "8"))))
+ATLAS_DASHBOARD_PROFILE_MAX_COLUMNS_PER_TABLE = max(2, min(60, int(os.getenv("ATLAS_DASHBOARD_PROFILE_MAX_COLUMNS_PER_TABLE", "20"))))
+ATLAS_DASHBOARD_PROFILE_TOP_K = max(3, min(25, int(os.getenv("ATLAS_DASHBOARD_PROFILE_TOP_K", "10"))))
+ATLAS_DASHBOARD_INSPECTION_ROW_LIMIT = max(1, min(50, int(os.getenv("ATLAS_DASHBOARD_INSPECTION_ROW_LIMIT", "20"))))
+ATLAS_DASHBOARD_WIDGET_TIMEOUT_SECONDS = max(5.0, float(os.getenv("ATLAS_DASHBOARD_WIDGET_TIMEOUT_SECONDS", "60")))
+ATLAS_DASHBOARD_MAX_CONCURRENCY = max(1, min(6, int(os.getenv("ATLAS_DASHBOARD_MAX_CONCURRENCY", "3"))))
+ATLAS_DASHBOARD_INTERPRETATION_MAX_ROWS = max(5, min(50, int(os.getenv("ATLAS_DASHBOARD_INTERPRETATION_MAX_ROWS", "25"))))

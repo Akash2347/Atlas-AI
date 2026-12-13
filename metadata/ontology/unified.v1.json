@@ -1,0 +1,958 @@
+{
+  "pack_id": "base",
+  "version": "1.0.0",
+  "qualifiers": [
+    "gross",
+    "net",
+    "active",
+    "total",
+    "average",
+    "distinct"
+  ],
+  "units": {
+    "currency": [
+      "USD", "EUR", "INR", "GBP", "JPY", "CAD", "AUD", "CHF", "CNY",
+      "HKD", "SGD", "NZD", "KRW", "AED", "SAR", "QAR", "KWD", "BHD", "OMR",
+      "BRL", "MXN", "ARS", "CLP", "COP", "PEN",
+      "ZAR", "NGN", "KES", "EGP",
+      "SEK", "NOK", "DKK", "PLN", "CZK", "HUF", "RON", "TRY", "RUB", "UAH",
+      "IDR", "MYR", "THB", "PHP", "VND", "PKR", "BDT", "LKR", "NPR",
+      "$", "€", "₹", "£", "¥", "₩", "₽", "₺", "₫", "₱", "₦", "฿", "₪", "₴",
+      "currency", "money", "dollar", "dollars", "rupee", "rupees", "euro", "euros", "pound", "pounds", "yen", "yuan"
+    ],
+    "quantity": [
+      "item", "items", "unit", "units", "piece", "pieces", "pcs",
+      "count", "order", "orders", "row", "rows", "record", "records",
+      "user", "users", "customer", "customers", "seat", "seats", "guest", "guests", "pax",
+      "ticket", "tickets", "employee", "employees"
+    ],
+    "time": [
+      "ms", "millisecond", "milliseconds",
+      "s", "sec", "secs", "second", "seconds",
+      "min", "mins", "minute", "minutes",
+      "hr", "hrs", "hour", "hours",
+      "day", "days", "week", "weeks", "month", "months", "quarter", "quarters", "year", "years"
+    ],
+    "percentage": [
+      "%", "pct", "percent", "percentage", "bps", "basis points"
+    ],
+    "ratio": [
+      "ratio", "rate", "index", "multiplier", "factor"
+    ],
+    "weight": [
+      "mg", "g", "gram", "grams", "kg", "kilogram", "kilograms", "lb", "lbs", "pound", "pounds", "oz", "ton", "tons", "tonne", "tonnes"
+    ],
+    "distance": [
+      "mm", "cm", "m", "meter", "meters", "km", "kilometer", "kilometers", "in", "inch", "inches", "ft", "foot", "feet", "mi", "mile", "miles"
+    ]
+  },
+  "roles": {
+    "entity_id": {
+      "aliases": [
+        "id",
+        "identifier",
+        "record id",
+        "row id",
+        "uuid",
+        "code",
+        "reference id"
+      ],
+      "exclude": ["amount", "total", "price", "cost", "rate", "percent", "quantity", "count"],
+      "value_types": ["string", "integer", "number"],
+      "allow_identifier": true,
+      "unit_dimensions": {}
+    },
+    "customer_id": {
+      "aliases": [
+        "customer id",
+        "customer number",
+        "client id",
+        "user id",
+        "account id",
+        "member id",
+        "subscriber id",
+        "guest id"
+      ],
+      "exclude": ["amount", "total", "price", "cost", "rate", "percent", "count"],
+      "value_types": ["string", "integer", "number"],
+      "allow_identifier": true,
+      "unit_dimensions": {}
+    },
+    "order_id": {
+      "aliases": [
+        "order id",
+        "order number",
+        "transaction id",
+        "invoice id",
+        "receipt id",
+        "booking id"
+      ],
+      "exclude": ["amount", "total", "price", "cost", "rate", "percent", "count"],
+      "value_types": ["string", "integer", "number"],
+      "allow_identifier": true,
+      "unit_dimensions": {}
+    },
+    "ticket_id": {
+      "aliases": [
+        "ticket id",
+        "case id",
+        "issue id",
+        "incident id",
+        "request id",
+        "shipment id",
+        "tracking id",
+        "delivery id"
+      ],
+      "exclude": ["amount", "total", "price", "cost", "rate", "percent", "count"],
+      "value_types": ["string", "integer", "number"],
+      "allow_identifier": true,
+      "unit_dimensions": {}
+    },
+    "employee_id": {
+      "aliases": [
+        "employee id",
+        "emp id",
+        "staff id",
+        "worker id",
+        "agent id",
+        "rep id"
+      ],
+      "exclude": ["amount", "total", "price", "cost", "rate", "percent", "count"],
+      "value_types": ["string", "integer", "number"],
+      "allow_identifier": true,
+      "unit_dimensions": {}
+    },
+    "period": {
+      "aliases": [
+        "date",
+        "timestamp",
+        "created at",
+        "updated at",
+        "order date",
+        "transaction date",
+        "invoice date",
+        "event date",
+        "period",
+        "day",
+        "week",
+        "month",
+        "quarter",
+        "year",
+        "cohort"
+      ],
+      "exclude": ["amount", "total", "price", "cost", "rate", "percent", "quantity", "count"],
+      "value_types": ["date", "datetime", "string", "integer"],
+      "allow_identifier": true,
+      "unit_dimensions": {}
+    },
+    "monetary_amount": {
+      "aliases": [
+        "amount",
+        "total",
+        "total amount",
+        "order total",
+        "bill amount",
+        "grand total",
+        "net amount",
+        "gross amount",
+        "transaction amount",
+        "invoice total",
+        "subtotal",
+        "value",
+        "fee",
+        "charge"
+      ],
+      "exclude": [
+        "id", "identifier", "count", "quantity", "qty", "units", "rate",
+        "percent", "percentage", "ratio", "margin", "score", "rating",
+        "weight", "age", "duration", "time"
+      ],
+      "unit_dimensions": {"currency": 1}
+    },
+    "amount": {
+      "aliases": [
+        "order total",
+        "transaction amount",
+        "sales amount",
+        "sale amount",
+        "invoice total",
+        "bill amount",
+        "grand total",
+        "subtotal",
+        "gmv",
+        "turnover",
+        "receipts",
+        "sales proceeds",
+        "revenue",
+        "net sales",
+        "gross sales",
+        "sales"
+      ],
+      "exclude": [
+        "id", "identifier", "count", "quantity", "qty", "rate", "percent", "percentage",
+        "margin", "target", "forecast", "budget", "tax", "discount", "refund",
+        "cost", "expense", "expenses", "costs", "price", "profit", "income", "earnings", "spend"
+      ],
+      "unit_dimensions": {"currency": 1},
+      "incompatible_roles": ["cost", "expenses", "gross_income", "net_income", "refund_amount", "spend"]
+    },
+    "recurring_amount": {
+      "aliases": [
+        "mrr",
+        "monthly recurring revenue",
+        "subscription amount",
+        "recurring fee",
+        "plan amount",
+        "contract value",
+        "acv",
+        "arr"
+      ],
+      "exclude": ["id", "rate", "percent", "count", "discount"],
+      "unit_dimensions": {"currency": 1}
+    },
+    "price": {
+      "aliases": [
+        "unit price",
+        "selling price",
+        "sale price",
+        "item price",
+        "average selling price"
+      ],
+      "exclude": ["cost", "id", "total", "amount"],
+      "unit_dimensions": {"currency": 1, "quantity": -1}
+    },
+    "unit_quantity": {
+      "aliases": [
+        "quantity",
+        "qty",
+        "units",
+        "item count",
+        "items",
+        "volume",
+        "headcount",
+        "pax",
+        "guests",
+        "seats"
+      ],
+      "exclude": ["id", "identifier", "rate", "percent", "percentage", "price", "cost", "amount"],
+      "unit_dimensions": {"quantity": 1}
+    },
+    "quantity": {
+      "aliases": [
+        "quantity",
+        "qty",
+        "units sold",
+        "sold quantity",
+        "items sold",
+        "units",
+        "units moved",
+        "stock movement",
+        "item count",
+        "pax",
+        "guests",
+        "seats"
+      ],
+      "exclude": ["id", "identifier", "returned", "rate", "percent", "price", "cost", "amount"],
+      "unit_dimensions": {"quantity": 1}
+    },
+    "fulfilled": {
+      "aliases": [
+        "fulfilled units",
+        "fulfilled orders",
+        "shipments fulfilled",
+        "delivered orders",
+        "completed orders"
+      ],
+      "exclude": ["rate", "percent", "id"],
+      "unit_dimensions": {"quantity": 1}
+    },
+    "ordered": {
+      "aliases": [
+        "ordered units",
+        "ordered orders",
+        "total orders",
+        "placed orders"
+      ],
+      "exclude": ["rate", "percent", "id"],
+      "unit_dimensions": {"quantity": 1}
+    },
+    "defects": {
+      "aliases": [
+        "defective units",
+        "defects",
+        "defect count",
+        "failed units",
+        "rejected units"
+      ],
+      "exclude": ["rate", "percent", "id"],
+      "unit_dimensions": {"quantity": 1}
+    },
+    "processed": {
+      "aliases": [
+        "processed units",
+        "produced units",
+        "inspected units",
+        "tested units"
+      ],
+      "exclude": ["rate", "percent", "id"],
+      "unit_dimensions": {"quantity": 1}
+    },
+    "elapsed_duration": {
+      "aliases": [
+        "duration",
+        "elapsed time",
+        "time taken",
+        "processing time",
+        "cycle time",
+        "lead time",
+        "turnaround time",
+        "tat",
+        "wait time",
+        "response time",
+        "resolution time",
+        "delivery time",
+        "transit time"
+      ],
+      "exclude": ["id", "rate", "percent", "percentage", "date", "timestamp"],
+      "unit_dimensions": {"time": 1}
+    },
+    "duration": {
+      "aliases": [
+        "processing time",
+        "cycle time",
+        "duration",
+        "elapsed time",
+        "lead time",
+        "turnaround time",
+        "tat",
+        "delivery time",
+        "transit time",
+        "resolution time",
+        "response time",
+        "wait time"
+      ],
+      "exclude": ["rate", "percent", "id", "sla", "target", "date", "timestamp"],
+      "unit_dimensions": {"time": 1}
+    },
+    "cost": {
+      "aliases": [
+        "cost of goods sold",
+        "cogs",
+        "direct cost",
+        "total cost",
+        "cost",
+        "shipping cost",
+        "freight cost"
+      ],
+      "exclude": ["rate", "price", "id", "percent", "target", "forecast", "budget", "margin", "percentage"],
+      "unit_dimensions": {"currency": 1},
+      "requires_semantic_evidence": true
+    },
+    "expenses": {
+      "aliases": [
+        "operating expenses",
+        "total expenses",
+        "opex",
+        "overhead"
+      ],
+      "exclude": ["rate", "id", "percent", "target", "forecast", "budget", "margin", "percentage"],
+      "unit_dimensions": {"currency": 1},
+      "requires_semantic_evidence": true
+    },
+    "refund_amount": {
+      "aliases": [
+        "refund amount",
+        "return amount",
+        "chargeback amount",
+        "credit amount",
+        "refunds"
+      ],
+      "exclude": ["id", "rate", "percent", "count"],
+      "unit_dimensions": {"currency": 1}
+    },
+    "inventory": {
+      "aliases": [
+        "inventory value",
+        "average inventory",
+        "inventory valuation",
+        "stock value"
+      ],
+      "exclude": ["rate", "percent", "id"],
+      "unit_dimensions": {"currency": 1}
+    },
+    "net_income": {
+      "aliases": [
+        "net income",
+        "net profit",
+        "earnings after tax",
+        "bottom line"
+      ],
+      "exclude": ["margin", "rate", "id", "percent", "target", "forecast", "budget", "percentage"],
+      "unit_dimensions": {"currency": 1},
+      "requires_semantic_evidence": true
+    },
+    "gross_income": {
+      "aliases": [
+        "gross profit",
+        "gross margin amount"
+      ],
+      "exclude": ["margin", "rate", "id", "percent", "target", "forecast", "budget", "percentage"],
+      "unit_dimensions": {"currency": 1},
+      "requires_semantic_evidence": true
+    },
+    "salary": {
+      "aliases": [
+        "salary",
+        "compensation",
+        "base pay",
+        "payroll",
+        "wage",
+        "wages",
+        "ctc"
+      ],
+      "exclude": ["id", "rate", "percent", "tax"],
+      "unit_dimensions": {"currency": 1},
+      "requires_semantic_evidence": true
+    },
+    "impressions": {
+      "aliases": [
+        "impressions",
+        "ad impressions",
+        "views",
+        "page views"
+      ],
+      "exclude": ["rate", "percent", "id"],
+      "unit_dimensions": {"quantity": 1}
+    },
+    "clicks": {
+      "aliases": [
+        "clicks",
+        "ad clicks",
+        "link clicks"
+      ],
+      "exclude": ["rate", "percent", "id"],
+      "unit_dimensions": {"quantity": 1}
+    },
+    "conversions": {
+      "aliases": [
+        "conversions",
+        "converted orders",
+        "leads",
+        "signups"
+      ],
+      "exclude": ["rate", "percent", "id"],
+      "unit_dimensions": {"quantity": 1}
+    },
+    "spend": {
+      "aliases": [
+        "spend",
+        "ad spend",
+        "advertising spend",
+        "campaign cost",
+        "marketing cost",
+        "media spend"
+      ],
+      "exclude": ["rate", "percent", "id"],
+      "unit_dimensions": {"currency": 1}
+    },
+    "attributed_revenue": {
+      "aliases": [
+        "attributed revenue",
+        "advertising revenue",
+        "campaign revenue",
+        "conversion value"
+      ],
+      "exclude": ["rate", "percent", "id"],
+      "unit_dimensions": {"currency": 1}
+    }
+  },
+  "concepts": [
+    {
+      "id": "base.record_count",
+      "label": "Record Count",
+      "aliases": ["record count", "row count", "total records", "total rows", "count"],
+      "definition": "Total number of records in the scoped population.",
+      "dependencies": [],
+      "unit": "quantity",
+      "aggregation": "Count rows at the requested grouping grain.",
+      "ambiguities": ["Row grain versus distinct entity grain"],
+      "assumptions": ["Each row in the scoped source represents one countable record."],
+      "templates": [
+        {
+          "id": "count_all",
+          "expression": "COUNT(*)",
+          "operands": [],
+          "interpretation": "Total row count at the requested grain"
+        }
+      ],
+      "unit_dimensions": {"quantity": 1},
+      "missing_evidence": "Record count requires an inspected table or sheet."
+    },
+    {
+      "id": "base.distinct_entity_count",
+      "label": "Distinct Entity Count",
+      "aliases": ["unique count", "distinct count", "unique entities", "distinct identifiers"],
+      "definition": "Count of distinct non-null entity identifiers in the scoped population.",
+      "dependencies": [],
+      "unit": "quantity",
+      "aggregation": "Count distinct non-null identifier values.",
+      "ambiguities": ["Which identifier defines the target entity"],
+      "assumptions": ["Each non-null identifier uniquely identifies one entity instance."],
+      "templates": [
+        {
+          "id": "count_distinct",
+          "expression": "COUNT(DISTINCT {entity_id})",
+          "operands": ["entity_id"],
+          "interpretation": "Count of distinct entity identifiers"
+        }
+      ],
+      "unit_dimensions": {"quantity": 1},
+      "missing_evidence": "Distinct entity count requires a verified identifier column."
+    },
+    {
+      "id": "finance.revenue",
+      "label": "Revenue",
+      "aliases": ["revenue", "turnover", "sales proceeds", "gross revenue", "net revenue"],
+      "definition": "Income from ordinary business activities. Gross billings, net sales, collections and recognized revenue are distinct interpretations.",
+      "dependencies": [],
+      "unit": "currency",
+      "aggregation": "Sum additive transaction amounts at the requested grain; never sum prices or balances.",
+      "ambiguities": ["Gross versus net revenue", "Tax, tips, discounts, refunds and recognition timing", "Amounts may repeat at line-item grain"],
+      "assumptions": ["The selected amount is additive at the inspected row grain and represents revenue for this request."],
+      "templates": [
+        {"id": "amount", "expression": "SUM({amount})", "operands": ["amount"], "interpretation": "Unspecified revenue proxy; gross/net treatment requires source evidence."},
+        {"id": "price_quantity", "expression": "SUM({price} * {quantity})", "operands": ["price", "quantity"], "interpretation": "Sales value before unrepresented adjustments."}
+      ],
+      "unit_dimensions": {"currency": 1},
+      "missing_evidence": "Revenue requires an additive monetary amount or a compatible unit-price and quantity pair."
+    },
+    {
+      "id": "commerce.total_sales",
+      "label": "Total Sales",
+      "aliases": ["total sales", "sales", "sales amount", "gmv"],
+      "physical_aliases": ["sales", "sales amount"],
+      "definition": "The additive monetary sales amount at the requested grain.",
+      "dependencies": [],
+      "unit": "currency",
+      "aggregation": "Sum compatible sales amounts; do not substitute prices or counts.",
+      "ambiguities": ["Gross versus net sales", "Tax, discount, refund and currency treatment"],
+      "assumptions": ["The selected amount represents comparable sales at the inspected row grain."],
+      "templates": [
+        {"id": "amount", "expression": "SUM({amount})", "operands": ["amount"], "interpretation": "Reported sales amount"},
+        {"id": "price_quantity", "expression": "SUM({price} * {quantity})", "operands": ["price", "quantity"], "interpretation": "Computed sales from unit price and quantity"}
+      ],
+      "unit_dimensions": {"currency": 1},
+      "missing_evidence": "Sales requires an additive monetary amount or compatible unit price and quantity."
+    },
+    {
+      "id": "finance.gross_profit",
+      "label": "Gross Profit",
+      "aliases": ["gross profit", "gross income", "profit"],
+      "definition": "Revenue less the cost of goods or services sold; excludes other expenses.",
+      "dependencies": ["finance.revenue"],
+      "unit": "currency",
+      "aggregation": "Difference of sums over the same period and grain.",
+      "ambiguities": ["Unqualified profit may mean gross or net profit", "Cost allocation and revenue basis"],
+      "assumptions": ["Direct costs and revenue cover the same population and accounting period."],
+      "templates": [
+        {"id": "reported", "expression": "SUM({gross_income})", "operands": ["gross_income"], "interpretation": "Reported gross profit"},
+        {"id": "revenue_cost", "expression": "SUM({amount}) - SUM({cost})", "operands": ["amount", "cost"], "interpretation": "Gross profit from a proposed revenue basis"}
+      ],
+      "unit_dimensions": {"currency": 1},
+      "missing_evidence": "Gross profit requires a reported gross-profit measure, or revenue and compatible costs of goods/services sold."
+    },
+    {
+      "id": "finance.net_profit",
+      "label": "Net Profit",
+      "aliases": ["net profit", "net income", "profit", "earnings after tax"],
+      "definition": "Revenue less all applicable costs and expenses, including taxes and financing where applicable.",
+      "dependencies": ["finance.revenue", "finance.gross_profit"],
+      "unit": "currency",
+      "aggregation": "Sum reported net income or subtract aligned total costs and expenses.",
+      "ambiguities": ["Unqualified profit may mean gross or net profit", "Expense scope, taxes and financing"],
+      "assumptions": ["Reported net income or the selected costs and expenses include all applicable charges."],
+      "templates": [
+        {"id": "reported", "expression": "SUM({net_income})", "operands": ["net_income"], "interpretation": "Reported net profit"},
+        {"id": "revenue_cost_expenses", "expression": "SUM({amount}) - SUM({cost}) - SUM({expenses})", "operands": ["amount", "cost", "expenses"], "interpretation": "Net profit assumes complete nonoverlapping expense coverage"}
+      ],
+      "unit_dimensions": {"currency": 1},
+      "missing_evidence": "Net profit requires a reported net-profit measure, or revenue, direct costs and expenses."
+    },
+    {
+      "id": "finance.profit_margin",
+      "label": "Profit Margin",
+      "aliases": ["profit margin", "gross margin", "net margin", "gross profit margin", "net profit margin"],
+      "definition": "A specified profit divided by the corresponding revenue. A ratio of totals, not an average of row margins.",
+      "dependencies": ["finance.revenue", "finance.gross_profit", "finance.net_profit"],
+      "unit": "ratio",
+      "aggregation": "Ratio of aligned sums; zero denominator produces NULL.",
+      "ambiguities": ["Gross versus net profit margin", "Revenue basis and percentage versus fractional display"],
+      "assumptions": ["Profit and revenue have compatible currency, population and period."],
+      "templates": [
+        {"id": "net", "expression": "SUM({net_income}) / SUM({amount})", "operands": ["net_income", "amount"], "interpretation": "Net profit margin", "qualifier": "net", "required_role_evidence": ["amount"]},
+        {"id": "gross", "expression": "SUM({gross_income}) / SUM({amount})", "operands": ["gross_income", "amount"], "interpretation": "Gross profit margin", "qualifier": "gross", "required_role_evidence": ["amount"]},
+        {"id": "gross_derived", "expression": "(SUM({amount}) - SUM({cost})) / SUM({amount})", "operands": ["amount", "cost"], "interpretation": "Gross profit margin assumes aligned direct costs and revenue.", "qualifier": "gross", "required_role_evidence": ["amount"]},
+        {"id": "net_derived", "expression": "(SUM({amount}) - SUM({cost}) - SUM({expenses})) / SUM({amount})", "operands": ["amount", "cost", "expenses"], "interpretation": "Net profit margin assumes complete aligned cost and expense coverage.", "qualifier": "net", "required_role_evidence": ["amount"]}
+      ],
+      "unit_dimensions": {},
+      "reported_unit_dimensions": [{"percent": 1}, {"percentage": 1}],
+      "missing_evidence": "Profit margin requires a supported gross/net profit numerator and compatible revenue denominator."
+    },
+    {
+      "id": "commerce.units_sold",
+      "label": "Units Sold",
+      "aliases": ["units sold", "items sold", "quantity sold", "total quantity"],
+      "definition": "The additive quantity of units sold.",
+      "dependencies": [],
+      "unit": "quantity",
+      "aggregation": "Sum compatible quantities at the requested grain.",
+      "ambiguities": ["Returns and cancellations", "Unit definition"],
+      "assumptions": ["The quantity field represents sold units rather than an inventory balance."],
+      "templates": [{"id": "quantity", "expression": "SUM({quantity})", "operands": ["quantity"], "interpretation": "Reported sold quantity"}],
+      "unit_dimensions": {"quantity": 1},
+      "missing_evidence": "Units sold requires a compatible quantity measure."
+    },
+    {
+      "id": "commerce.average_selling_price",
+      "label": "Average Selling Price",
+      "aliases": ["average selling price", "selling price", "average sale price", "asp"],
+      "definition": "The average of inspected unit selling prices.",
+      "dependencies": [],
+      "unit": "currency/quantity",
+      "aggregation": "Average compatible unit prices; do not average total amounts.",
+      "ambiguities": ["Weighted versus unweighted average", "Currency and unit basis"],
+      "assumptions": ["The selected field is a unit price at the inspected row grain."],
+      "templates": [
+        {"id": "price", "expression": "AVG({price})", "operands": ["price"], "interpretation": "Unweighted average unit selling price"},
+        {"id": "weighted_price", "expression": "SUM({amount}) / SUM({quantity})", "operands": ["amount", "quantity"], "interpretation": "Volume-weighted average selling price", "allow_mixed_units": true}
+      ],
+      "unit_dimensions": {"currency": 1, "quantity": -1},
+      "missing_evidence": "Average selling price requires an inspected unit-price measure or compatible sales and quantity columns."
+    },
+    {
+      "id": "commerce.order_count",
+      "label": "Order Count",
+      "aliases": ["order count", "number of orders", "orders", "total orders"],
+      "definition": "The count of distinct inspected orders.",
+      "dependencies": [],
+      "unit": "quantity",
+      "aggregation": "Count distinct order identifiers.",
+      "ambiguities": ["Order status and cancellation population"],
+      "assumptions": ["The identifier uniquely identifies an order in the requested population."],
+      "templates": [{"id": "distinct", "expression": "COUNT(DISTINCT {order_id})", "operands": ["order_id"], "interpretation": "Distinct order count"}],
+      "unit_dimensions": {"quantity": 1},
+      "missing_evidence": "Order count requires an inspected order identifier."
+    },
+    {
+      "id": "commerce.average_order_value",
+      "label": "Average Order Value",
+      "aliases": ["average order value", "average basket value", "aov"],
+      "definition": "Total compatible sales divided by distinct orders.",
+      "dependencies": ["commerce.total_sales", "commerce.order_count"],
+      "unit": "currency/quantity",
+      "aggregation": "Ratio of sales total to distinct-order count.",
+      "ambiguities": ["Gross versus net sales", "Order population and currency"],
+      "assumptions": ["Sales and order identifiers describe the same population and period."],
+      "templates": [{"id": "sales_per_order", "expression": "SUM({amount}) / COUNT(DISTINCT {order_id})", "operands": ["amount", "order_id"], "interpretation": "Sales total per distinct order", "allow_mixed_units": true}],
+      "unit_dimensions": {"currency": 1, "quantity": -1},
+      "missing_evidence": "Average order value requires compatible sales and order identifier measures."
+    },
+    {
+      "id": "commerce.revenue_per_customer",
+      "label": "Revenue per Customer",
+      "aliases": ["revenue per customer", "sales per customer", "arpu", "average revenue per user"],
+      "definition": "Compatible sales divided by distinct customers.",
+      "dependencies": ["commerce.total_sales"],
+      "unit": "currency/quantity",
+      "aggregation": "Ratio of sales total to distinct-customer count.",
+      "ambiguities": ["Customer population and sales basis"],
+      "assumptions": ["Sales and customer identifiers describe the same population and period."],
+      "templates": [{"id": "sales_per_customer", "expression": "SUM({amount}) / COUNT(DISTINCT {customer_id})", "operands": ["amount", "customer_id"], "interpretation": "Sales total per distinct customer", "allow_mixed_units": true}],
+      "unit_dimensions": {"currency": 1, "quantity": -1},
+      "missing_evidence": "Revenue per customer requires compatible sales and customer identifiers."
+    },
+    {
+      "id": "customer.active_customers",
+      "label": "Active Customers",
+      "aliases": ["active customers", "active customer count", "unique customers", "customer count", "total customers"],
+      "definition": "Distinct customer identifiers observed in the scoped dataset or period.",
+      "dependencies": [],
+      "unit": "quantity",
+      "aggregation": "Count distinct customer identifiers.",
+      "ambiguities": ["Active status filter and observation period"],
+      "assumptions": ["Each distinct identifier represents one unique customer in the scoped population."],
+      "templates": [{"id": "distinct_customers", "expression": "COUNT(DISTINCT {customer_id})", "operands": ["customer_id"], "interpretation": "Distinct transacting or recorded customers in the requested scope"}],
+      "unit_dimensions": {"quantity": 1},
+      "missing_evidence": "Active customers requires a customer identifier column."
+    },
+    {
+      "id": "customer.retention_rate",
+      "label": "Customer Retention Rate",
+      "aliases": ["retention rate", "customer retention rate", "repeat rate"],
+      "definition": "Share of a starting customer cohort active in a subsequent period.",
+      "dependencies": ["customer.active_customers"],
+      "unit": "ratio",
+      "aggregation": "Cohort ratio requiring explicit cohort and window metadata.",
+      "ambiguities": ["Cohort start definition", "Activity criterion and window length"],
+      "assumptions": [],
+      "templates": [],
+      "unit_dimensions": {},
+      "missing_evidence": "Retention rate requires explicit cohort and period-window metadata."
+    },
+    {
+      "id": "saas.mrr",
+      "label": "Monthly Recurring Revenue (MRR)",
+      "aliases": ["mrr", "monthly recurring revenue", "recurring revenue"],
+      "definition": "Sum of normalized monthly recurring subscription amounts.",
+      "dependencies": [],
+      "unit": "currency",
+      "aggregation": "Sum recurring subscription amounts at subscription grain.",
+      "ambiguities": ["Inclusion of trials, discounts, add-ons, or annual-to-monthly normalization"],
+      "assumptions": ["The selected recurring column is already normalized to a monthly billing cadence."],
+      "templates": [{"id": "sum_mrr", "expression": "SUM({recurring_amount})", "operands": ["recurring_amount"], "interpretation": "Sum of reported monthly recurring revenue amounts"}],
+      "unit_dimensions": {"currency": 1},
+      "missing_evidence": "MRR requires a recurring subscription monetary column."
+    },
+    {
+      "id": "operations.stock_movement",
+      "label": "Stock Movement",
+      "aliases": ["stock movement", "units moved", "inventory movement"],
+      "definition": "The additive quantity of stock movement.",
+      "dependencies": [],
+      "unit": "quantity",
+      "aggregation": "Sum compatible movement quantities.",
+      "ambiguities": ["Receipts, issues, transfers and returns"],
+      "assumptions": ["The selected quantity has an explicitly defined movement direction."],
+      "templates": [{"id": "sum", "expression": "SUM({quantity})", "operands": ["quantity"], "interpretation": "Reported stock movement"}],
+      "unit_dimensions": {"quantity": 1},
+      "missing_evidence": "Stock movement requires a typed quantity and movement definition."
+    },
+    {
+      "id": "operations.fulfilment_rate",
+      "label": "Fulfilment Rate",
+      "aliases": ["fulfilment rate", "fulfillment rate", "fill rate"],
+      "definition": "Fulfilled quantity divided by ordered quantity for the same population.",
+      "dependencies": [],
+      "unit": "ratio",
+      "aggregation": "Ratio of aligned fulfilled and ordered totals.",
+      "ambiguities": ["Order versus unit basis", "Partial fulfilment treatment"],
+      "assumptions": ["Fulfilled and ordered measures share population, period and unit basis."],
+      "templates": [{"id": "ratio", "expression": "SUM({fulfilled}) / SUM({ordered})", "operands": ["fulfilled", "ordered"], "interpretation": "Fulfilled-to-ordered ratio"}],
+      "unit_dimensions": {},
+      "missing_evidence": "Fulfilment rate requires compatible fulfilled and ordered measures."
+    },
+    {
+      "id": "operations.defect_rate",
+      "label": "Defect Rate",
+      "aliases": ["defect rate", "defective rate"],
+      "definition": "Defective units divided by inspected or produced units.",
+      "dependencies": [],
+      "unit": "ratio",
+      "aggregation": "Ratio of defect total to compatible inspected total.",
+      "ambiguities": ["Inspection population and defect classification"],
+      "assumptions": ["Defects and processed units share population, period and unit basis."],
+      "templates": [{"id": "ratio", "expression": "SUM({defects}) / SUM({processed})", "operands": ["defects", "processed"], "interpretation": "Defective-to-processed ratio"}],
+      "unit_dimensions": {},
+      "missing_evidence": "Defect rate requires compatible defect and inspected-unit measures."
+    },
+    {
+      "id": "operations.average_processing_time",
+      "label": "Average Processing Time",
+      "aliases": ["average processing time", "average cycle time", "processing time", "average delivery time", "average transit time", "average lead time", "average turnaround time", "average tat", "average resolution time", "average response time"],
+      "definition": "The average of inspected processing, transit, or resolution durations.",
+      "dependencies": [],
+      "unit": "time",
+      "aggregation": "Average compatible durations.",
+      "ambiguities": ["Start/end event definition and business-hours vs calendar-hours basis", "Duration unit"],
+      "assumptions": ["The duration is measured consistently for the requested population."],
+      "templates": [{"id": "average", "expression": "AVG({duration})", "operands": ["duration"], "interpretation": "Average elapsed duration"}],
+      "unit_dimensions": {"time": 1},
+      "missing_evidence": "Average processing time requires a typed duration measure."
+    },
+    {
+      "id": "operations.inventory_turnover",
+      "label": "Inventory Turnover",
+      "aliases": ["inventory turnover", "stock turnover"],
+      "definition": "Cost of goods sold divided by compatible inventory valuation.",
+      "dependencies": [],
+      "unit": "ratio",
+      "aggregation": "A defined COGS total divided by a compatible inventory valuation.",
+      "ambiguities": ["Average versus ending inventory", "COGS and valuation basis"],
+      "assumptions": ["Cost and inventory valuation share currency, population and period."],
+      "templates": [{"id": "ratio", "expression": "SUM({cost}) / AVG({inventory})", "operands": ["cost", "inventory"], "interpretation": "COGS divided by average inventory valuation"}],
+      "unit_dimensions": {},
+      "missing_evidence": "Inventory turnover requires a defined COGS measure and inventory valuation column."
+    },
+    {
+      "id": "logistics_service.total_refunds",
+      "label": "Total Refunds / Returns",
+      "aliases": ["total refunds", "refund amount", "total returns value", "return value"],
+      "definition": "Sum of monetary refunds or return credits in the scoped period.",
+      "dependencies": [],
+      "unit": "currency",
+      "aggregation": "Sum additive refund amounts.",
+      "ambiguities": ["Refund issue date vs. original order date"],
+      "assumptions": ["Refund column records positive monetary values at transaction grain."],
+      "templates": [{"id": "sum_refunds", "expression": "SUM({refund_amount})", "operands": ["refund_amount"], "interpretation": "Total monetary value of refunds"}],
+      "unit_dimensions": {"currency": 1},
+      "missing_evidence": "Total refunds requires an additive monetary refund column."
+    },
+    {
+      "id": "logistics_service.ticket_count",
+      "label": "Ticket / Shipment Count",
+      "aliases": ["ticket count", "number of tickets", "shipment count", "number of shipments", "case count"],
+      "definition": "Count of distinct support tickets, cases, or shipments.",
+      "dependencies": [],
+      "unit": "quantity",
+      "aggregation": "Count distinct ticket or shipment identifiers.",
+      "ambiguities": ["Open vs closed status scope"],
+      "assumptions": ["Each identifier uniquely identifies one ticket or shipment."],
+      "templates": [{"id": "distinct_tickets", "expression": "COUNT(DISTINCT {ticket_id})", "operands": ["ticket_id"], "interpretation": "Distinct ticket or shipment count"}],
+      "unit_dimensions": {"quantity": 1},
+      "missing_evidence": "Ticket/shipment count requires an inspected ticket or shipment identifier."
+    },
+    {
+      "id": "workforce.headcount",
+      "label": "Employee Headcount",
+      "aliases": ["headcount", "employee count", "staff count", "number of employees", "active employees"],
+      "definition": "Count of distinct employee identifiers.",
+      "dependencies": [],
+      "unit": "quantity",
+      "aggregation": "Count distinct employee identifiers.",
+      "ambiguities": ["Active vs terminated employees and contractor inclusion"],
+      "assumptions": ["Each identifier uniquely identifies one employee."],
+      "templates": [{"id": "distinct_employees", "expression": "COUNT(DISTINCT {employee_id})", "operands": ["employee_id"], "interpretation": "Distinct employee headcount"}],
+      "unit_dimensions": {"quantity": 1},
+      "missing_evidence": "Headcount requires an inspected employee identifier column."
+    },
+    {
+      "id": "workforce.total_payroll",
+      "label": "Total Payroll / Compensation",
+      "aliases": ["total payroll", "total salary", "total compensation", "payroll cost"],
+      "definition": "Sum of employee salary or compensation amounts.",
+      "dependencies": [],
+      "unit": "currency",
+      "aggregation": "Sum additive compensation amounts at employee-period grain.",
+      "ambiguities": ["Base salary vs total CTC including bonuses and benefits"],
+      "assumptions": ["Compensation values are recorded at the same pay-period grain."],
+      "templates": [{"id": "sum_salary", "expression": "SUM({salary})", "operands": ["salary"], "interpretation": "Sum of compensation amounts"}],
+      "unit_dimensions": {"currency": 1},
+      "missing_evidence": "Total payroll requires an inspected compensation column."
+    },
+    {
+      "id": "marketing.impressions",
+      "label": "Impressions",
+      "aliases": ["impressions", "ad impressions", "page views"],
+      "definition": "The additive number of measured ad impressions.",
+      "dependencies": [],
+      "unit": "quantity",
+      "aggregation": "Sum impressions.",
+      "ambiguities": ["Delivered versus billable impressions"],
+      "assumptions": ["The field counts impressions for the requested population."],
+      "templates": [{"id": "sum", "expression": "SUM({impressions})", "operands": ["impressions"], "interpretation": "Reported impressions"}],
+      "unit_dimensions": {"quantity": 1},
+      "missing_evidence": "Impressions require an inspected impression count."
+    },
+    {
+      "id": "marketing.clicks",
+      "label": "Clicks",
+      "aliases": ["clicks", "ad clicks"],
+      "definition": "The additive number of measured ad clicks.",
+      "dependencies": [],
+      "unit": "quantity",
+      "aggregation": "Sum clicks.",
+      "ambiguities": ["Valid versus all clicks"],
+      "assumptions": ["The field counts clicks for the requested population."],
+      "templates": [{"id": "sum", "expression": "SUM({clicks})", "operands": ["clicks"], "interpretation": "Reported clicks"}],
+      "unit_dimensions": {"quantity": 1},
+      "missing_evidence": "Clicks require an inspected click count."
+    },
+    {
+      "id": "marketing.conversions",
+      "label": "Conversions",
+      "aliases": ["conversions", "converted orders", "leads"],
+      "definition": "The additive number of measured conversions.",
+      "dependencies": [],
+      "unit": "quantity",
+      "aggregation": "Sum conversions.",
+      "ambiguities": ["Conversion event and attribution window"],
+      "assumptions": ["The field counts conversions for the requested population."],
+      "templates": [{"id": "sum", "expression": "SUM({conversions})", "operands": ["conversions"], "interpretation": "Reported conversions"}],
+      "unit_dimensions": {"quantity": 1},
+      "missing_evidence": "Conversions require an inspected conversion count."
+    },
+    {
+      "id": "marketing.click_through_rate",
+      "label": "Click-through Rate",
+      "aliases": ["click through rate", "click-through rate", "ctr"],
+      "definition": "Clicks divided by impressions for the same population.",
+      "dependencies": ["marketing.clicks", "marketing.impressions"],
+      "unit": "ratio",
+      "aggregation": "Ratio of totals; zero impressions produces NULL.",
+      "ambiguities": ["Valid-click and impression population"],
+      "assumptions": ["Clicks and impressions share population, period and unit basis."],
+      "templates": [{"id": "ratio", "expression": "SUM({clicks}) / SUM({impressions})", "operands": ["clicks", "impressions"], "interpretation": "Click-through rate as a ratio of totals"}],
+      "unit_dimensions": {},
+      "missing_evidence": "CTR requires compatible click and impression measures."
+    },
+    {
+      "id": "marketing.conversion_rate",
+      "label": "Conversion Rate",
+      "aliases": ["conversion rate", "conversions rate", "cvr"],
+      "definition": "Conversions divided by clicks or impressions for the same population.",
+      "dependencies": ["marketing.conversions"],
+      "unit": "ratio",
+      "aggregation": "Ratio of conversion total to click or impression total.",
+      "ambiguities": ["Click-based versus impression-based denominator", "Attribution window"],
+      "assumptions": ["Conversions and denominator share population, period and attribution window."],
+      "templates": [
+        {"id": "click_based", "expression": "SUM({conversions}) / SUM({clicks})", "operands": ["conversions", "clicks"], "interpretation": "Click-to-conversion rate"},
+        {"id": "impression_based", "expression": "SUM({conversions}) / SUM({impressions})", "operands": ["conversions", "impressions"], "interpretation": "Impression-to-conversion rate"}
+      ],
+      "unit_dimensions": {},
+      "missing_evidence": "Conversion rate requires compatible conversion and click/impression measures."
+    },
+    {
+      "id": "marketing.cost_per_click",
+      "label": "Cost per Click",
+      "aliases": ["cost per click", "cpc"],
+      "definition": "Advertising spend divided by clicks.",
+      "dependencies": ["marketing.clicks"],
+      "unit": "currency/quantity",
+      "aggregation": "Ratio of spend total to click total.",
+      "ambiguities": ["Billed versus reported spend"],
+      "assumptions": ["Spend and clicks share population, period and currency."],
+      "templates": [{"id": "ratio", "expression": "SUM({spend}) / SUM({clicks})", "operands": ["spend", "clicks"], "interpretation": "Spend per click", "allow_mixed_units": true}],
+      "unit_dimensions": {"currency": 1, "quantity": -1},
+      "missing_evidence": "CPC requires compatible advertising spend and click measures."
+    },
+    {
+      "id": "marketing.cost_per_acquisition",
+      "label": "Cost per Acquisition",
+      "aliases": ["cost per acquisition", "cpa", "cost per conversion"],
+      "definition": "Advertising spend divided by conversions.",
+      "dependencies": ["marketing.conversions"],
+      "unit": "currency/quantity",
+      "aggregation": "Ratio of spend total to conversion total.",
+      "ambiguities": ["Acquisition definition and attribution window"],
+      "assumptions": ["Spend and conversions share population, period and currency."],
+      "templates": [{"id": "ratio", "expression": "SUM({spend}) / SUM({conversions})", "operands": ["spend", "conversions"], "interpretation": "Spend per conversion", "allow_mixed_units": true}],
+      "unit_dimensions": {"currency": 1, "quantity": -1},
+      "missing_evidence": "CPA requires compatible spend and conversion measures."
+    },
+    {
+      "id": "marketing.return_on_ad_spend",
+      "label": "Return on Advertising Spend",
+      "aliases": ["return on advertising spend", "roas"],
+      "definition": "Attributable advertising revenue divided by advertising spend.",
+      "dependencies": [],
+      "unit": "ratio",
+      "aggregation": "Ratio of aligned revenue and spend totals.",
+      "ambiguities": ["Attribution model and conversion window", "Gross versus net attributed revenue"],
+      "assumptions": ["Revenue is attributable to the same campaigns and period as spend."],
+      "templates": [{"id": "ratio", "expression": "SUM({attributed_revenue}) / SUM({spend})", "operands": ["attributed_revenue", "spend"], "interpretation": "Return on advertising spend"}],
+      "unit_dimensions": {},
+      "missing_evidence": "ROAS requires attributable advertising revenue and advertising spend."
+    }
+  ]
+}
