@@ -14,7 +14,9 @@ export default {
         surface: {
           DEFAULT: 'var(--color-bg-main)',
           secondary: 'var(--color-bg-secondary)',
+          sidebar: 'var(--color-bg-sidebar)',
           tertiary: 'var(--color-bg-tertiary)',
+          elevated: 'var(--color-bg-elevated)',
         },
         ink: {
           DEFAULT: 'var(--color-text-primary)',
@@ -46,10 +48,10 @@ export default {
         mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
       },
       boxShadow: {
-        xs: '0 1px 2px rgba(15, 23, 42, 0.04)',
-        card: '0 1px 3px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.03)',
-        panel: '0 4px 16px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.04)',
-        float: '0 12px 32px rgba(15, 23, 42, 0.10), 0 2px 6px rgba(15, 23, 42, 0.05)',
+        xs: '0 1px 2px rgba(16, 20, 19, 0.04)',
+        card: '0 1px 3px rgba(16, 20, 19, 0.05), 0 1px 2px rgba(16, 20, 19, 0.03)',
+        panel: '0 4px 16px rgba(16, 20, 19, 0.06), 0 1px 3px rgba(16, 20, 19, 0.04)',
+        float: '0 12px 32px rgba(16, 20, 19, 0.10), 0 2px 6px rgba(16, 20, 19, 0.05)',
       },
     },
   },

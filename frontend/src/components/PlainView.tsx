@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Background,
   BackgroundVariant,
@@ -74,8 +75,8 @@ function ToolbarButton({
       onClick={onClick}
       className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
         active
-          ? 'border-[#38BDF8]/60 bg-[#0EA5E9]/15 text-[#0284C7] dark:border-[#38BDF8]/50 dark:bg-[#38BDF8]/15 dark:text-[#7DD3FC]'
-          : 'border-[#CBD5E1] bg-white text-[#334155] hover:bg-[#F1F5F9] hover:text-[#0F172A] dark:border-[#24324B] dark:bg-[#111A2E] dark:text-[#CBD5E1] dark:hover:border-[#3B5278] dark:hover:bg-[#17243D] dark:hover:text-[#F1F5F9]'
+          ? 'border-[#55BFA3]/60 bg-[#0D9B78]/15 text-[#0D9B78] dark:border-[#55BFA3]/50 dark:bg-[#55BFA3]/15 dark:text-[#55BFA3]'
+          : 'border-[#CBD6D1] bg-white text-[#3B4D48] hover:bg-[#F1F5F3] hover:text-[#172421] dark:border-[#292F30] dark:bg-[#101213] dark:text-[#C8CFD1] dark:hover:border-[#363E40] dark:hover:bg-[#1B1F20] dark:hover:text-[#F2F4F5]'
       }`}
     >
       {children}
@@ -450,7 +451,7 @@ export default function PlainView({
           type: MarkerType.ArrowClosed,
           width: 14,
           height: 14,
-          color: isSelected ? '#22D3EE' : touchesSelectedTable ? '#60A5FA' : isVerified ? '#38BDF8' : '#F59E0B',
+          color: isSelected ? '#55BFA3' : touchesSelectedTable ? '#55BFA3' : isVerified ? '#55BFA3' : '#A97928',
         },
         data: edge.data
           ? {
@@ -531,6 +532,18 @@ export default function PlainView({
     [scheduleLayoutSave],
   );
 
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevHtmlOverflow;
+    };
+  }, []);
+
   const toggleNativeFullscreen = async () => {
     if (isNativeFullscreen) {
       if (document.fullscreenElement) await document.exitFullscreen().catch(() => undefined);
@@ -541,35 +554,36 @@ export default function PlainView({
     await workspaceRef.current?.requestFullscreen?.().catch(() => undefined);
   };
 
-  return (
+  const workspace = (
     <div
       ref={workspaceRef}
       data-testid="erd-plain-view-workspace"
-      className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-white text-[#0F172A] dark:bg-[#070C16] dark:text-[#F1F5F9]"
+      style={{ backgroundColor: isDark ? '#0B0D0E' : '#F7F9F8' }}
+      className="fixed inset-0 z-[100] isolate flex h-screen w-screen flex-col overflow-hidden bg-[#F7F9F8] text-[#172421] dark:bg-[#0B0D0E] dark:text-[#F2F4F5]"
     >
       {/* Compact Top Navigation Toolbar */}
-      <header className="flex flex-wrap items-center gap-2 border-b border-[#E2E8F0] bg-white px-3 py-2 dark:border-[#1E293B] dark:bg-[#0B1220]">
+      <header className="flex flex-wrap items-center gap-2 border-b border-[#E1E8E5] bg-white px-3 py-2 dark:border-[#1B1F20] dark:bg-[#101213]">
         <ToolbarButton title="Back to Schema Explorer" onClick={onClose}>
           <ArrowLeft size={13} />
           <span>Back</span>
         </ToolbarButton>
 
-        <div className="flex items-center gap-1.5 border-r border-[#E2E8F0] pr-2.5 dark:border-[#1E293B]">
-          <span className="flex h-6 w-6 items-center justify-center rounded-md bg-[#1D4ED8] text-white">
+        <div className="flex items-center gap-1.5 border-r border-[#E1E8E5] pr-2.5 dark:border-[#1B1F20]">
+          <span className="flex h-6 w-6 items-center justify-center rounded-md bg-[#0A8265] text-white">
             <GitBranch size={13} />
           </span>
-          <span className="font-display text-xs font-bold tracking-tight text-[#0F172A] dark:text-[#F1F5F9]">
+          <span className="font-display text-xs font-bold tracking-tight text-[#172421] dark:text-[#F2F4F5]">
             Atlas AI
           </span>
-          <span className="text-[11px] text-[#94A3B8]">/</span>
-          <span className="text-xs font-semibold text-[#0284C7] dark:text-[#38BDF8]">Plain View</span>
+          <span className="text-[11px] text-[#899791]">/</span>
+          <span className="text-xs font-semibold text-[#0D9B78] dark:text-[#55BFA3]">Plain View</span>
         </div>
 
         {/* Functional View Switcher */}
         <div
           role="tablist"
           aria-label="Schema View Mode"
-          className="flex rounded-lg border border-[#E2E8F0] bg-[#F1F5F9] p-0.5 dark:border-[#1E293B] dark:bg-[#070C16]"
+          className="flex rounded-lg border border-[#E1E8E5] bg-[#F1F5F3] p-0.5 dark:border-[#1B1F20] dark:bg-[#0B0D0E]"
         >
           {(
             [
@@ -589,8 +603,8 @@ export default function PlainView({
               }}
               className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
                 viewMode === mode
-                  ? 'bg-white text-[#1D4ED8] shadow-xs dark:bg-[#17243D] dark:text-[#7DD3FC]'
-                  : 'text-[#64748B] hover:text-[#0F172A] dark:text-[#7E92B1] dark:hover:text-[#F1F5F9]'
+                  ? 'bg-white text-[#0A8265] shadow-xs dark:bg-[#1B1F20] dark:text-[#55BFA3]'
+                  : 'text-[#687873] hover:text-[#172421] dark:text-[#737B7E] dark:hover:text-[#F2F4F5]'
               }`}
             >
               {label}
@@ -604,7 +618,7 @@ export default function PlainView({
           data-testid="erd-datasource-select"
           value={sourceMode}
           onChange={e => setSourceMode(e.target.value)}
-          className="rounded-lg border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-xs font-medium text-[#0F172A] focus:border-[#38BDF8] focus:outline-none dark:border-[#24324B] dark:bg-[#111A2E] dark:text-[#F1F5F9]"
+          className="rounded-lg border border-[#CBD6D1] bg-white px-2.5 py-1.5 text-xs font-medium text-[#172421] focus:border-[#55BFA3] focus:outline-none dark:border-[#292F30] dark:bg-[#101213] dark:text-[#F2F4F5]"
         >
           <option value="all">All Sources ({Object.keys(sources).length})</option>
           {Object.entries(sources).map(([id, source]) => (
@@ -618,7 +632,7 @@ export default function PlainView({
         <div className="relative min-w-[160px] max-w-xs flex-1">
           <Search
             size={13}
-            className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[#94A3B8] dark:text-[#64748B]"
+            className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[#899791] dark:text-[#737B7E]"
           />
           <input
             type="text"
@@ -626,14 +640,14 @@ export default function PlainView({
             onChange={e => setSearchQuery(e.target.value)}
             placeholder="Search tables or columns..."
             aria-label="Search tables or columns"
-            className="w-full rounded-lg border border-[#CBD5E1] bg-white py-1.5 pl-8 pr-7 text-xs text-[#0F172A] placeholder:text-[#94A3B8] focus:border-[#38BDF8] focus:outline-none dark:border-[#24324B] dark:bg-[#111A2E] dark:text-[#F1F5F9] dark:placeholder:text-[#64748B]"
+            className="w-full rounded-lg border border-[#CBD6D1] bg-white py-1.5 pl-8 pr-7 text-xs text-[#172421] placeholder:text-[#899791] focus:border-[#55BFA3] focus:outline-none dark:border-[#292F30] dark:bg-[#101213] dark:text-[#F2F4F5] dark:placeholder:text-[#737B7E]"
           />
           {searchQuery && (
             <button
               type="button"
               onClick={() => setSearchQuery('')}
               aria-label="Clear global search"
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-[#94A3B8] hover:text-[#0F172A] dark:hover:text-[#F1F5F9]"
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-[#899791] hover:text-[#172421] dark:hover:text-[#F2F4F5]"
             >
               <X size={12} />
             </button>
@@ -647,17 +661,17 @@ export default function PlainView({
             <span className="hidden sm:inline">Auto Layout</span>
           </ToolbarButton>
 
-          <div className="mx-0.5 flex items-center gap-0.5 rounded-lg border border-[#CBD5E1] bg-white px-1 py-0.5 dark:border-[#24324B] dark:bg-[#111A2E]">
+          <div className="mx-0.5 flex items-center gap-0.5 rounded-lg border border-[#CBD6D1] bg-white px-1 py-0.5 dark:border-[#292F30] dark:bg-[#101213]">
             <button
               type="button"
               title="Zoom out"
               aria-label="Zoom out"
               onClick={() => void flowRef.current?.zoomOut({ duration: 150 })}
-              className="rounded p-1 text-[#475569] hover:bg-[#F1F5F9] dark:text-[#CBD5E1] dark:hover:bg-[#1A2742]"
+              className="rounded p-1 text-[#687873] hover:bg-[#F1F5F3] dark:text-[#C8CFD1] dark:hover:bg-[#1B1F20]"
             >
               <Minus size={12} />
             </button>
-            <span className="min-w-10 text-center font-mono text-[11px] font-semibold tabular-nums text-[#334155] dark:text-[#CBD5E1]">
+            <span className="min-w-10 text-center font-mono text-[11px] font-semibold tabular-nums text-[#3B4D48] dark:text-[#C8CFD1]">
               {zoom}%
             </span>
             <button
@@ -665,7 +679,7 @@ export default function PlainView({
               title="Zoom in"
               aria-label="Zoom in"
               onClick={() => void flowRef.current?.zoomIn({ duration: 150 })}
-              className="rounded p-1 text-[#475569] hover:bg-[#F1F5F9] dark:text-[#CBD5E1] dark:hover:bg-[#1A2742]"
+              className="rounded p-1 text-[#687873] hover:bg-[#F1F5F3] dark:text-[#C8CFD1] dark:hover:bg-[#1B1F20]"
             >
               <Plus size={12} />
             </button>
@@ -741,7 +755,7 @@ export default function PlainView({
             }}
             title="Open database explorer"
             aria-label="Open database explorer"
-            className="absolute left-3 top-3 z-20 inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-white/95 px-2.5 py-1.5 text-xs font-semibold text-[#334155] shadow-md backdrop-blur hover:bg-[#F8FAFC] dark:border-[#24324B] dark:bg-[#0F172A]/95 dark:text-[#CBD5E1] dark:hover:border-[#38BDF8]/60"
+            className="absolute left-3 top-3 z-20 inline-flex items-center gap-1.5 rounded-lg border border-[#CBD6D1] bg-white/95 px-2.5 py-1.5 text-xs font-semibold text-[#3B4D48] shadow-md backdrop-blur hover:bg-[#F7F9F8] dark:border-[#292F30] dark:bg-[#0B0D0E]/95 dark:text-[#C8CFD1] dark:hover:border-[#55BFA3]/60"
           >
             <PanelLeftOpen size={14} />
             Explorer
@@ -749,29 +763,32 @@ export default function PlainView({
         )}
 
         {/* Central Interactive ERD Canvas */}
-        <main className="relative min-w-0 flex-1 bg-[#F1F5F9] dark:bg-[#070C16]">
+        <main
+          style={{ backgroundColor: isDark ? '#0B0D0E' : '#F7F9F8' }}
+          className="relative min-w-0 flex-1 bg-[#F7F9F8] dark:bg-[#0B0D0E]"
+        >
           {/* Focus Mode Banner */}
           {viewMode === 'focus' && (
-            <div className="pointer-events-auto absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-[#38BDF8]/40 bg-white/95 px-3.5 py-1.5 text-xs shadow-lg backdrop-blur dark:bg-[#0F172A]/95">
-              <Focus size={13} className="text-[#38BDF8]" />
+            <div className="pointer-events-auto absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-[#55BFA3]/40 bg-white/95 px-3.5 py-1.5 text-xs shadow-lg backdrop-blur dark:bg-[#0B0D0E]/95">
+              <Focus size={13} className="text-[#55BFA3]" />
               {selectedTableObj ? (
                 <>
-                  <span className="font-semibold text-[#0F172A] dark:text-[#F1F5F9]">
+                  <span className="font-semibold text-[#172421] dark:text-[#F2F4F5]">
                     Focus: <span className="font-mono">{selectedTableObj.data.table}</span>
                   </span>
-                  <span className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
+                  <span className="text-[11px] text-[#687873] dark:text-[#A3AAAD]">
                     ({focusNeighborhood.size} tables · {focusDepth} {focusDepth === 1 ? 'hop' : 'hops'})
                   </span>
                   <button
                     type="button"
                     onClick={() => setFocusDepth(d => Math.min(4, d + 1))}
-                    className="rounded-md bg-[#EFF6FF] px-2 py-0.5 text-[11px] font-semibold text-[#1D4ED8] hover:bg-[#DBEAFE] dark:bg-[#1E3A5F] dark:text-[#7DD3FC] dark:hover:bg-[#274B7A]"
+                    className="rounded-md bg-[#E2F5EF] px-2 py-0.5 text-[11px] font-semibold text-[#0A8265] hover:bg-[#D1EFE5] dark:bg-[#172724] dark:text-[#55BFA3] dark:hover:bg-[#1E332F]"
                   >
                     + Expand
                   </button>
                 </>
               ) : (
-                <span className="text-[#475569] dark:text-[#CBD5E1]">
+                <span className="text-[#687873] dark:text-[#C8CFD1]">
                   Click any table card to focus its connected network
                 </span>
               )}
@@ -782,7 +799,7 @@ export default function PlainView({
                   setFocusDepth(1);
                   scheduleLayoutSave({ viewMode: 'relationships' });
                 }}
-                className="ml-1 rounded-md border border-[#CBD5E1] px-2 py-0.5 text-[11px] font-semibold text-[#475569] hover:bg-[#F1F5F9] dark:border-[#24324B] dark:text-[#CBD5E1] dark:hover:bg-[#17243D]"
+                className="ml-1 rounded-md border border-[#CBD6D1] px-2 py-0.5 text-[11px] font-semibold text-[#687873] hover:bg-[#F1F5F3] dark:border-[#292F30] dark:text-[#C8CFD1] dark:hover:bg-[#1B1F20]"
               >
                 Exit Focus
               </button>
@@ -791,11 +808,11 @@ export default function PlainView({
 
           {nodes.length === 0 ? (
             <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center">
-              <Network size={28} className="text-[#64748B]" />
-              <p className="text-sm font-semibold text-[#0F172A] dark:text-[#F1F5F9]">
+              <Network size={28} className="text-[#687873]" />
+              <p className="text-sm font-semibold text-[#172421] dark:text-[#F2F4F5]">
                 No tables available in this datasource
               </p>
-              <p className="max-w-sm text-xs text-[#64748B] dark:text-[#94A3B8]">
+              <p className="max-w-sm text-xs text-[#687873] dark:text-[#A3AAAD]">
                 Connect a SQL database or choose another datasource above to visualize its schema.
               </p>
             </div>
@@ -830,22 +847,24 @@ export default function PlainView({
               zoomOnScroll
               nodesDraggable
               onlyRenderVisibleElements={nodes.length > 35}
+              style={{ backgroundColor: isDark ? '#0B0D0E' : '#F7F9F8' }}
             >
               <Background
-                variant={BackgroundVariant.Lines}
-                gap={24}
-                lineWidth={1}
-                color={isDark ? '#111B2E' : '#E2E8F0'}
+                variant={BackgroundVariant.Dots}
+                gap={22}
+                size={1.25}
+                color={isDark ? '#252A2B' : '#CFD9D5'}
+                bgColor={isDark ? '#0B0D0E' : '#F7F9F8'}
               />
               <MiniMap
                 position="top-right"
                 pannable
                 zoomable
-                nodeColor={n => (n as ErdTableNode).data?.headerTheme?.headerBorder || '#38BDF8'}
-                maskColor={isDark ? 'rgba(7, 12, 22, 0.72)' : 'rgba(241, 245, 249, 0.72)'}
+                nodeColor={n => (n as ErdTableNode).data?.headerTheme?.accent || '#55BFA3'}
+                maskColor={isDark ? 'rgba(11, 13, 14, 0.72)' : 'rgba(247, 249, 248, 0.72)'}
                 style={{
-                  backgroundColor: isDark ? '#0B1220' : '#FFFFFF',
-                  border: isDark ? '1px solid #1E293B' : '1px solid #CBD5E1',
+                  backgroundColor: isDark ? '#101213' : '#FFFFFF',
+                  border: isDark ? '1px solid #292F30' : '1px solid #E1E8E5',
                   borderRadius: 10,
                 }}
               />
@@ -882,8 +901,8 @@ export default function PlainView({
       </div>
 
       {/* Compact Bottom Status Bar */}
-      <footer className="flex min-h-8 flex-wrap items-center gap-3 border-t border-[#E2E8F0] bg-white px-3.5 py-1 text-[11px] text-[#64748B] dark:border-[#1E293B] dark:bg-[#0B1220] dark:text-[#7E92B1]">
-        <span className="font-semibold text-[#0F172A] dark:text-[#CBD5E1]">
+      <footer className="flex min-h-8 flex-wrap items-center gap-3 border-t border-[#E1E8E5] bg-white px-3.5 py-1 text-[11px] text-[#687873] dark:border-[#1B1F20] dark:bg-[#101213] dark:text-[#737B7E]">
+        <span className="font-semibold text-[#172421] dark:text-[#C8CFD1]">
           {visibleNodes.length}/{graph.nodes.length} tables
         </span>
         <span>·</span>
@@ -891,7 +910,7 @@ export default function PlainView({
         <span>·</span>
         <span>{visibleEdges.length} visible links</span>
         {selectedEdgeObj?.data && (
-          <span className="ml-auto truncate font-mono text-[#0284C7] dark:text-[#38BDF8]">
+          <span className="ml-auto truncate font-mono text-[#0D9B78] dark:text-[#55BFA3]">
             {selectedEdgeObj.data.from_table}.{selectedEdgeObj.data.from_columns.join(', ')} →{' '}
             {selectedEdgeObj.data.to_table}.{selectedEdgeObj.data.to_columns.join(', ')} ({selectedEdgeObj.data.cardinality})
           </span>
@@ -899,4 +918,9 @@ export default function PlainView({
       </footer>
     </div>
   );
+
+  if (typeof document !== 'undefined' && document.body) {
+    return createPortal(workspace, document.body);
+  }
+  return workspace;
 }

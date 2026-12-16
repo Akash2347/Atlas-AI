@@ -122,29 +122,29 @@ export default function History({ chats, openChat, deleteChat, newChat, onReask 
       {/* Summary Bar */}
       <div className="grid gap-4 sm:grid-cols-3">
         <div className="card p-4">
-          <div className="flex items-center justify-between text-xs text-[#64748B] dark:text-[#94A3B8]">
+          <div className="flex items-center justify-between text-xs text-[#687873] dark:text-[#A3AAAD]">
             <span>Saved Conversations</span>
-            <MessageSquareText size={16} className="text-[#2563EB] dark:text-[#60A5FA]" />
+            <MessageSquareText size={16} className="text-[#0D9B78] dark:text-[#55BFA3]" />
           </div>
-          <div className="mt-2 font-display text-2xl font-bold text-[#111827] dark:text-[#F1F5F9]">
+          <div className="mt-2 font-display text-2xl font-bold text-[#172421] dark:text-[#F2F4F5]">
             {chats.length}
           </div>
         </div>
         <div className="card p-4">
-          <div className="flex items-center justify-between text-xs text-[#64748B] dark:text-[#94A3B8]">
+          <div className="flex items-center justify-between text-xs text-[#687873] dark:text-[#A3AAAD]">
             <span>Executed Questions</span>
-            <Clock size={16} className="text-[#10B981] dark:text-[#34D399]" />
+            <Clock size={16} className="text-[#168B61] dark:text-[#55B88A]" />
           </div>
-          <div className="mt-2 font-display text-2xl font-bold text-[#111827] dark:text-[#F1F5F9]">
+          <div className="mt-2 font-display text-2xl font-bold text-[#172421] dark:text-[#F2F4F5]">
             {records.length}
           </div>
         </div>
         <div className="card p-4">
-          <div className="flex items-center justify-between text-xs text-[#64748B] dark:text-[#94A3B8]">
+          <div className="flex items-center justify-between text-xs text-[#687873] dark:text-[#A3AAAD]">
             <span>Verified Answers</span>
-            <CheckCircle2 size={16} className="text-[#10B981] dark:text-[#34D399]" />
+            <CheckCircle2 size={16} className="text-[#168B61] dark:text-[#55B88A]" />
           </div>
-          <div className="mt-2 font-display text-2xl font-bold text-[#111827] dark:text-[#F1F5F9]">
+          <div className="mt-2 font-display text-2xl font-bold text-[#172421] dark:text-[#F2F4F5]">
             {records.filter(r => r.answer && !r.hasError).length}
           </div>
         </div>
@@ -154,7 +154,7 @@ export default function History({ chats, openChat, deleteChat, newChat, onReask 
       <div className="relative">
         <Search
           size={16}
-          className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#94A3B8] dark:text-[#7C8FA6]"
+          className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#899791] dark:text-[#737B7E]"
         />
         <input
           type="text"
@@ -186,8 +186,8 @@ export default function History({ chats, openChat, deleteChat, newChat, onReask 
             <article key={`${item.chatId}-${idx}`} className="card-hover p-4 sm:p-5">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#64748B] dark:text-[#94A3B8]">
-                    <span className="font-semibold text-[#2563EB] dark:text-[#60A5FA]">
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#687873] dark:text-[#A3AAAD]">
+                    <span className="font-semibold text-[#0D9B78] dark:text-[#55BFA3]">
                       {item.chatTitle}
                     </span>
                     <span>·</span>
@@ -206,11 +206,11 @@ export default function History({ chats, openChat, deleteChat, newChat, onReask 
                       </Badge>
                     ))}
                   </div>
-                  <h3 className="mt-2 text-sm font-semibold text-[#111827] dark:text-[#F1F5F9]">
+                  <h3 className="mt-2 text-sm font-semibold text-[#172421] dark:text-[#F2F4F5]">
                     {item.question}
                   </h3>
                   {item.answer && (
-                    <p className="mt-1.5 line-clamp-2 text-xs leading-5 text-[#475569] dark:text-[#94A3B8]">
+                    <p className="mt-1.5 line-clamp-2 text-xs leading-5 text-[#687873] dark:text-[#A3AAAD]">
                       {item.answer.replace(/\*\*/g, '')}
                     </p>
                   )}
@@ -236,7 +236,7 @@ export default function History({ chats, openChat, deleteChat, newChat, onReask 
                     onClick={() => deleteChat(item.chatId)}
                     title="Delete conversation"
                     aria-label={`Delete ${item.chatTitle}`}
-                    className="icon-button hover:!text-[#EF4444] dark:hover:!text-[#F87171]"
+                    className="icon-button hover:!text-[#C45151] dark:hover:!text-[#D97777]"
                   >
                     <Trash2 size={15} />
                   </button>

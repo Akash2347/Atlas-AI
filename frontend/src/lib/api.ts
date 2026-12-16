@@ -135,7 +135,156 @@ export type Overview = {
   provider: ModelSelection['provider']; model: string; models: { sql: ModelSelection; schema: string }; available_models: Record<ModelSelection['provider'], string>; provider_status: Record<ModelSelection['provider'], boolean>; schema_status: Record<string, string>; sources: Source[];
 };
 export type DatabaseType = { id: string; label: string; default_port: number | null; requires_host: boolean; requires_credentials: boolean; driver_package: string };
-export type Database = { dialect: string; id: string; label: string; host: string; port: number; username: string; database: string; connected: boolean; configured?: boolean; supported?: boolean };
+export type DatabaseKnowledgeSummary = {
+  has_active_knowledge: boolean;
+  knowledge_version: number;
+  source_count: number;
+  document_count: number;
+  conflict_count: number;
+  stale: boolean;
+  stale_reason: string;
+  updated_at: string;
+  counts?: {
+    tables: number;
+    columns: number;
+    relationships: number;
+    business_terms: number;
+    calculations: number;
+    business_rules: number;
+  };
+};
+
+export type Database = {
+  dialect: string;
+  id: string;
+  label: string;
+  host: string;
+  port: number;
+  username: string;
+  database: string;
+  schema_name?: string;
+  auth_mode?: 'sql' | 'windows';
+  target_fingerprint?: string;
+  connected: boolean;
+  configured?: boolean;
+  supported?: boolean;
+  knowledge?: DatabaseKnowledgeSummary;
+};
+
+export type KnowledgeDocument = {
+  id: string;
+  datasource_id: string;
+  original_filename: string;
+  file_ext: string;
+  file_format?: string;
+  file_size: number;
+  file_hash: string;
+  version_number: number;
+  last_valid_version: number;
+  status: string;
+  match_status: string;
+  match_score: number;
+  match_report: {
+    match_status?: string;
+    score?: number;
+    reason?: string;
+    signals?: {
+      database_name_matched?: boolean;
+      schema_name_matched?: boolean;
+      matched_table_count?: number;
+      total_live_tables?: number;
+      matched_qualified_columns?: number;
+      matched_standalone_columns?: number;
+    };
+    coverage?: {
+      matched_tables?: string[];
+      total_live_tables?: number;
+      table_coverage_pct?: number;
+      matched_columns?: string[];
+      unmatched_documented_tables?: string[];
+      unmatched_documented_columns?: string[];
+    };
+    injection_warnings?: string[];
+  };
+  source_removed: boolean;
+  source_removed_at: string;
+  source_status?: 'stored' | 'removed';
+  knowledge_deleted: boolean;
+  knowledge_status?: 'active' | 'pending_confirmation' | 'stale' | 'deleted' | 'none';
+  learned_knowledge_active?: boolean;
+  awaiting_confirmation?: boolean;
+  knowledge_version?: number;
+  active_version_summary?: Record<string, unknown> | null;
+  error_message: string;
+  last_processed_at: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type RejectionRecord = {
+  id: number;
+  filename: string;
+  match_status: string;
+  outcome: string;
+  reason: string;
+  created_at: string;
+};
+
+export type VerifiedRelationship = {
+  from_table: string;
+  from_column: string;
+  to_table: string;
+  to_column: string;
+  description?: string;
+  verification_status: 'Verified' | 'Needs review' | 'Conflict' | 'Unverified' | string;
+  physical_fk?: boolean;
+  cardinality?: string;
+  fanout_risk?: string;
+  evidence?: string[];
+  has_conflict?: boolean;
+  provenance?: Array<{ document_id?: string; filename?: string; version?: number }>;
+};
+
+export type KnowledgeConflict = {
+  kind: string;
+  key: string;
+  existing: { definition: string; provenance?: { filename?: string; version?: number } };
+  conflicting: { definition: string; provenance?: { filename?: string; version?: number } };
+};
+
+export type KnowledgeOverview = {
+  datasource_id: string;
+  label: string;
+  database: string;
+  summary: DatabaseKnowledgeSummary;
+  documents: KnowledgeDocument[];
+  recent_rejections?: RejectionRecord[];
+  active_knowledge: Record<string, unknown> | null;
+  conflicts: KnowledgeConflict[];
+  supported_formats: Array<{ ext: string; label: string; supported: boolean; note?: string | null }>;
+  max_file_bytes: number;
+};
+
+export type KnowledgeDocumentDetail = {
+  datasource_id: string;
+  datasource_label: string;
+  database_name: string;
+  knowledge_version: number;
+  document: KnowledgeDocument;
+  extracted: Record<string, unknown>;
+  relationships: VerifiedRelationship[];
+  summary: Record<string, unknown>;
+  conflicts?: KnowledgeConflict[];
+  versions: Array<{
+    version_number: number;
+    file_hash: string;
+    match_status: string;
+    status: string;
+    is_active: boolean;
+    summary: Record<string, unknown>;
+    created_at: string;
+  }>;
+};
 export type SavedFile = { filename: string; size: number; supported?: boolean };
 export type FilesInfo = { files: SavedFile[]; sheets: string[] };
 export type Column = { type: string; nullable?: boolean; primary_key?: boolean; hint?: string };
@@ -200,7 +349,102 @@ export const api = {
   renameChat: (id: number, title: string) => request(`/chats/${id}`, { method: 'PATCH', body: JSON.stringify({ title }) }),
   databases: () => request<Database[]>('/databases'),
   databaseTypes: () => request<DatabaseType[]>('/database-types'),
-  addDatabase: (payload: { dialect: string; label: string; host: string; port: number; username: string; password: string; database: string }) => request<{ id: string; connected: boolean; warning?: string }>('/databases', { method: 'POST', body: JSON.stringify(payload) }),
+  addDatabase: (payload: { dialect: string; label: string; host: string; port: number; username: string; password: string; database: string; schema_name?: string }) => request<{ id: string; connected: boolean; warning?: string }>('/databases', { method: 'POST', body: JSON.stringify(payload) }),
+  updateDatabase: (
+    id: string,
+    payload: {
+      dialect: string;
+      label: string;
+      host: string;
+      port: number;
+      username: string;
+      password?: string;
+      database: string;
+      schema_name?: string;
+      auth_mode?: 'sql' | 'windows';
+      save_disconnected?: boolean;
+    },
+  ) =>
+    request<Database & { target_changed?: boolean; warning?: string | null }>(
+      `/databases/${encodeURIComponent(id)}`,
+      { method: 'PUT', body: JSON.stringify(payload) },
+    ),
+  testDatabase: (
+    id: string | null,
+    payload: {
+      dialect: string;
+      label: string;
+      host: string;
+      port: number;
+      username: string;
+      password?: string;
+      database: string;
+      schema_name?: string;
+      auth_mode?: 'sql' | 'windows';
+    },
+  ) =>
+    request<{ ok: boolean; message: string }>(
+      id ? `/databases/${encodeURIComponent(id)}/test` : '/databases/test',
+      { method: 'POST', body: JSON.stringify(payload) },
+    ),
+  databaseKnowledge: (id: string) =>
+    request<KnowledgeOverview>(`/databases/${encodeURIComponent(id)}/knowledge`),
+  uploadKnowledgeDocument: (id: string, file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    return request<{
+      document: KnowledgeDocument | null;
+      rejected?: boolean;
+      awaiting_confirmation?: boolean;
+      match_status?: string;
+      unchanged?: boolean;
+      error?: string;
+      conflicts?: KnowledgeConflict[];
+      active_knowledge?: DatabaseKnowledgeSummary;
+    }>(`/databases/${encodeURIComponent(id)}/knowledge/documents`, { method: 'POST', body: form });
+  },
+  replaceKnowledgeDocument: (id: string, documentId: string, file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    return request<{
+      document: KnowledgeDocument | null;
+      rejected?: boolean;
+      awaiting_confirmation?: boolean;
+      match_status?: string;
+      unchanged?: boolean;
+      previous_version_preserved?: boolean;
+      error?: string;
+      conflicts?: KnowledgeConflict[];
+      active_knowledge?: DatabaseKnowledgeSummary;
+    }>(`/databases/${encodeURIComponent(id)}/knowledge/documents/${encodeURIComponent(documentId)}/replace`, {
+      method: 'POST',
+      body: form,
+    });
+  },
+  confirmPartialDocument: (id: string, documentId: string) =>
+    request<{ ok: boolean; document: KnowledgeDocument; active_knowledge: DatabaseKnowledgeSummary; conflicts: KnowledgeConflict[] }>(
+      `/databases/${encodeURIComponent(id)}/knowledge/documents/${encodeURIComponent(documentId)}/confirm`,
+      { method: 'POST' },
+    ),
+  discardPartialDocument: (id: string, documentId: string) =>
+    request<{ ok: boolean; active_knowledge: DatabaseKnowledgeSummary }>(
+      `/databases/${encodeURIComponent(id)}/knowledge/documents/${encodeURIComponent(documentId)}/discard`,
+      { method: 'POST' },
+    ),
+  knowledgeDocumentDetail: (id: string, documentId: string) =>
+    request<KnowledgeDocumentDetail>(
+      `/databases/${encodeURIComponent(id)}/knowledge/documents/${encodeURIComponent(documentId)}`,
+    ),
+  removeKnowledgeSource: (id: string, documentId: string) =>
+    request<{ ok: boolean; learned_knowledge_preserved: boolean; message?: string; active_knowledge: DatabaseKnowledgeSummary }>(
+      `/databases/${encodeURIComponent(id)}/knowledge/documents/${encodeURIComponent(documentId)}`,
+      { method: 'DELETE' },
+    ),
+  deleteLearnedKnowledge: (id: string, documentId: string) =>
+    request<{ ok: boolean; remaining_sources: number; active_knowledge: DatabaseKnowledgeSummary }>(
+      `/databases/${encodeURIComponent(id)}/knowledge/documents/${encodeURIComponent(documentId)}/learned`,
+      { method: 'DELETE' },
+    ),
   connectDb: (id: string) => request(`/databases/${encodeURIComponent(id)}/connect`, { method: 'POST' }),
   disconnectDb: (id: string) => request(`/databases/${encodeURIComponent(id)}/disconnect`, { method: 'POST' }),
   deleteDb: (id: string) => request(`/databases/${encodeURIComponent(id)}`, { method: 'DELETE' }),

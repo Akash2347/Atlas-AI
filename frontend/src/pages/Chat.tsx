@@ -285,9 +285,9 @@ export default function Chat({
       <div className="mx-auto flex w-full max-w-[980px] flex-1 flex-col px-4 pb-4 pt-6 sm:px-6 lg:px-8">
         {!messages.length && !loading ? (
           <div className="my-auto py-8">
-            <div className="rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-card dark:border-[#29384F] dark:bg-[#172338] dark:shadow-[0_4px_16px_rgba(2,6,23,0.4)] sm:p-8">
+            <div className="rounded-2xl border border-[#E1E8E5] bg-white p-6 shadow-card dark:border-[#292F30] dark:bg-[#151819] dark:shadow-[0_4px_16px_rgba(0,0,0,0.4)] sm:p-8">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#BFDBFE] bg-[#EFF6FF] px-3 py-1 text-[11px] font-semibold text-[#2563EB] dark:border-[#60A5FA]/35 dark:bg-[#60A5FA]/15 dark:text-[#60A5FA]">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#B7E4D6] bg-[#E2F5EF] px-3 py-1 text-[11px] font-semibold text-[#0D9B78] dark:border-[#55BFA3]/35 dark:bg-[#55BFA3]/15 dark:text-[#55BFA3]">
                   <Sparkles size={12} />
                   AI Data Analyst Workspace
                 </span>
@@ -297,19 +297,19 @@ export default function Chat({
                 </Badge>
               </div>
 
-              <h1 className="mt-4 font-display text-2xl font-bold tracking-tight text-[#111827] dark:text-[#F1F5F9] sm:text-[26px]">
+              <h1 className="mt-4 font-display text-2xl font-bold tracking-tight text-[#172421] dark:text-[#F2F4F5] sm:text-[26px]">
                 What would you like to analyze?
               </h1>
-              <p className="mt-2 max-w-2xl text-sm leading-6 text-[#64748B] dark:text-[#94A3B8]">
+              <p className="mt-2 max-w-2xl text-sm leading-6 text-[#687873] dark:text-[#A3AAAD]">
                 Ask questions in plain English across your connected SQL databases and Excel or CSV
                 workbooks. Atlas inspects your schema, executes verified queries, and formats
                 grounded analyst answers with interactive tables, pivots, and charts.
               </p>
 
               {!hasSources && (
-                <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-4 py-3 text-xs text-[#92400E] dark:border-[#FBBF24]/35 dark:bg-[#FBBF24]/12 dark:text-[#FDE68A]">
+                <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#EAD5A7] bg-[#FDF6E7] px-4 py-3 text-xs text-[#8E6420] dark:border-[#D6A85C]/35 dark:bg-[#D6A85C]/12 dark:text-[#EAD5A7]">
                   <div className="flex items-center gap-2">
-                    <Database size={15} className="shrink-0 text-[#D97706] dark:text-[#FBBF24]" />
+                    <Database size={15} className="shrink-0 text-[#A97928] dark:text-[#D6A85C]" />
                     <span>
                       Connect a SQL database or upload an Excel/CSV file in Data Sources before
                       running an analysis.
@@ -335,16 +335,16 @@ export default function Chat({
                     type="button"
                     onClick={() => void send(prompt)}
                     disabled={loading || !hasSources}
-                    className="group flex items-start gap-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC]/60 p-4 text-left transition-all hover:border-[#93C5FD] hover:bg-white hover:shadow-card disabled:cursor-not-allowed disabled:opacity-55 dark:border-[#29384F] dark:bg-[#111C31] dark:hover:border-[#60A5FA]/50 dark:hover:bg-[#1E2D47]"
+                    className="group flex items-start gap-3 rounded-xl border border-[#E1E8E5] bg-[#F7F9F8]/60 p-4 text-left transition-all hover:border-[#B7E4D6] hover:bg-white hover:shadow-card disabled:cursor-not-allowed disabled:opacity-55 dark:border-[#292F30] dark:bg-[#101213] dark:hover:border-[#55BFA3]/50 dark:hover:bg-[#1B1F20]"
                   >
-                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#DBEAFE] bg-[#EFF6FF] text-[#2563EB] transition-colors group-hover:bg-[#2563EB] group-hover:text-white dark:border-[#60A5FA]/30 dark:bg-[#60A5FA]/15 dark:text-[#60A5FA] dark:group-hover:bg-[#3B82F6] dark:group-hover:text-white">
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#D1EFE5] bg-[#E2F5EF] text-[#0D9B78] transition-colors group-hover:bg-[#0D9B78] group-hover:text-white dark:border-[#55BFA3]/30 dark:bg-[#55BFA3]/15 dark:text-[#55BFA3] dark:group-hover:bg-[#55BFA3] dark:group-hover:text-[#0B0D0E]">
                       <Icon size={16} />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <div className="text-xs font-bold text-[#111827] group-hover:text-[#2563EB] dark:text-[#F1F5F9] dark:group-hover:text-[#60A5FA]">
+                      <div className="text-xs font-bold text-[#172421] group-hover:text-[#0D9B78] dark:text-[#F2F4F5] dark:group-hover:text-[#55BFA3]">
                         {label}
                       </div>
-                      <p className="mt-1 line-clamp-2 text-xs leading-5 text-[#64748B] dark:text-[#94A3B8]">
+                      <p className="mt-1 line-clamp-2 text-xs leading-5 text-[#687873] dark:text-[#A3AAAD]">
                         {prompt}
                       </p>
                     </div>
@@ -376,7 +376,7 @@ export default function Chat({
             {stopped && (
               <div
                 role="status"
-                className="rounded-xl border border-[#E2E8F0] bg-white px-4 py-3 text-xs text-[#475569] shadow-2xs dark:border-[#29384F] dark:bg-[#172338] dark:text-[#CBD5E1]"
+                className="rounded-xl border border-[#E1E8E5] bg-white px-4 py-3 text-xs text-[#687873] shadow-2xs dark:border-[#292F30] dark:bg-[#151819] dark:text-[#C8CFD1]"
               >
                 Request stopped. You can ask a new question or refine your prompt anytime.
               </div>
@@ -389,7 +389,7 @@ export default function Chat({
       </div>
 
       {/* Bottom-Pinned Composer */}
-      <div className="sticky bottom-0 z-20 border-t border-[#E2E8F0]/80 bg-[#F5F7FB]/95 px-4 py-3 backdrop-blur-md transition-colors duration-150 dark:border-[#29384F]/90 dark:bg-[#0F172A]/95 sm:px-6 lg:px-8">
+      <div className="sticky bottom-0 z-20 border-t border-[#E1E8E5]/80 bg-[#F7F9F8]/95 px-4 py-3 backdrop-blur-md transition-colors duration-150 dark:border-[#292F30]/90 dark:bg-[#0B0D0E]/95 sm:px-6 lg:px-8">
         <div className="mx-auto w-full max-w-[980px]">
           <ChatComposer
             key={chatId ?? 'new'}

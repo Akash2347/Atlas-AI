@@ -446,4 +446,56 @@ test('ErdLeftExplorer, ErdRightInspector, and PlainView render dynamically with 
   assert.match(workspaceHtml, /All Sources \(2\)/);
   assert.match(workspaceHtml, /CRM MySQL/);
   assert.match(workspaceHtml, /ERP MSSQL/);
+  assert.match(workspaceHtml, /fixed inset-0 z-\[100\] isolate/);
+  assert.match(workspaceHtml, /h-screen w-screen/);
+  assert.match(workspaceHtml, /background-color:/);
+});
+
+test('Layout preserves children tree path when hideShell toggles so Plain View does not unmount/flicker', () => {
+  const Layout = require('../src/components/Layout.tsx').default;
+  const baseProps = {
+    user: { id: 1, name: 'Test User', email: 'test@example.com', role: 'admin' },
+    page: 'schema',
+    chatGenerating: false,
+    setPage: () => {},
+    chats: [],
+    currentChatId: null,
+    openChat: () => {},
+    renameChat: async () => {},
+    newChat: () => {},
+    deleteChat: () => {},
+    logout: () => {},
+    overview: null,
+    onModelChange: async () => {},
+    mobile: false,
+    setMobile: () => {},
+    activeSourceId: 'all',
+    setActiveSourceId: () => {},
+    sourceRevision: 0,
+    schemaSidebarOpen: false,
+    setSchemaSidebarOpen: () => {},
+    onQuickPrompt: () => {},
+  };
+
+  const child = React.createElement('div', { 'data-testid': 'schema-child' }, 'schema-content');
+  const shownHtml = renderToStaticMarkup(
+    React.createElement(Layout, { ...baseProps, hideShell: false }, child),
+  );
+  const hiddenHtml = renderToStaticMarkup(
+    React.createElement(Layout, { ...baseProps, hideShell: true }, child),
+  );
+
+  // Shell chrome present when hideShell=false
+  assert.match(shownHtml, /<aside[\s>]/);
+  assert.match(shownHtml, /<header[\s>]/);
+  assert.match(shownHtml, /data-testid="schema-child"/);
+
+  // Shell chrome excluded when hideShell=true, while <main> wrapper is preserved at the same depth
+  assert.doesNotMatch(hiddenHtml, /<aside[\s>]/);
+  assert.doesNotMatch(hiddenHtml, /<header[\s>]/);
+  assert.match(hiddenHtml, /<main[^>]*><div data-testid="schema-child">schema-content<\/div><\/main>/);
+
+  // Guard against early-return wrapper divergence in Layout.tsx that causes React unmount/remount loops
+  const layoutSource = readFileSync(new URL('../src/components/Layout.tsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(layoutSource, /if\s*\(\s*hideShell\s*\)\s*\{\s*return\b/);
 });

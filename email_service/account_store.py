@@ -7,6 +7,7 @@ import sqlite3
 
 from auth.user_store import AuthError, is_valid_email
 from config import DB_PATH
+from db.engine import DBIntegrityError, connect as db_connect, ensure_schema
 from email_service.crypto import decrypt, encrypt
 
 # domain -> (smtp host, port)
@@ -31,32 +32,14 @@ def guess_smtp(email: str) -> tuple[str, int]:
 
 class EmailAccountStore:
     def __init__(self, db_path: str | Path = DB_PATH):
-        self.db_path = Path(db_path)
-        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self.db_path = str(db_path)
         self._create_tables()
 
     def _connect(self):
-        connection = sqlite3.connect(self.db_path)
-        connection.row_factory = sqlite3.Row
-        return connection
+        return db_connect(self.db_path)
 
     def _create_tables(self):
-        with self._connect() as connection:
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS email_accounts (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    user_id INTEGER NOT NULL,
-                    email TEXT NOT NULL,
-                    smtp_host TEXT NOT NULL,
-                    smtp_port INTEGER NOT NULL,
-                    password_enc TEXT NOT NULL,
-                    is_default INTEGER NOT NULL DEFAULT 0,
-                    created_at TEXT NOT NULL,
-                    UNIQUE (user_id, email)
-                )
-                """
-            )
+        ensure_schema(self.db_path)
 
     @staticmethod
     def _public(row) -> dict:
@@ -116,7 +99,7 @@ class EmailAccountStore:
                     ),
                 )
                 account_id = cursor.lastrowid
-        except sqlite3.IntegrityError:
+        except (DBIntegrityError, sqlite3.IntegrityError):
             raise AuthError("This email is already saved.")
 
         return {"id": account_id, "email": email}

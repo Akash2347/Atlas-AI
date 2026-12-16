@@ -15,6 +15,7 @@ from typing import Any
 from uuid import uuid4
 
 from config import DB_PATH
+from db.engine import connect as db_connect, ensure_schema
 
 _ROLE_RANK = {"viewer": 1, "editor": 2, "owner": 3}
 
@@ -48,197 +49,14 @@ class DashboardStore:
     """Owner- and tenant-isolated persistent repository for BI Dashboards."""
 
     def __init__(self, db_path: str | Path = DB_PATH):
-        self.db_path = Path(db_path)
-        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self.db_path = str(db_path)
         self._create_tables()
 
-    def _connect(self) -> sqlite3.Connection:
-        connection = sqlite3.connect(self.db_path)
-        connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA foreign_keys = ON")
-        return connection
+    def _connect(self):
+        return db_connect(self.db_path)
 
     def _create_tables(self) -> None:
-        with self._connect() as conn:
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS dashboards (
-                    id TEXT PRIMARY KEY,
-                    tenant_id TEXT NOT NULL,
-                    owner_user_id INTEGER NOT NULL,
-                    chat_id INTEGER,
-                    message_id INTEGER,
-                    request_id TEXT,
-                    title TEXT NOT NULL,
-                    description TEXT NOT NULL DEFAULT '',
-                    source_ids_json TEXT NOT NULL DEFAULT '[]',
-                    active_version INTEGER NOT NULL DEFAULT 1,
-                    created_at TEXT NOT NULL,
-                    updated_at TEXT NOT NULL,
-                    deleted_at TEXT
-                )
-                """
-            )
-            conn.execute(
-                """
-                CREATE UNIQUE INDEX IF NOT EXISTS idx_dashboards_owner_request
-                ON dashboards(owner_user_id, request_id)
-                WHERE request_id IS NOT NULL AND deleted_at IS NULL
-                """
-            )
-            conn.execute(
-                """
-                CREATE INDEX IF NOT EXISTS idx_dashboards_owner_chat
-                ON dashboards(owner_user_id, chat_id, updated_at DESC)
-                """
-            )
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS dashboard_versions (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    dashboard_id TEXT NOT NULL,
-                    version_number INTEGER NOT NULL,
-                    definition_json TEXT NOT NULL,
-                    filters_json TEXT NOT NULL DEFAULT '[]',
-                    layout_json TEXT NOT NULL DEFAULT '[]',
-                    change_summary TEXT NOT NULL DEFAULT '',
-                    created_by_user_id INTEGER NOT NULL,
-                    created_at TEXT NOT NULL,
-                    UNIQUE(dashboard_id, version_number),
-                    FOREIGN KEY (dashboard_id) REFERENCES dashboards(id) ON DELETE CASCADE
-                )
-                """
-            )
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS dashboard_widgets (
-                    id TEXT PRIMARY KEY,
-                    dashboard_id TEXT NOT NULL,
-                    version_number INTEGER NOT NULL,
-                    widget_key TEXT NOT NULL,
-                    widget_type TEXT NOT NULL,
-                    title TEXT NOT NULL,
-                    question TEXT NOT NULL DEFAULT '',
-                    source_id TEXT,
-                    sql_text TEXT,
-                    sql_parameters_json TEXT NOT NULL DEFAULT '[]',
-                    dialect TEXT,
-                    visualization_json TEXT NOT NULL DEFAULT '{}',
-                    config_json TEXT NOT NULL DEFAULT '{}',
-                    layout_json TEXT NOT NULL DEFAULT '{}',
-                    drilldown_json TEXT NOT NULL DEFAULT '{}',
-                    last_result_id TEXT,
-                    last_status TEXT NOT NULL DEFAULT 'pending',
-                    last_error TEXT,
-                    updated_at TEXT NOT NULL,
-                    FOREIGN KEY (dashboard_id) REFERENCES dashboards(id) ON DELETE CASCADE
-                )
-                """
-            )
-            conn.execute(
-                """
-                CREATE INDEX IF NOT EXISTS idx_dashboard_widgets_dash_ver
-                ON dashboard_widgets(dashboard_id, version_number)
-                """
-            )
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS dashboard_permissions (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    dashboard_id TEXT NOT NULL,
-                    user_id INTEGER NOT NULL,
-                    role TEXT NOT NULL DEFAULT 'viewer',
-                    granted_by INTEGER NOT NULL,
-                    created_at TEXT NOT NULL,
-                    UNIQUE(dashboard_id, user_id),
-                    FOREIGN KEY (dashboard_id) REFERENCES dashboards(id) ON DELETE CASCADE
-                )
-                """
-            )
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS dashboard_refresh_history (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    dashboard_id TEXT NOT NULL,
-                    widget_id TEXT,
-                    triggered_by_user_id INTEGER NOT NULL,
-                    status TEXT NOT NULL,
-                    widgets_succeeded INTEGER NOT NULL DEFAULT 0,
-                    widgets_failed INTEGER NOT NULL DEFAULT 0,
-                    duration_ms INTEGER NOT NULL DEFAULT 0,
-                    created_at TEXT NOT NULL,
-                    FOREIGN KEY (dashboard_id) REFERENCES dashboards(id) ON DELETE CASCADE
-                )
-                """
-            )
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS dashboard_profile_cache (
-                    cache_key TEXT PRIMARY KEY,
-                    owner_scope TEXT NOT NULL,
-                    source_key TEXT NOT NULL,
-                    table_name TEXT NOT NULL,
-                    structural_fingerprint TEXT NOT NULL,
-                    profile_json TEXT NOT NULL,
-                    computed_at REAL NOT NULL,
-                    expires_at REAL NOT NULL
-                )
-                """
-            )
-            conn.execute(
-                """
-                CREATE INDEX IF NOT EXISTS idx_profile_cache_owner_source
-                ON dashboard_profile_cache(owner_scope, source_key)
-                """
-            )
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS dashboard_filter_cache (
-                    cache_key TEXT PRIMARY KEY,
-                    tenant_id TEXT NOT NULL,
-                    user_id INTEGER NOT NULL,
-                    dashboard_id TEXT NOT NULL,
-                    widget_key TEXT NOT NULL,
-                    source_id TEXT NOT NULL,
-                    version_number INTEGER NOT NULL,
-                    result_id TEXT NOT NULL,
-                    meta_json TEXT NOT NULL,
-                    created_at REAL NOT NULL,
-                    expires_at REAL NOT NULL
-                )
-                """
-            )
-            conn.execute(
-                """
-                CREATE INDEX IF NOT EXISTS idx_filter_cache_dash
-                ON dashboard_filter_cache(dashboard_id, user_id, widget_key)
-                """
-            )
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS dashboard_user_preferences (
-                    dashboard_id TEXT NOT NULL,
-                    user_id INTEGER NOT NULL,
-                    display_currency TEXT,
-                    rate_date TEXT,
-                    updated_at TEXT NOT NULL,
-                    PRIMARY KEY (dashboard_id, user_id),
-                    FOREIGN KEY (dashboard_id) REFERENCES dashboards(id) ON DELETE CASCADE
-                )
-                """
-            )
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS schema_workspace_layouts (
-                    tenant_id TEXT NOT NULL,
-                    user_id INTEGER NOT NULL,
-                    scope_key TEXT NOT NULL,
-                    layout_json TEXT NOT NULL,
-                    updated_at TEXT NOT NULL,
-                    PRIMARY KEY (tenant_id, user_id, scope_key)
-                )
-                """
-            )
+        ensure_schema(self.db_path)
 
     # =========================================================
     # AUTHORIZATION
@@ -467,7 +285,7 @@ class DashboardStore:
             if ver is None:
                 raise DashboardNotFoundError("Dashboard version not found.")
             widget_rows = conn.execute(
-                "SELECT * FROM dashboard_widgets WHERE dashboard_id = ? AND version_number = ? ORDER BY rowid ASC",
+                "SELECT * FROM dashboard_widgets WHERE dashboard_id = ? AND version_number = ? ORDER BY updated_at ASC, widget_key ASC",
                 (str(dashboard_id), target_version),
             ).fetchall()
             refreshes = conn.execute(

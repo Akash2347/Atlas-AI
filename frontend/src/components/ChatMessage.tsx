@@ -17,10 +17,10 @@ function ChatMessage({ message: msg, userInitials, onEmail }: Props) {
   if (msg.role === 'user') {
     return (
       <div className="flex items-start justify-end gap-2.5">
-        <div className="max-w-[82%] rounded-2xl rounded-tr-sm bg-[#2563EB] px-4 py-2.5 text-[13.5px] leading-6 text-white shadow-xs dark:bg-[#3B82F6] sm:max-w-[74%]">
+        <div className="max-w-[82%] rounded-2xl rounded-tr-sm bg-[#0D9B78] px-4 py-2.5 text-[13.5px] leading-6 text-white shadow-xs dark:border dark:border-[#292F30] dark:bg-[#1B1F20] dark:text-[#F2F4F5] sm:max-w-[74%]">
           <p className="whitespace-pre-wrap break-words">{msg.content}</p>
         </div>
-        <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#BFDBFE] bg-[#EFF6FF] text-xs font-bold text-[#2563EB] dark:border-[#60A5FA]/35 dark:bg-[#60A5FA]/15 dark:text-[#60A5FA]">
+        <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#B7E4D6] bg-[#E2F5EF] text-xs font-bold text-[#0D9B78] dark:border-[#55BFA3]/35 dark:bg-[#55BFA3]/15 dark:text-[#55BFA3]">
           {userInitials}
         </div>
       </div>
@@ -36,17 +36,17 @@ function ChatMessage({ message: msg, userInitials, onEmail }: Props) {
 
   return (
     <div className="flex items-start gap-3">
-      <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#2563EB] text-white shadow-xs dark:bg-[#3B82F6]">
+      <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#0D9B78] text-white shadow-xs dark:bg-[#55BFA3] dark:text-[#0B0D0E]">
         <Layers size={15} strokeWidth={2.3} />
       </div>
 
-      <div className="min-w-0 flex-1 rounded-xl border border-[#E2E8F0] bg-white p-4 shadow-card dark:border-[#29384F] dark:bg-[#172338] dark:shadow-[0_2px_10px_rgba(2,6,23,0.35)] sm:p-5">
+      <div className="min-w-0 flex-1 rounded-xl border border-[#E1E8E5] bg-white p-4 shadow-card dark:border-[#292F30] dark:bg-[#151819] dark:shadow-[0_2px_10px_rgba(0,0,0,0.35)] sm:p-5">
         {/* Assistant Card Header */}
         <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-bold text-[#111827] dark:text-[#F1F5F9]">Atlas AI</span>
+            <span className="text-xs font-bold text-[#172421] dark:text-[#F2F4F5]">Atlas AI</span>
             {isVerified && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-2 py-0.5 text-[10px] font-semibold text-[#059669] dark:border-[#34D399]/35 dark:bg-[#34D399]/14 dark:text-[#34D399]">
+              <span className="inline-flex items-center gap-1 rounded-full border border-[#B7E4D6] bg-[#E6F6EF] px-2 py-0.5 text-[10px] font-semibold text-[#168B61] dark:border-[#55B88A]/35 dark:bg-[#55B88A]/14 dark:text-[#55B88A]">
                 <CheckCircle2 size={11} />
                 Verified Query
               </span>
@@ -54,15 +54,15 @@ function ChatMessage({ message: msg, userInitials, onEmail }: Props) {
             {provenanceList.slice(0, 2).map((p, idx) => (
               <span
                 key={`${p.source_id}-${p.table}-${idx}`}
-                className="inline-flex items-center gap-1 rounded-full border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-0.5 text-[10px] font-medium text-[#64748B] dark:border-[#29384F] dark:bg-[#111C31] dark:text-[#94A3B8]"
+                className="inline-flex items-center gap-1 rounded-full border border-[#E1E8E5] bg-[#F7F9F8] px-2 py-0.5 text-[10px] font-medium text-[#687873] dark:border-[#292F30] dark:bg-[#101213] dark:text-[#A3AAAD]"
               >
-                <Database size={10} className="text-[#2563EB] dark:text-[#60A5FA]" />
+                <Database size={10} className="text-[#0D9B78] dark:text-[#55BFA3]" />
                 {p.table}
               </span>
             ))}
           </div>
           {responseSeconds && (
-            <span className="inline-flex items-center gap-1 text-[11px] text-[#94A3B8] tabular-nums dark:text-[#7C8FA6]">
+            <span className="inline-flex items-center gap-1 text-[11px] text-[#899791] tabular-nums dark:text-[#737B7E]">
               <Clock size={11} />
               {responseSeconds}s
             </span>
@@ -70,7 +70,7 @@ function ChatMessage({ message: msg, userInitials, onEmail }: Props) {
         </div>
 
         {/* Natural-Language Answer */}
-        <div className="prose-chat text-[13.5px] leading-6 text-[#1E293B] dark:text-[#E2E8F0]">
+        <div className="prose-chat text-[13.5px] leading-6 text-[#172421] dark:text-[#C8CFD1]">
           <ReactMarkdown>{msg.content}</ReactMarkdown>
         </div>
 
@@ -82,8 +82,8 @@ function ChatMessage({ message: msg, userInitials, onEmail }: Props) {
 
         {/* Limitations / Advisory Banner */}
         {!!msg.result?.limitations?.length && (
-          <div className="mt-3 flex items-start gap-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-xs text-[#92400E] dark:border-[#FBBF24]/35 dark:bg-[#FBBF24]/12 dark:text-[#FDE68A]">
-            <AlertTriangle size={14} className="mt-0.5 shrink-0 text-[#D97706] dark:text-[#FBBF24]" />
+          <div className="mt-3 flex items-start gap-2 rounded-lg border border-[#EAD5A7] bg-[#FDF6E7] px-3 py-2 text-xs text-[#8E6420] dark:border-[#D6A85C]/35 dark:bg-[#D6A85C]/12 dark:text-[#EAD5A7]">
+            <AlertTriangle size={14} className="mt-0.5 shrink-0 text-[#A97928] dark:text-[#D6A85C]" />
             <span>{msg.result.limitations.join('; ')}</span>
           </div>
         )}
@@ -97,7 +97,7 @@ function ChatMessage({ message: msg, userInitials, onEmail }: Props) {
         )}
 
         {responseSeconds && (
-          <p className="mt-3 text-[11px] text-[#94A3B8] dark:text-[#7C8FA6]">
+          <p className="mt-3 text-[11px] text-[#899791] dark:text-[#737B7E]">
             Completed in {responseSeconds} seconds
           </p>
         )}

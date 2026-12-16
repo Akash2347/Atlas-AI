@@ -42,7 +42,7 @@ class DataAgent:
     def __init__(self, sql_connector=None, sql_connectors=None, excel_sources=None,
                  llm_provider: str | None = None, schema_provider: str | None = None,
                  schema_model: str | None = None, sql_model: str | None = None,
-                 authorization_context="local"):
+                 authorization_context="local", knowledge_store=None):
         self.sql_connectors = dict(sql_connectors or {})
         if sql_connector is not None:
             self.sql_connectors.setdefault(sql_connector.connection_id, sql_connector)
@@ -53,6 +53,7 @@ class DataAgent:
         self.sql_model = sql_model
         self.schema_model = schema_model or QWEN_MODEL
         self.authorization_context = str(authorization_context or "local")
+        self.knowledge_store = knowledge_store
         self.schema_understanding_status: dict[str, str] = {}
         self.schema_errors: dict[str, str] = {}
         self._schema = None
@@ -63,7 +64,8 @@ class DataAgent:
         self.activity_callback = None
         self.business_metadata = None  # compatibility only; the new workflow uses physical evidence
         self.pipeline = AtlasPipeline(self.sql_connectors, self.excel_sources,
-                                      provider=self.llm_provider, model=self.sql_model)
+                                      provider=self.llm_provider, model=self.sql_model,
+                                      knowledge_store=self.knowledge_store)
 
     def _activity(self, component: str, phase: str, detail: str):
         if self.activity_callback:

@@ -18,7 +18,7 @@ export function Button({
       : variant === 'ghost'
         ? 'btn-ghost'
         : variant === 'danger'
-          ? 'inline-flex items-center justify-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2 text-sm font-medium text-red-600 transition-colors hover:bg-red-100 dark:border-[#F87171]/35 dark:bg-[#F87171]/12 dark:text-[#F87171] dark:hover:bg-[#F87171]/20'
+          ? 'inline-flex items-center justify-center gap-2 rounded-lg border border-[#F1C5C5] bg-[#FDEEEE] px-3.5 py-2 text-sm font-medium text-[#C45151] transition-colors hover:bg-[#F9DFDF] dark:border-[#D97777]/35 dark:bg-[#D97777]/12 dark:text-[#D97777] dark:hover:bg-[#D97777]/20'
           : 'icon-button';
   return (
     <button {...props} className={cn(variantClass, className)} disabled={busy || props.disabled}>
@@ -32,7 +32,7 @@ export function Input({ label, className, ...props }: InputHTMLAttributes<HTMLIn
   return (
     <label className="block">
       {label && (
-        <span className="mb-1.5 block text-xs font-semibold text-[#334155] dark:text-[#CBD5E1]">
+        <span className="mb-1.5 block text-xs font-semibold text-[#3B4D48] dark:text-[#C8CFD1]">
           {label}
         </span>
       )}
@@ -52,13 +52,13 @@ export function Badge({
 }) {
   const colors = {
     neutral:
-      'border-[#E2E8F0] bg-[#F8FAFC] text-[#475569] dark:border-[#29384F] dark:bg-[#111C31] dark:text-[#CBD5E1]',
-    good: 'border-emerald-200 bg-[#ECFDF5] text-[#059669] dark:border-[#34D399]/35 dark:bg-[#34D399]/14 dark:text-[#34D399]',
-    warn: 'border-amber-200 bg-[#FFFBEB] text-[#D97706] dark:border-[#FBBF24]/35 dark:bg-[#FBBF24]/14 dark:text-[#FBBF24]',
+      'border-[#E1E8E5] bg-[#F7F9F8] text-[#687873] dark:border-[#292F30] dark:bg-[#101213] dark:text-[#C8CFD1]',
+    good: 'border-[#B7E4D6] bg-[#E6F6EF] text-[#168B61] dark:border-[#55B88A]/35 dark:bg-[#55B88A]/14 dark:text-[#55B88A]',
+    warn: 'border-[#EAD5A7] bg-[#FDF6E7] text-[#A97928] dark:border-[#D6A85C]/35 dark:bg-[#D6A85C]/14 dark:text-[#D6A85C]',
     accent:
-      'border-[#BFDBFE] bg-[#EFF6FF] text-[#2563EB] dark:border-[#60A5FA]/35 dark:bg-[#60A5FA]/15 dark:text-[#60A5FA]',
+      'border-[#B7E4D6] bg-[#E2F5EF] text-[#0D9B78] dark:border-[#55BFA3]/35 dark:bg-[#55BFA3]/15 dark:text-[#55BFA3]',
     danger:
-      'border-red-200 bg-[#FEF2F2] text-[#DC2626] dark:border-[#F87171]/35 dark:bg-[#F87171]/14 dark:text-[#F87171]',
+      'border-[#F1C5C5] bg-[#FDEEEE] text-[#C45151] dark:border-[#D97777]/35 dark:bg-[#D97777]/14 dark:text-[#D97777]',
   };
   return (
     <span
@@ -85,7 +85,7 @@ export function SectionHeading({
   eyebrow?: string;
 }) {
   return (
-    <div className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-[#E2E8F0] pb-5 dark:border-[#29384F]">
+    <div className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-[#E1E8E5] pb-5 dark:border-[#292F30]">
       <div>
         {eyebrow && <div className="eyebrow mb-1.5">{eyebrow}</div>}
         <h1 className="page-title">{title}</h1>
@@ -109,11 +109,11 @@ export function Empty({
 }) {
   return (
     <div className="card flex min-h-[230px] flex-col items-center justify-center px-6 py-10 text-center">
-      <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl border border-[#BFDBFE] bg-[#EFF6FF] text-[#2563EB] dark:border-[#60A5FA]/35 dark:bg-[#60A5FA]/15 dark:text-[#60A5FA]">
+      <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl border border-[#B7E4D6] bg-[#E2F5EF] text-[#0D9B78] dark:border-[#55BFA3]/35 dark:bg-[#55BFA3]/15 dark:text-[#55BFA3]">
         {icon ?? <Sparkles size={22} />}
       </div>
-      <h3 className="font-display text-base font-bold text-[#111827] dark:text-[#F1F5F9]">{title}</h3>
-      <p className="mt-1.5 max-w-sm text-xs leading-5 text-[#64748B] dark:text-[#94A3B8]">
+      <h3 className="font-display text-base font-bold text-[#172421] dark:text-[#F2F4F5]">{title}</h3>
+      <p className="mt-1.5 max-w-sm text-xs leading-5 text-[#687873] dark:text-[#A3AAAD]">
         {description}
       </p>
       {action && <div className="mt-5">{action}</div>}
@@ -125,17 +125,17 @@ export function ErrorNotice({ message, onRetry }: { message: string; onRetry?: (
   return (
     <div
       role="alert"
-      className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-red-200 bg-[#FEF2F2] px-4 py-3 text-xs text-[#B91C1C] dark:border-[#F87171]/35 dark:bg-[#F87171]/12 dark:text-[#FCA5A5]"
+      className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-[#F1C5C5] bg-[#FDEEEE] px-4 py-3 text-xs text-[#A84141] dark:border-[#D97777]/35 dark:bg-[#D97777]/12 dark:text-[#D97777]"
     >
       <div className="flex items-start gap-2.5">
-        <AlertCircle size={16} className="mt-0.5 shrink-0 text-[#EF4444] dark:text-[#F87171]" />
+        <AlertCircle size={16} className="mt-0.5 shrink-0 text-[#C45151] dark:text-[#D97777]" />
         <span className="leading-5">{message}</span>
       </div>
       {onRetry && (
         <button
           type="button"
           onClick={onRetry}
-          className="rounded-md border border-red-200 bg-white px-2.5 py-1 text-xs font-semibold text-[#DC2626] hover:bg-red-50 dark:border-[#F87171]/40 dark:bg-[#172338] dark:text-[#F87171] dark:hover:bg-[#1E2D47]"
+          className="rounded-md border border-[#F1C5C5] bg-white px-2.5 py-1 text-xs font-semibold text-[#C45151] hover:bg-[#FDEEEE] dark:border-[#D97777]/40 dark:bg-[#151819] dark:text-[#D97777] dark:hover:bg-[#1B1F20]"
         >
           Retry
         </button>
@@ -146,8 +146,8 @@ export function ErrorNotice({ message, onRetry }: { message: string; onRetry?: (
 
 export function Loading({ label = 'Loading…' }: { label?: string }) {
   return (
-    <div className="flex items-center gap-2.5 py-12 text-sm text-[#64748B] dark:text-[#94A3B8]">
-      <LoaderCircle size={18} className="animate-spin text-[#2563EB] dark:text-[#60A5FA]" />
+    <div className="flex items-center gap-2.5 py-12 text-sm text-[#687873] dark:text-[#A3AAAD]">
+      <LoaderCircle size={18} className="animate-spin text-[#0D9B78] dark:text-[#55BFA3]" />
       {label}
     </div>
   );
@@ -155,8 +155,8 @@ export function Loading({ label = 'Loading…' }: { label?: string }) {
 
 export function MiniSuccess({ children }: { children: ReactNode }) {
   return (
-    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#059669] dark:text-[#34D399]">
-      <CheckCircle2 size={14} className="text-[#10B981] dark:text-[#34D399]" />
+    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#168B61] dark:text-[#55B88A]">
+      <CheckCircle2 size={14} className="text-[#168B61] dark:text-[#55B88A]" />
       {children}
     </span>
   );
@@ -164,7 +164,7 @@ export function MiniSuccess({ children }: { children: ReactNode }) {
 
 export function LinkArrow({ children }: { children: ReactNode }) {
   return (
-    <span className="inline-flex items-center gap-1 font-semibold text-[#2563EB] hover:text-[#1D4ED8] dark:text-[#60A5FA] dark:hover:text-[#93C5FD]">
+    <span className="inline-flex items-center gap-1 font-semibold text-[#0D9B78] hover:text-[#0A8265] dark:text-[#55BFA3] dark:hover:text-[#55BFA3]">
       {children}
       <ChevronRight size={14} />
     </span>

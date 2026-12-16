@@ -42,12 +42,12 @@ function ErdRelationshipEdgeInner({
   const isVerified = (data?.verificationStatus || 'verified') === 'verified';
 
   const strokeColor = isSelected
-    ? '#22D3EE'
+    ? '#55BFA3'
     : isHighlighted
-      ? '#60A5FA'
+      ? '#44AA8F'
       : isVerified
-        ? '#38BDF8'
-        : '#F59E0B';
+        ? '#0D9B78'
+        : '#D6A85C';
 
   const strokeWidth = isSelected ? 2.6 : isHighlighted ? 2.2 : 1.75;
   const opacity = isDimmed ? 0.14 : isSelected || isHighlighted ? 1 : 0.78;
@@ -79,10 +79,10 @@ function ErdRelationshipEdgeInner({
             }}
             className={`rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-bold leading-none shadow-sm ${
               isSelected
-                ? 'border-[#22D3EE] bg-[#0B192C] text-[#67E8F9]'
+                ? 'border-[#55BFA3] bg-[#172724] text-[#F2F4F5]'
                 : isVerified
-                  ? 'border-[#1E3A5F] bg-[#0F172A]/95 text-[#7DD3FC]'
-                  : 'border-[#92400E] bg-[#1C140A]/95 text-[#FCD34D]'
+                  ? 'border-[#292F30] bg-[#101213]/95 text-[#55BFA3]'
+                  : 'border-[#8E6420] bg-[#262015]/95 text-[#D6A85C]'
             }`}
           >
             {cardinality}

@@ -352,8 +352,8 @@ export default function DashboardCanvas({ initialDashboard }: Props) {
   }
 
   const containerCls = fullscreen
-    ? 'fixed inset-0 z-40 overflow-y-auto bg-[#F5F7FB] p-5 dark:bg-[#0F172A]'
-    : 'mt-4 rounded-2xl border border-[#CBD5E1] bg-[#F8FAFC]/80 p-4 dark:border-[#29384F] dark:bg-[#0F172A]/60';
+    ? 'fixed inset-0 z-40 overflow-y-auto bg-[#F7F9F8] p-5 dark:bg-[#0B0D0E]'
+    : 'mt-4 rounded-2xl border border-[#CBD6D1] bg-[#F7F9F8]/80 p-4 dark:border-[#292F30] dark:bg-[#0B0D0E]/60';
 
   return (
     <section className={containerCls} data-testid="atlas-bi-dashboard" aria-label={dashboard.title}>
@@ -361,23 +361,23 @@ export default function DashboardCanvas({ initialDashboard }: Props) {
       <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-[#2563EB] text-white dark:bg-[#3B82F6]">
+            <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-[#0D9B78] text-white dark:bg-[#55BFA3]">
               <LayoutDashboard size={14} />
             </span>
-            <h3 className="truncate font-display text-base font-bold text-[#111827] dark:text-[#F1F5F9]">
+            <h3 className="truncate font-display text-base font-bold text-[#172421] dark:text-[#F2F4F5]">
               {dashboard.title}
             </h3>
-            <span className="rounded-full border border-[#DBEAFE] bg-[#EFF6FF] px-2 py-0.5 text-[10px] font-semibold text-[#2563EB] dark:border-[#60A5FA]/30 dark:bg-[#60A5FA]/15 dark:text-[#60A5FA]">
+            <span className="rounded-full border border-[#D1EFE5] bg-[#E2F5EF] px-2 py-0.5 text-[10px] font-semibold text-[#0D9B78] dark:border-[#55BFA3]/30 dark:bg-[#55BFA3]/15 dark:text-[#55BFA3]">
               v{dashboard.version}
             </span>
-            <span className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
+            <span className="text-[11px] text-[#687873] dark:text-[#A3AAAD]">
               {dashboard.widgets.length} widget{dashboard.widgets.length === 1 ? '' : 's'}
             </span>
             {isConverted && activeRateMeta?.rate && (
               <span
                 data-testid="dashboard-currency-rate-badge"
                 title={`Exchange rate source: ${activeRateMeta.provider ?? 'FX service'}${activeRateMeta.effective_date ? ` (${activeRateMeta.effective_date})` : ''}. Original database values remain unchanged.`}
-                className="rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-2 py-0.5 text-[10px] font-semibold text-[#047857] dark:border-[#34D399]/35 dark:bg-[#34D399]/15 dark:text-[#34D399]"
+                className="rounded-full border border-[#B7E4D6] bg-[#E6F6EF] px-2 py-0.5 text-[10px] font-semibold text-[#127250] dark:border-[#55B88A]/35 dark:bg-[#55B88A]/15 dark:text-[#55B88A]"
               >
                 {activeCurrency} · 1 {activeRateMeta.source_currency ?? 'INR'} = {Number(activeRateMeta.rate).toFixed(4)} {activeCurrency}
                 {activeRateMeta.effective_date ? ` (${activeRateMeta.effective_date})` : ''}
@@ -385,25 +385,25 @@ export default function DashboardCanvas({ initialDashboard }: Props) {
             )}
           </div>
           {dashboard.description && (
-            <p className="mt-1 text-xs text-[#64748B] dark:text-[#94A3B8]">{dashboard.description}</p>
+            <p className="mt-1 text-xs text-[#687873] dark:text-[#A3AAAD]">{dashboard.description}</p>
           )}
         </div>
 
         {/* Global Dashboard Actions */}
         <div className="flex flex-wrap items-center gap-1.5">
           {hasMonetaryWidgets && (
-            <label className="inline-flex items-center gap-1 rounded-lg border border-[#E2E8F0] bg-white px-2 py-1 text-xs font-semibold text-[#334155] dark:border-[#29384F] dark:bg-[#172338] dark:text-[#E2E8F0]" title="Display currency (original database values remain unchanged)">
-              <span className="text-[10px] uppercase tracking-wider text-[#64748B] dark:text-[#94A3B8]">Currency</span>
+            <label className="inline-flex items-center gap-1 rounded-lg border border-[#E1E8E5] bg-white px-2 py-1 text-xs font-semibold text-[#3B4D48] dark:border-[#292F30] dark:bg-[#151819] dark:text-[#C8CFD1]" title="Display currency (original database values remain unchanged)">
+              <span className="text-[10px] uppercase tracking-wider text-[#687873] dark:text-[#A3AAAD]">Currency</span>
               <select
                 aria-label="Display currency"
                 data-testid="dashboard-currency-select"
                 value={activeCurrency}
                 disabled={switchingCurrency}
                 onChange={e => void handleCurrencyChange(e.target.value)}
-                className="cursor-pointer bg-transparent text-xs font-semibold text-[#111827] focus:outline-none disabled:opacity-50 dark:text-[#F1F5F9]"
+                className="cursor-pointer bg-transparent text-xs font-semibold text-[#172421] focus:outline-none disabled:opacity-50 dark:text-[#F2F4F5]"
               >
                 {['INR', 'USD', 'EUR', 'GBP', 'AED', 'JPY', 'CAD', 'AUD'].map(code => (
-                  <option key={code} value={code} className="bg-white text-[#111827] dark:bg-[#172338] dark:text-[#F1F5F9]">
+                  <option key={code} value={code} className="bg-white text-[#172421] dark:bg-[#151819] dark:text-[#F2F4F5]">
                     {code}
                   </option>
                 ))}
@@ -414,7 +414,7 @@ export default function DashboardCanvas({ initialDashboard }: Props) {
             <button
               type="button"
               onClick={() => setShowAddModal(true)}
-              className="inline-flex items-center gap-1 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-2.5 py-1.5 text-xs font-semibold text-[#2563EB] transition-colors hover:bg-[#DBEAFE] dark:border-[#60A5FA]/35 dark:bg-[#60A5FA]/15 dark:text-[#60A5FA]"
+              className="inline-flex items-center gap-1 rounded-lg border border-[#B7E4D6] bg-[#E2F5EF] px-2.5 py-1.5 text-xs font-semibold text-[#0D9B78] transition-colors hover:bg-[#D1EFE5] dark:border-[#55BFA3]/35 dark:bg-[#55BFA3]/15 dark:text-[#55BFA3]"
             >
               <Plus size={13} />
               Add Widget
@@ -424,7 +424,7 @@ export default function DashboardCanvas({ initialDashboard }: Props) {
             type="button"
             disabled={refreshingAll}
             onClick={() => void handleRefreshAll()}
-            className="inline-flex items-center gap-1 rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#334155] transition-colors hover:bg-[#F1F5F9] disabled:opacity-50 dark:border-[#29384F] dark:bg-[#172338] dark:text-[#E2E8F0]"
+            className="inline-flex items-center gap-1 rounded-lg border border-[#E1E8E5] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#3B4D48] transition-colors hover:bg-[#F1F5F3] disabled:opacity-50 dark:border-[#292F30] dark:bg-[#151819] dark:text-[#C8CFD1]"
           >
             <RefreshCw size={12} className={refreshingAll ? 'animate-spin' : ''} />
             {refreshingAll ? 'Refreshing...' : 'Refresh'}
@@ -433,7 +433,7 @@ export default function DashboardCanvas({ initialDashboard }: Props) {
             href={`/api/dashboards/${encodeURIComponent(dashboard.dashboard_id)}/export${isConverted ? '?converted=true' : ''}`}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#334155] transition-colors hover:bg-[#F1F5F9] dark:border-[#29384F] dark:bg-[#172338] dark:text-[#E2E8F0]"
+            className="inline-flex items-center gap-1 rounded-lg border border-[#E1E8E5] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#3B4D48] transition-colors hover:bg-[#F1F5F3] dark:border-[#292F30] dark:bg-[#151819] dark:text-[#C8CFD1]"
           >
             <Download size={12} />
             {isConverted ? `Export (${activeCurrency})` : 'Export'}
@@ -442,7 +442,7 @@ export default function DashboardCanvas({ initialDashboard }: Props) {
             type="button"
             onClick={() => setFullscreen(f => !f)}
             title={fullscreen ? 'Exit fullscreen' : 'Expand dashboard'}
-            className="rounded-lg border border-[#E2E8F0] bg-white p-1.5 text-[#475569] hover:bg-[#F1F5F9] dark:border-[#29384F] dark:bg-[#172338] dark:text-[#CBD5E1]"
+            className="rounded-lg border border-[#E1E8E5] bg-white p-1.5 text-[#687873] hover:bg-[#F1F5F3] dark:border-[#292F30] dark:bg-[#151819] dark:text-[#C8CFD1]"
           >
             {fullscreen ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
           </button>
@@ -451,8 +451,8 @@ export default function DashboardCanvas({ initialDashboard }: Props) {
 
       {/* Partial Failure Banner */}
       {failedCount > 0 && (
-        <div className="mb-3 flex items-center gap-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-xs text-[#92400E] dark:border-[#FBBF24]/35 dark:bg-[#FBBF24]/12 dark:text-[#FDE68A]">
-          <AlertTriangle size={14} className="shrink-0 text-[#D97706] dark:text-[#FBBF24]" />
+        <div className="mb-3 flex items-center gap-2 rounded-lg border border-[#EAD5A7] bg-[#FDF6E7] px-3 py-2 text-xs text-[#8E6420] dark:border-[#D6A85C]/35 dark:bg-[#D6A85C]/12 dark:text-[#EAD5A7]">
+          <AlertTriangle size={14} className="shrink-0 text-[#A97928] dark:text-[#D6A85C]" />
           <span>
             {failedCount} widget{failedCount === 1 ? '' : 's'} could not load. Remaining widgets are active — you can retry failed widgets individually.
           </span>
@@ -548,10 +548,10 @@ export default function DashboardCanvas({ initialDashboard }: Props) {
 
       {/* Drill-down Modal */}
       {(drillLoading || drilldown) && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-xs">
-          <div className="max-h-[80vh] w-full max-w-3xl overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white shadow-xl dark:border-[#29384F] dark:bg-[#172338]">
-            <div className="flex items-center justify-between border-b border-[#E2E8F0] px-4 py-3 dark:border-[#29384F]">
-              <div className="text-xs font-bold text-[#111827] dark:text-[#F1F5F9]">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
+          <div className="max-h-[80vh] w-full max-w-3xl overflow-hidden rounded-2xl border border-[#E1E8E5] bg-white shadow-xl dark:border-[#292F30] dark:bg-[#151819]">
+            <div className="flex items-center justify-between border-b border-[#E1E8E5] px-4 py-3 dark:border-[#292F30]">
+              <div className="text-xs font-bold text-[#172421] dark:text-[#F2F4F5]">
                 {drillLoading
                   ? 'Loading drill-down...'
                   : `Drill-down: ${human(drilldown?.dimension_column ?? '')} = ${String(drilldown?.dimension_value ?? '')}`}
@@ -566,7 +566,7 @@ export default function DashboardCanvas({ initialDashboard }: Props) {
                         'drilldown.csv',
                       )
                     }
-                    className="inline-flex items-center gap-1 rounded border border-[#E2E8F0] px-2 py-1 text-[11px] font-medium text-[#334155] hover:bg-[#F8FAFC] dark:border-[#29384F] dark:text-[#CBD5E1]"
+                    className="inline-flex items-center gap-1 rounded border border-[#E1E8E5] px-2 py-1 text-[11px] font-medium text-[#3B4D48] hover:bg-[#F7F9F8] dark:border-[#292F30] dark:text-[#C8CFD1]"
                   >
                     <Download size={11} />
                     CSV
@@ -578,7 +578,7 @@ export default function DashboardCanvas({ initialDashboard }: Props) {
                     setDrilldown(null);
                     setDrillLoading(false);
                   }}
-                  className="rounded p-1 text-[#64748B] hover:bg-[#F1F5F9] dark:hover:bg-[#1E2D47]"
+                  className="rounded p-1 text-[#687873] hover:bg-[#F1F5F3] dark:hover:bg-[#1B1F20]"
                 >
                   <X size={14} />
                 </button>
@@ -587,28 +587,28 @@ export default function DashboardCanvas({ initialDashboard }: Props) {
 
             <div className="max-h-[65vh] overflow-auto p-4">
               {drillLoading ? (
-                <div className="flex h-36 items-center justify-center gap-2 text-xs text-[#64748B]">
-                  <LoaderCircle size={16} className="animate-spin text-[#2563EB]" />
+                <div className="flex h-36 items-center justify-center gap-2 text-xs text-[#687873]">
+                  <LoaderCircle size={16} className="animate-spin text-[#0D9B78]" />
                   <span>Loading drill-down details...</span>
                 </div>
               ) : drilldown?.status === 'error' ? (
-                <div className="rounded-lg border border-[#FECACA] bg-[#FEF2F2] p-3 text-xs text-[#991B1B]">
+                <div className="rounded-lg border border-[#F1C5C5] bg-[#FDEEEE] p-3 text-xs text-[#943939]">
                   {drilldown.error || 'Could not load drill-down data.'}
                 </div>
               ) : !drilldown?.rows.length ? (
-                <div className="py-8 text-center text-xs text-[#64748B]">No matching drill-down rows found.</div>
+                <div className="py-8 text-center text-xs text-[#687873]">No matching drill-down rows found.</div>
               ) : (
                 <table className="w-full border-collapse text-left text-xs">
-                  <thead className="bg-[#F8FAFC] text-[11px] font-semibold text-[#475569] dark:bg-[#111C31] dark:text-[#94A3B8]">
+                  <thead className="bg-[#F7F9F8] text-[11px] font-semibold text-[#687873] dark:bg-[#101213] dark:text-[#A3AAAD]">
                     <tr>
                       {drilldown.columns.map(col => (
-                        <th key={col} className="whitespace-nowrap border-b border-[#E2E8F0] px-2.5 py-2 dark:border-[#29384F]">
+                        <th key={col} className="whitespace-nowrap border-b border-[#E1E8E5] px-2.5 py-2 dark:border-[#292F30]">
                           {human(col)}
                         </th>
                       ))}
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#29384F]">
+                  <tbody className="divide-y divide-[#E1E8E5] dark:divide-[#292F30]">
                     {drilldown.rows.map((r, i) => (
                       <tr key={i}>
                         {drilldown.columns.map(col => {
@@ -619,7 +619,7 @@ export default function DashboardCanvas({ initialDashboard }: Props) {
                             <td
                               key={col}
                               title={exact !== formatted ? `Exact value: ${exact}` : undefined}
-                              className="whitespace-nowrap px-2.5 py-1.5 text-[#1E293B] tabular-nums dark:text-[#E2E8F0]"
+                              className="whitespace-nowrap px-2.5 py-1.5 text-[#172421] tabular-nums dark:text-[#C8CFD1]"
                             >
                               {formatted}
                             </td>

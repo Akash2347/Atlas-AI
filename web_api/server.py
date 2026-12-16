@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
 import json
 import logging
 import os
@@ -64,9 +66,18 @@ from connectors.connection_diagnostics import diagnose_connection_failure
 from connectors.database_store import DatabaseStore
 from connectors.excel_connector import ExcelConnector
 from connectors.sqlalchemy_connector import database_type_options
+from db.engine import check_database_connectivity, dispose_all_engines
 from email_service.account_store import EmailAccountStore
 from email_service.drafter import generate_draft
 from email_service.mailer import build_message, parse_recipients, send_message
+from knowledge.processor import (
+    DocumentValidationError,
+    MAX_DOCUMENT_BYTES,
+    process_document_upload,
+    supported_formats,
+)
+from knowledge.store import KnowledgeStore, KnowledgeStoreError
+from metadata.schema_inspector import compact_schema, inspect_sql_database_cached
 from web_api.formatters import format_answer, public_dashboard, public_result, public_schema
 from web_api.currency import converted_rows, presentation_context
 
@@ -77,6 +88,7 @@ CHATS = ChatHistory(DB_PATH)
 DBS = DatabaseStore(DB_PATH)
 EMAILS = EmailAccountStore(DB_PATH)
 DASHBOARDS = DashboardStore(DB_PATH)
+KNOWLEDGE = KnowledgeStore(DB_PATH)
 RESULTS = ResultStore()
 
 
@@ -103,12 +115,31 @@ SIGNER = URLSafeTimedSerializer(_get_signing_secret(), salt="analyst-web-auth-v1
 COOKIE = "analyst_session"
 SESSION_AGE_SECONDS = 60 * 60 * 24 * 7
 COOKIE_SECURE = os.getenv("WEB_SECURE_COOKIES", "false").lower() in {"true", "1", "yes"}
-DEV_ORIGINS = {"http://localhost:5173", "http://127.0.0.1:5173", "https://intake-recognized-truck-thumbnails.trycloudflare.com"}
+DEV_ORIGINS = {"http://localhost:5173", "http://127.0.0.1:5173"}
 ALLOWED_ORIGINS = DEV_ORIGINS | {
     entry.strip().rstrip("/") for entry in os.getenv("WEB_ORIGINS", "").split(",") if entry.strip()
 }
 
-app = FastAPI(title="AI Data Analyst API", version="1.0.0", docs_url=None, redoc_url=None)
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    try:
+        db_info = check_database_connectivity()
+        logging.getLogger("atlas.pipeline").info(
+            "database_startup_check status=ok dialect=%s database=%s",
+            db_info.get("dialect"), db_info.get("database", "local"),
+        )
+    except Exception as exc:
+        logging.getLogger("atlas.pipeline").error(
+            "database_startup_check status=failed error_type=%s", type(exc).__name__
+        )
+        raise RuntimeError(f"Application database connectivity check failed ({type(exc).__name__}).") from exc
+    try:
+        yield
+    finally:
+        dispose_all_engines()
+
+
+app = FastAPI(title="AI Data Analyst API", version="1.0.0", docs_url=None, redoc_url=None, lifespan=_lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=sorted(ALLOWED_ORIGINS),
@@ -135,6 +166,7 @@ async def security_headers(request: Request, call_next):
                 return Response("Cross-site request rejected", status_code=403)
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "no-referrer"
     if request.url.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store"
@@ -149,16 +181,24 @@ def _current_user(session: str | None = Cookie(None, alias=COOKIE)) -> dict:
         identifier = int(data["user_id"])
     except (BadSignature, SignatureExpired, KeyError, TypeError, ValueError):
         raise HTTPException(401, "Your session expired. Please sign in again.")
+    if USERS.is_session_revoked(session):
+        raise HTTPException(401, "Your session has been signed out. Please sign in again.")
     # Look up current user each time; do not trust user data in the signed token.
     with USERS._connect() as connection:
-        row = connection.execute("SELECT id,name,email FROM users WHERE id = ?", (identifier,)).fetchone()
+        row = connection.execute("SELECT id,name,email,role FROM users WHERE id = ?", (identifier,)).fetchone()
     if not row:
         raise HTTPException(401, "Please sign in again.")
     return dict(row)
 
 
 def _set_session(response: Response, user: dict):
-    token = SIGNER.dumps({"user_id": user["id"]})
+    sid = str(uuid4())
+    token = SIGNER.dumps({"user_id": user["id"], "sid": sid})
+    try:
+        expires = (datetime.now(timezone.utc) + timedelta(seconds=SESSION_AGE_SECONDS)).isoformat()
+        USERS.record_session(sid, user["id"], token, expires)
+    except Exception:
+        pass
     response.set_cookie(
         COOKIE, token, max_age=SESSION_AGE_SECONDS, httponly=True,
         secure=COOKIE_SECURE, samesite="lax", path="/",
@@ -182,6 +222,32 @@ class DatabaseInput(BaseModel):
     password: str
     database: str
     dialect: Literal["mssql", "mysql"] = "mssql"
+    schema_name: str = Field(default="", max_length=128)
+
+
+class DatabaseUpdateInput(BaseModel):
+    label: str = Field(min_length=1, max_length=120)
+    host: str = Field(default="", max_length=255)
+    port: int = Field(default=0, ge=0, le=65535)
+    username: str = Field(default="", max_length=128)
+    password: str | None = None
+    database: str = Field(min_length=1, max_length=255)
+    dialect: Literal["mssql", "mysql"] = "mssql"
+    schema_name: str = Field(default="", max_length=128)
+    auth_mode: Literal["sql", "windows"] | None = None
+    save_disconnected: bool = False
+
+
+class DatabaseTestInput(BaseModel):
+    label: str = Field(default="Connection Test", max_length=120)
+    host: str = Field(default="", max_length=255)
+    port: int = Field(default=0, ge=0, le=65535)
+    username: str = Field(default="", max_length=128)
+    password: str | None = None
+    database: str = Field(min_length=1, max_length=255)
+    dialect: Literal["mssql", "mysql"] = "mssql"
+    schema_name: str = Field(default="", max_length=128)
+    auth_mode: Literal["sql", "windows"] | None = None
 
 
 class ChatInput(BaseModel):
@@ -323,6 +389,7 @@ def agent_for(ws: Workspace) -> DataAgent:
                 llm_provider=ws.sql_provider,
                 sql_model=ws.sql_model,
                 authorization_context=ws.authorization_context,
+                knowledge_store=KNOWLEDGE,
             )
         return ws.agent
 
@@ -343,7 +410,11 @@ def _user_chat_list(user_id: int):
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "models": {
+    try:
+        db_status = check_database_connectivity()
+    except Exception:
+        db_status = {"ok": False, "dialect": "unknown"}
+    return {"status": "ok" if db_status.get("ok") else "degraded", "database": db_status, "models": {
         "sql": {"provider": LLM_PROVIDER, "model": SQL_PROVIDER_MODELS.get(LLM_PROVIDER, "")},
         "schema": QWEN_MODEL,
     }, "providers": {"nvidia": bool(os.getenv("NVIDIA_API_KEY", "").strip() and NVIDIA_MODEL),
@@ -392,7 +463,12 @@ def login(data: Credentials, request: Request, response: Response):
 
 
 @app.post("/api/auth/logout")
-def logout(response: Response):
+def logout(response: Response, session: str | None = Cookie(None, alias=COOKIE)):
+    if session:
+        try:
+            USERS.revoke_session_by_token(session)
+        except Exception:
+            pass
     response.delete_cookie(COOKIE, path="/")
     return {"ok": True}
 
@@ -484,13 +560,141 @@ def available_database_types(user: dict = Depends(_current_user)):
     return database_type_options()
 
 
+_rate_buckets: dict[tuple[str, str], list[float]] = {}
+_rate_lock = threading.Lock()
+
+
+def _enforce_rate_limit(bucket: str, key: str, limit: int, window_seconds: int) -> None:
+    now = time.time()
+    k = (bucket, key)
+    with _rate_lock:
+        if len(_rate_buckets) > 2000:
+            stale_keys = [bk for bk, ts in _rate_buckets.items() if not ts or now - ts[-1] >= window_seconds]
+            for bk in stale_keys:
+                _rate_buckets.pop(bk, None)
+        recent = [t for t in _rate_buckets.get(k, []) if now - t < window_seconds]
+        if len(recent) >= limit:
+            raise HTTPException(429, "Too many requests. Please wait a moment and try again.")
+        recent.append(now)
+        _rate_buckets[k] = recent
+
+
+def _require_owned_connection(user_id: int, connection_id: str) -> dict:
+    try:
+        return DBS.get_credentials(user_id, connection_id)
+    except AuthError as exc:
+        KNOWLEDGE.record_audit(
+            user_id, "authorization_failed", "denied",
+            datasource_id=connection_id, details={"reason": "connection_not_owned"},
+        )
+        raise HTTPException(404, str(exc)) from exc
+
+
+def _resolve_live_schema(user_id: int, connection_id: str) -> tuple[dict, dict | None, Any]:
+    """Verify ownership and inspect live schema for document matching & relationship checks."""
+    creds = _require_owned_connection(user_id, connection_id)
+    ws = workspace(user_id)
+    with ws.state_lock:
+        connector = ws.connectors.get(connection_id)
+    ephemeral = False
+    if connector is None:
+        try:
+            connector = DBS.build_connector(user_id, connection_id)
+            ephemeral = True
+        except Exception:
+            return creds, None, None
+    try:
+        raw_schema = inspect_sql_database_cached(connector, sample_size=0)
+        db_schema = compact_schema(raw_schema)
+        return creds, db_schema, connector if not ephemeral else None
+    except Exception:
+        return creds, None, None
+    finally:
+        if ephemeral and connector is not None and hasattr(connector, "close"):
+            try:
+                connector.close()
+            except Exception:
+                pass
+
+
 @app.get("/api/databases")
 def databases(user: dict = Depends(_current_user)):
     ws = workspace(user["id"])
     with ws.state_lock:
         active = set(ws.connectors)
-    entries = [{**row, "connected": row["id"] in active} for row in DBS.list_connections(user["id"])]
+    entries = [
+        {
+            **row,
+            "connected": row["id"] in active,
+            "knowledge": KNOWLEDGE.datasource_knowledge_summary(user["id"], row["id"]),
+        }
+        for row in DBS.list_connections(user["id"])
+    ]
     return entries
+
+
+@app.post("/api/databases/test")
+def database_test_new(payload: DatabaseTestInput, user: dict = Depends(_current_user)):
+    _enforce_rate_limit("db_test", str(user["id"]), limit=20, window_seconds=60)
+    connector = None
+    try:
+        connector = DBS.build_ephemeral_connector(
+            user_id=user["id"],
+            label=payload.label,
+            host=payload.host,
+            port=payload.port,
+            username=payload.username,
+            password=payload.password,
+            database=payload.database,
+            dialect=payload.dialect,
+            schema_name=payload.schema_name,
+            auth_mode=payload.auth_mode,
+        )
+        connector.test_connection()
+        return {"ok": True, "message": "Connection verified successfully."}
+    except AuthError as exc:
+        raise HTTPException(400, str(exc))
+    except Exception as exc:
+        raise HTTPException(422, diagnose_connection_failure(exc)) from exc
+    finally:
+        if connector is not None and hasattr(connector, "close"):
+            try:
+                connector.close()
+            except Exception:
+                pass
+
+
+@app.post("/api/databases/{connection_id}/test")
+def database_test_existing(connection_id: str, payload: DatabaseTestInput, user: dict = Depends(_current_user)):
+    _enforce_rate_limit("db_test", str(user["id"]), limit=20, window_seconds=60)
+    _require_owned_connection(user["id"], connection_id)
+    connector = None
+    try:
+        connector = DBS.build_ephemeral_connector(
+            user_id=user["id"],
+            label=payload.label,
+            host=payload.host,
+            port=payload.port,
+            username=payload.username,
+            password=payload.password,
+            database=payload.database,
+            dialect=payload.dialect,
+            schema_name=payload.schema_name,
+            auth_mode=payload.auth_mode,
+            existing_connection_id=connection_id,
+        )
+        connector.test_connection()
+        return {"ok": True, "message": "Connection verified successfully."}
+    except AuthError as exc:
+        raise HTTPException(400, str(exc))
+    except Exception as exc:
+        raise HTTPException(422, diagnose_connection_failure(exc)) from exc
+    finally:
+        if connector is not None and hasattr(connector, "close"):
+            try:
+                connector.close()
+            except Exception:
+                pass
 
 
 @app.post("/api/databases")
@@ -498,7 +702,8 @@ def database_add(payload: DatabaseInput, user: dict = Depends(_current_user)):
     row = None
     try:
         row = DBS.add_connection(user["id"], payload.label, payload.host, payload.port,
-                                 payload.username, payload.password, payload.database, dialect=payload.dialect)
+                                 payload.username, payload.password, payload.database,
+                                 dialect=payload.dialect, schema_name=payload.schema_name)
         connector = DBS.build_connector(user["id"], row["id"])
         connector.test_connection()
     except AuthError as exc:
@@ -508,12 +713,114 @@ def database_add(payload: DatabaseInput, user: dict = Depends(_current_user)):
         reason = diagnose_connection_failure(exc)
         if row is None:
             raise HTTPException(422, reason) from exc
+        KNOWLEDGE.record_audit(
+            user["id"], "connection_created", "saved_disconnected",
+            datasource_id=row["id"], details={"dialect": payload.dialect, "label": payload.label},
+        )
         return {**row, "connected": False, "warning": f"Saved but not connected. {reason}"}
     ws = workspace(user["id"])
     with ws.state_lock:
         ws.connectors[row["id"]] = connector
         ws.agent = None
+    KNOWLEDGE.record_audit(
+        user["id"], "connection_created", "connected",
+        datasource_id=row["id"], details={"dialect": payload.dialect, "label": payload.label},
+    )
     return {**row, "connected": True}
+
+
+@app.put("/api/databases/{connection_id}")
+def database_update(connection_id: str, payload: DatabaseUpdateInput, user: dict = Depends(_current_user)):
+    if connection_id == "env":
+        raise HTTPException(400, "The configured connection is managed in your .env file.")
+    _require_owned_connection(user["id"], connection_id)
+
+    tested_connector = None
+    connected_ok = False
+    warning = ""
+    try:
+        tested_connector = DBS.build_ephemeral_connector(
+            user_id=user["id"],
+            label=payload.label,
+            host=payload.host,
+            port=payload.port,
+            username=payload.username,
+            password=payload.password,
+            database=payload.database,
+            dialect=payload.dialect,
+            schema_name=payload.schema_name,
+            auth_mode=payload.auth_mode,
+            existing_connection_id=connection_id,
+        )
+        if not payload.save_disconnected:
+            tested_connector.test_connection()
+            connected_ok = True
+        else:
+            if hasattr(tested_connector, "close"):
+                tested_connector.close()
+            tested_connector = None
+            warning = "Saved as disconnected configuration."
+    except AuthError as exc:
+        if tested_connector is not None and hasattr(tested_connector, "close"):
+            tested_connector.close()
+        raise HTTPException(400, str(exc))
+    except Exception as exc:
+        if tested_connector is not None and hasattr(tested_connector, "close"):
+            tested_connector.close()
+        # Preserve original saved connection untouched when validation fails!
+        reason = diagnose_connection_failure(exc)
+        KNOWLEDGE.record_audit(
+            user["id"], "connection_edited", "validation_failed",
+            datasource_id=connection_id, details={"label": payload.label},
+        )
+        raise HTTPException(422, f"Connection test failed; original configuration was preserved. {reason}") from exc
+
+    try:
+        updated = DBS.update_connection(
+            user["id"],
+            connection_id,
+            label=payload.label,
+            host=payload.host,
+            port=payload.port,
+            username=payload.username,
+            password=payload.password,
+            database=payload.database,
+            dialect=payload.dialect,
+            schema_name=payload.schema_name,
+            auth_mode=payload.auth_mode,
+        )
+    except AuthError as exc:
+        if tested_connector is not None and hasattr(tested_connector, "close"):
+            tested_connector.close()
+        raise HTTPException(400, str(exc))
+
+    # If the actual DB target changed, flag existing knowledge so it cannot silently apply to the new target.
+    if updated.get("target_changed"):
+        KNOWLEDGE.mark_target_changed(user["id"], connection_id, updated["target_fingerprint"])
+
+    ws = workspace(user["id"])
+    with ws.state_lock:
+        old_connector = ws.connectors.pop(connection_id, None)
+        if old_connector and hasattr(old_connector, "close"):
+            try:
+                old_connector.close()
+            except Exception:
+                pass
+        if connected_ok and tested_connector is not None:
+            ws.connectors[connection_id] = tested_connector
+        ws.agent = None
+
+    KNOWLEDGE.record_audit(
+        user["id"], "connection_edited", "connected" if connected_ok else "saved_disconnected",
+        datasource_id=connection_id,
+        details={"label": updated["label"], "target_changed": bool(updated.get("target_changed"))},
+    )
+    return {
+        **updated,
+        "connected": connected_ok,
+        "warning": warning or None,
+        "knowledge": KNOWLEDGE.datasource_knowledge_summary(user["id"], connection_id),
+    }
 
 
 @app.post("/api/databases/{connection_id}/connect")
@@ -522,26 +829,30 @@ def database_connect(connection_id: str, user: dict = Depends(_current_user)):
         connector = DBS.build_connector(user["id"], connection_id)
         connector.test_connection()
     except AuthError as exc:
+        KNOWLEDGE.record_audit(user["id"], "datasource_switch", "denied", datasource_id=connection_id)
         raise HTTPException(404, str(exc))
     except Exception as exc:
+        KNOWLEDGE.record_audit(user["id"], "datasource_switch", "failed", datasource_id=connection_id)
         raise HTTPException(422, diagnose_connection_failure(exc)) from exc
     ws = workspace(user["id"])
     with ws.state_lock:
         ws.connectors[connection_id] = connector
         ws.agent = None
+    KNOWLEDGE.record_audit(user["id"], "datasource_connected", "success", datasource_id=connection_id)
     return {"ok": True}
 
 
 @app.post("/api/databases/{connection_id}/disconnect")
 def database_disconnect(connection_id: str, user: dict = Depends(_current_user)):
     # Avoid letting a user disconnect an unknown record belonging to someone else.
-    DBS.get_credentials(user["id"], connection_id)
+    _require_owned_connection(user["id"], connection_id)
     ws = workspace(user["id"])
     with ws.state_lock:
         old_connector = ws.connectors.pop(connection_id, None)
         if old_connector and hasattr(old_connector, "close"):
             old_connector.close()
         ws.agent = None
+    KNOWLEDGE.record_audit(user["id"], "datasource_disconnected", "success", datasource_id=connection_id)
     return {"ok": True}
 
 
@@ -549,14 +860,245 @@ def database_disconnect(connection_id: str, user: dict = Depends(_current_user))
 def database_delete(connection_id: str, user: dict = Depends(_current_user)):
     if connection_id == "env":
         raise HTTPException(400, "The configured connection is managed in your .env file.")
+    _require_owned_connection(user["id"], connection_id)
     DBS.delete_connection(user["id"], connection_id)
+    KNOWLEDGE.delete_all_for_datasource(user["id"], connection_id)
     ws = workspace(user["id"])
     with ws.state_lock:
         old_connector = ws.connectors.pop(connection_id, None)
         if old_connector and hasattr(old_connector, "close"):
             old_connector.close()
         ws.agent = None
+    KNOWLEDGE.record_audit(user["id"], "connection_deleted", "success", datasource_id=connection_id)
     return {"ok": True}
+
+
+# -----------------------------------------------------------------------------
+# Optional Datasource-Specific Database Knowledge Management Endpoints
+# -----------------------------------------------------------------------------
+
+@app.get("/api/databases/{connection_id}/knowledge")
+def database_knowledge_overview(connection_id: str, user: dict = Depends(_current_user)):
+    creds = _require_owned_connection(user["id"], connection_id)
+    active = KNOWLEDGE.get_active_knowledge(user["id"], connection_id)
+    return {
+        "datasource_id": connection_id,
+        "label": creds["label"],
+        "database": creds["database"],
+        "summary": KNOWLEDGE.datasource_knowledge_summary(user["id"], connection_id),
+        "documents": KNOWLEDGE.list_documents(user["id"], connection_id),
+        "recent_rejections": KNOWLEDGE.list_recent_rejections(user["id"], connection_id),
+        "active_knowledge": active["merged"] if active else None,
+        "conflicts": active["conflicts"] if active else [],
+        "supported_formats": supported_formats(),
+        "max_file_bytes": MAX_DOCUMENT_BYTES,
+    }
+
+
+@app.post("/api/databases/{connection_id}/knowledge/documents")
+async def database_knowledge_upload(
+    connection_id: str,
+    file: UploadFile = File(...),
+    user: dict = Depends(_current_user),
+):
+    _enforce_rate_limit("knowledge_upload", str(user["id"]), limit=20, window_seconds=60)
+    raw = await file.read(MAX_DOCUMENT_BYTES + 1)
+    safe_name = Path(file.filename or "document").name
+    if len(raw) > MAX_DOCUMENT_BYTES:
+        _require_owned_connection(user["id"], connection_id)
+        KNOWLEDGE.record_audit(
+            user["id"], "document_rejected", "rejected_oversized",
+            datasource_id=connection_id,
+            details={"filename": safe_name, "reason": "Document exceeds the 10 MB upload limit."},
+        )
+        raise HTTPException(413, f"Document exceeds the {MAX_DOCUMENT_BYTES // (1024 * 1024)} MB upload limit.")
+
+    def _run_upload():
+        creds, db_schema, connector = _resolve_live_schema(user["id"], connection_id)
+        return process_document_upload(
+            KNOWLEDGE,
+            user_id=user["id"],
+            datasource_id=connection_id,
+            filename=file.filename or "document",
+            raw_bytes=raw,
+            db_schema=db_schema,
+            database_name=creds["database"],
+            schema_name=creds.get("schema_name", ""),
+            target_fingerprint=creds.get("target_fingerprint", ""),
+            connector=connector,
+            content_type=file.content_type,
+        )
+
+    try:
+        return await asyncio.to_thread(_run_upload)
+    except DocumentValidationError as exc:
+        KNOWLEDGE.record_audit(
+            user["id"], "document_rejected", "rejected_validation",
+            datasource_id=connection_id,
+            details={"filename": safe_name, "reason": str(exc)},
+        )
+        raise HTTPException(400, str(exc))
+    except KnowledgeStoreError as exc:
+        raise HTTPException(404, str(exc))
+
+
+@app.post("/api/databases/{connection_id}/knowledge/documents/{document_id}/replace")
+async def database_knowledge_replace(
+    connection_id: str,
+    document_id: str,
+    file: UploadFile = File(...),
+    user: dict = Depends(_current_user),
+):
+    _enforce_rate_limit("knowledge_upload", str(user["id"]), limit=20, window_seconds=60)
+    raw = await file.read(MAX_DOCUMENT_BYTES + 1)
+    safe_name = Path(file.filename or "document").name
+    if len(raw) > MAX_DOCUMENT_BYTES:
+        _require_owned_connection(user["id"], connection_id)
+        KNOWLEDGE.record_audit(
+            user["id"], "document_rejected", "rejected_oversized",
+            datasource_id=connection_id,
+            details={"filename": safe_name, "reason": "Document exceeds the 10 MB upload limit.", "replace_attempt": True},
+        )
+        raise HTTPException(413, f"Document exceeds the {MAX_DOCUMENT_BYTES // (1024 * 1024)} MB upload limit.")
+
+    def _run_replace():
+        creds, db_schema, connector = _resolve_live_schema(user["id"], connection_id)
+        return process_document_upload(
+            KNOWLEDGE,
+            user_id=user["id"],
+            datasource_id=connection_id,
+            filename=file.filename or "document",
+            raw_bytes=raw,
+            db_schema=db_schema,
+            database_name=creds["database"],
+            schema_name=creds.get("schema_name", ""),
+            target_fingerprint=creds.get("target_fingerprint", ""),
+            connector=connector,
+            replace_document_id=document_id,
+            content_type=file.content_type,
+        )
+
+    try:
+        return await asyncio.to_thread(_run_replace)
+    except DocumentValidationError as exc:
+        KNOWLEDGE.record_audit(
+            user["id"], "document_rejected", "rejected_validation",
+            datasource_id=connection_id,
+            details={"filename": safe_name, "reason": str(exc), "replace_attempt": True},
+        )
+        raise HTTPException(400, str(exc))
+    except KnowledgeStoreError as exc:
+        raise HTTPException(404, str(exc))
+
+
+@app.post("/api/databases/{connection_id}/knowledge/documents/{document_id}/confirm")
+def database_knowledge_confirm_partial(
+    connection_id: str,
+    document_id: str,
+    user: dict = Depends(_current_user),
+):
+    """Explicitly confirm and activate a PARTIALLY_MATCHED document after user review."""
+    creds = _require_owned_connection(user["id"], connection_id)
+    try:
+        doc, active = KNOWLEDGE.confirm_partial_document(
+            user["id"], connection_id, document_id, target_fingerprint=creds.get("target_fingerprint", ""),
+        )
+    except KnowledgeStoreError as exc:
+        raise HTTPException(404, str(exc))
+    return {
+        "ok": True,
+        "document": doc,
+        "active_knowledge": KNOWLEDGE.datasource_knowledge_summary(user["id"], connection_id),
+        "conflicts": active.get("conflicts") or [],
+    }
+
+
+@app.post("/api/databases/{connection_id}/knowledge/documents/{document_id}/discard")
+def database_knowledge_discard_partial(
+    connection_id: str,
+    document_id: str,
+    user: dict = Depends(_current_user),
+):
+    """Reject and completely remove an unconfirmed PARTIALLY_MATCHED document."""
+    _require_owned_connection(user["id"], connection_id)
+    try:
+        KNOWLEDGE.discard_pending_document(user["id"], connection_id, document_id)
+    except KnowledgeStoreError as exc:
+        raise HTTPException(400, str(exc))
+    return {
+        "ok": True,
+        "active_knowledge": KNOWLEDGE.datasource_knowledge_summary(user["id"], connection_id),
+    }
+
+
+@app.get("/api/databases/{connection_id}/knowledge/documents/{document_id}")
+def database_knowledge_document_detail(
+    connection_id: str,
+    document_id: str,
+    user: dict = Depends(_current_user),
+):
+    creds = _require_owned_connection(user["id"], connection_id)
+    try:
+        return KNOWLEDGE.get_document_knowledge_detail(
+            user["id"],
+            connection_id,
+            document_id,
+            database_name=creds["database"],
+            datasource_label=creds["label"],
+        )
+    except KnowledgeStoreError as exc:
+        raise HTTPException(404, str(exc))
+
+
+@app.delete("/api/databases/{connection_id}/knowledge/documents/{document_id}")
+def database_knowledge_remove_source(
+    connection_id: str,
+    document_id: str,
+    user: dict = Depends(_current_user),
+):
+    """Remove the uploaded source document ONLY; preserve last successfully processed learned knowledge."""
+    _require_owned_connection(user["id"], connection_id)
+    try:
+        doc = KNOWLEDGE.remove_source_document(user["id"], connection_id, document_id)
+    except KnowledgeStoreError as exc:
+        raise HTTPException(404, str(exc))
+    return {
+        "ok": True,
+        "document": doc,
+        "learned_knowledge_preserved": bool(doc.get("learned_knowledge_active")),
+        "message": (
+            "Source file removed — learned knowledge retained."
+            if doc.get("learned_knowledge_active")
+            else "Source file removed."
+        ),
+        "active_knowledge": KNOWLEDGE.datasource_knowledge_summary(user["id"], connection_id),
+    }
+
+
+@app.delete("/api/databases/{connection_id}/knowledge/documents/{document_id}/learned")
+def database_knowledge_delete_learned(
+    connection_id: str,
+    document_id: str,
+    user: dict = Depends(_current_user),
+):
+    """Explicitly delete learned knowledge produced by this document and recompute active knowledge."""
+    creds = _require_owned_connection(user["id"], connection_id)
+    try:
+        active = KNOWLEDGE.delete_learned_knowledge(
+            user["id"], connection_id, document_id, target_fingerprint=creds.get("target_fingerprint", ""),
+        )
+    except KnowledgeStoreError as exc:
+        raise HTTPException(404, str(exc))
+    return {
+        "ok": True,
+        "active_knowledge": KNOWLEDGE.datasource_knowledge_summary(user["id"], connection_id),
+        "remaining_sources": active.get("source_count", 0),
+    }
+
+
+@app.get("/api/audit-logs")
+def security_audit_logs(limit: int = Query(default=50, ge=1, le=200), user: dict = Depends(_current_user)):
+    return {"events": KNOWLEDGE.list_audit_logs(user["id"], limit=limit)}
 
 
 # Uploaded spreadsheets persist privately under a per-user directory, and are

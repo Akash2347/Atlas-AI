@@ -1,4 +1,4 @@
-"""User accounts for the AI Data Analyst (SQLite, stdlib-only hashing)."""
+"""User accounts for Atlas AI (Argon2id password hashing + legacy PBKDF2 auto-upgrade)."""
 from __future__ import annotations
 
 from datetime import datetime
@@ -9,12 +9,26 @@ import re
 import secrets
 import sqlite3
 
+from argon2 import PasswordHasher, Type
+from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
+
 from config import DB_PATH, LLM_PROVIDER, NVIDIA_MODEL, SQL_PROVIDER_MODELS
+from db.engine import DBIntegrityError, connect as db_connect, ensure_schema
 
 EMAIL_RE = re.compile(r"^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]{2,}$")
 
 PBKDF2_ITERATIONS = 600_000
 MIN_PASSWORD_LENGTH = 8
+
+# OWASP-recommended Argon2id parameters
+_ARGON2 = PasswordHasher(
+    time_cost=3,
+    memory_cost=65536,
+    parallelism=4,
+    hash_len=32,
+    salt_len=16,
+    type=Type.ID,
+)
 
 
 class AuthError(Exception):
@@ -26,14 +40,11 @@ def is_valid_email(value: str) -> bool:
 
 
 def hash_password(password: str, salt: bytes | None = None) -> str:
-    salt = salt or secrets.token_bytes(16)
-    digest = hashlib.pbkdf2_hmac(
-        "sha256", password.encode("utf-8"), salt, PBKDF2_ITERATIONS
-    )
-    return f"pbkdf2_sha256${PBKDF2_ITERATIONS}${salt.hex()}${digest.hex()}"
+    """Hash a password with Argon2id (never recoverable)."""
+    return _ARGON2.hash(password)
 
 
-def verify_password(password: str, stored: str) -> bool:
+def _verify_legacy_pbkdf2(password: str, stored: str) -> bool:
     try:
         scheme, iterations, salt_hex, digest_hex = stored.split("$")
         if scheme != "pbkdf2_sha256":
@@ -49,53 +60,71 @@ def verify_password(password: str, stored: str) -> bool:
         return False
 
 
-# Used to keep login timing similar whether or not the email exists.
+def verify_password(password: str, stored: str) -> bool:
+    """Verify Argon2id hash (primary) or legacy PBKDF2-SHA256 hash (for migrated accounts)."""
+    if not stored:
+        return False
+    if stored.startswith("$argon2"):
+        try:
+            return bool(_ARGON2.verify(stored, password))
+        except (VerifyMismatchError, VerificationError, InvalidHashError):
+            return False
+    if stored.startswith("pbkdf2_sha256$"):
+        return _verify_legacy_pbkdf2(password, stored)
+    return False
+
+
+def needs_password_rehash(stored: str) -> bool:
+    if not stored or not stored.startswith("$argon2id$"):
+        return True
+    try:
+        return bool(_ARGON2.check_needs_rehash(stored))
+    except Exception:
+        return True
+
+
+# Constant-time dummy hash to equalize login timing when email does not exist.
 _DUMMY_HASH = hash_password("not-a-real-password")
 
 
 class UserStore:
     def __init__(self, db_path: str | Path = DB_PATH):
-        self.db_path = Path(db_path)
-        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self.db_path = str(db_path)
         self._create_tables()
 
     def _connect(self):
-        connection = sqlite3.connect(self.db_path)
-        connection.row_factory = sqlite3.Row
-        return connection
+        return db_connect(self.db_path)
 
     def _create_tables(self):
+        ensure_schema(self.db_path)
+        # Backfill legacy SQLite databases that predate the `role` or `sql_model` columns.
         with self._connect() as connection:
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS users (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    name TEXT NOT NULL,
-                    email TEXT NOT NULL UNIQUE,
-                    password_hash TEXT NOT NULL,
-                    created_at TEXT NOT NULL,
-                    sql_provider TEXT NOT NULL DEFAULT 'nvidia',
-                    sql_model TEXT NOT NULL
-                )
-                """
-            )
-            columns = {row[1] for row in connection.execute("PRAGMA table_info(users)")}
-            if "sql_provider" not in columns:
-                connection.execute("ALTER TABLE users ADD COLUMN sql_provider TEXT NOT NULL DEFAULT 'nvidia'")
-            if "sql_model" not in columns:
-                connection.execute("ALTER TABLE users ADD COLUMN sql_model TEXT")
-                connection.execute("UPDATE users SET sql_model = ? WHERE sql_model IS NULL", (NVIDIA_MODEL,))
+            if connection.dialect_name == "sqlite":
+                columns = {row[1] for row in connection.execute("PRAGMA table_info(users)")}
+                if "sql_provider" not in columns:
+                    connection.execute("ALTER TABLE users ADD COLUMN sql_provider TEXT NOT NULL DEFAULT 'nvidia'")
+                if "sql_model" not in columns:
+                    connection.execute("ALTER TABLE users ADD COLUMN sql_model TEXT")
+                    connection.execute("UPDATE users SET sql_model = ? WHERE sql_model IS NULL", (NVIDIA_MODEL,))
+                if "role" not in columns:
+                    connection.execute("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'analyst'")
 
     @staticmethod
     def _public(row) -> dict:
-        return {"id": row["id"], "name": row["name"], "email": row["email"]}
+        keys = row.keys()
+        return {
+            "id": row["id"],
+            "name": row["name"],
+            "email": row["email"],
+            "role": row["role"] if "role" in keys and row["role"] else "analyst",
+        }
 
     def count_users(self) -> int:
         with self._connect() as connection:
-            return connection.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+            return int(connection.execute("SELECT COUNT(*) FROM users").fetchone()[0])
 
     def create_user(self, name: str, email: str, password: str) -> tuple[dict, bool]:
-        """Create an account. Returns (user, is_first_user)."""
+        """Create an account with Argon2id password hashing. Returns (user, is_first_user)."""
         name = (name or "").strip()
         email = (email or "").strip().lower()
 
@@ -109,21 +138,28 @@ class UserStore:
             )
 
         is_first = self.count_users() == 0
+        role = "admin" if is_first else "analyst"
 
         try:
             with self._connect() as connection:
                 cursor = connection.execute(
-                    "INSERT INTO users (name, email, password_hash, created_at, sql_provider, sql_model) "
-                    "VALUES (?, ?, ?, ?, ?, ?)",
-                    (name, email, hash_password(password), datetime.now().isoformat(),
-                     LLM_PROVIDER if LLM_PROVIDER in SQL_PROVIDER_MODELS else "nvidia",
-                     SQL_PROVIDER_MODELS.get(LLM_PROVIDER) or NVIDIA_MODEL),
+                    "INSERT INTO users (name, email, password_hash, role, created_at, sql_provider, sql_model) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        name,
+                        email,
+                        hash_password(password),
+                        role,
+                        datetime.now().isoformat(),
+                        LLM_PROVIDER if LLM_PROVIDER in SQL_PROVIDER_MODELS else "nvidia",
+                        SQL_PROVIDER_MODELS.get(LLM_PROVIDER) or NVIDIA_MODEL,
+                    ),
                 )
                 user_id = cursor.lastrowid
-        except sqlite3.IntegrityError:
+        except (DBIntegrityError, sqlite3.IntegrityError):
             raise AuthError("An account with this email already exists.")
 
-        return {"id": user_id, "name": name, "email": email}, is_first
+        return {"id": user_id, "name": name, "email": email, "role": role}, is_first
 
     def authenticate(self, email: str, password: str) -> dict:
         email = (email or "").strip().lower()
@@ -137,10 +173,47 @@ class UserStore:
             verify_password(password or "", _DUMMY_HASH)
             raise AuthError("Incorrect email or password.")
 
-        if not verify_password(password or "", row["password_hash"]):
+        stored_hash = row["password_hash"]
+        if not verify_password(password or "", stored_hash):
             raise AuthError("Incorrect email or password.")
 
+        # Transparently upgrade legacy PBKDF2 hashes (or outdated Argon2 params) to Argon2id on login
+        if needs_password_rehash(stored_hash):
+            try:
+                with self._connect() as connection:
+                    connection.execute(
+                        "UPDATE users SET password_hash = ? WHERE id = ?",
+                        (hash_password(password), row["id"]),
+                    )
+            except Exception:
+                pass
+
         return self._public(row)
+
+    def record_session(self, session_id: str, user_id: int, token: str, expires_at: str) -> None:
+        token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        with self._connect() as connection:
+            connection.execute(
+                "INSERT INTO user_sessions (id, user_id, token_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?)",
+                (session_id, int(user_id), token_hash, datetime.now().isoformat(), expires_at),
+            )
+
+    def revoke_session_by_token(self, token: str) -> None:
+        token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        with self._connect() as connection:
+            connection.execute(
+                "UPDATE user_sessions SET revoked_at = ? WHERE token_hash = ? AND revoked_at IS NULL",
+                (datetime.now().isoformat(), token_hash),
+            )
+
+    def is_session_revoked(self, token: str) -> bool:
+        token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT revoked_at FROM user_sessions WHERE token_hash = ? LIMIT 1",
+                (token_hash,),
+            ).fetchone()
+        return bool(row is not None and row["revoked_at"])
 
     def sql_selection(self, user_id: int) -> dict:
         with self._connect() as connection:

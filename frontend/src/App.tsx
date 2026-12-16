@@ -33,6 +33,7 @@ export default function App() {
   const [sourceRevision, setSourceRevision] = useState(0);
   const [activeSourceId, setActiveSourceId] = useState<string>('all');
   const [schemaSidebarOpen, setSchemaSidebarOpen] = useState<boolean>(true);
+  const [plainViewActive, setPlainViewActive] = useState(false);
   const [initialPrompt, setInitialPrompt] = useState<string | undefined>();
 
   const refreshOverview = useCallback(async () => {
@@ -171,8 +172,8 @@ export default function App() {
     <ThemeProvider userId={user?.id ?? null} initializing={initializing}>
       <ThemedToaster />
       {initializing ? (
-        <div className="flex min-h-screen items-center justify-center gap-2.5 bg-[#F5F7FB] text-sm font-medium text-[#64748B] dark:bg-[#0F172A] dark:text-[#94A3B8]">
-          <LoaderCircle className="animate-spin text-[#2563EB] dark:text-[#60A5FA]" size={18} />
+        <div className="flex min-h-screen items-center justify-center gap-2.5 bg-[#F7F9F8] text-sm font-medium text-[#687873] dark:bg-[#0B0D0E] dark:text-[#A3AAAD]">
+          <LoaderCircle className="animate-spin text-[#0D9B78] dark:text-[#55BFA3]" size={18} />
           Opening Atlas AI workspace…
         </div>
       ) : !user ? (
@@ -200,6 +201,7 @@ export default function App() {
           schemaSidebarOpen={schemaSidebarOpen}
           setSchemaSidebarOpen={setSchemaSidebarOpen}
           onQuickPrompt={launchPrompt}
+          hideShell={page === 'schema' && plainViewActive}
         >
           {page === 'overview' && (
             <Home
@@ -232,7 +234,7 @@ export default function App() {
           {page === 'sources' && (
             <Sources onChanged={onSourceChange} refreshTrigger={sourceRevision} />
           )}
-          {page === 'schema' && <Schema />}
+          {page === 'schema' && <Schema onPlainViewChange={setPlainViewActive} />}
           {page === 'history' && (
             <History
               chats={chats}

@@ -69,55 +69,55 @@ function getMetricVisual(col: string, semType: SemanticType, numVal: number) {
     if (numVal < 0 || /\b(loss|losses|deficit)\b/.test(lower)) {
       return {
         Icon: TrendingDown,
-        bg: 'bg-[#FEF2F2] dark:bg-[#F87171]/14',
-        fg: 'text-[#DC2626] dark:text-[#F87171]',
-        border: 'border-[#FECACA] dark:border-[#F87171]/35',
+        bg: 'bg-[#FDEEEE] dark:bg-[#D97777]/14',
+        fg: 'text-[#C45151] dark:text-[#D97777]',
+        border: 'border-[#F1C5C5] dark:border-[#D97777]/35',
       };
     }
     if (/\b(profit|profits|gain|net_income|earnings)\b/.test(lower)) {
       return {
         Icon: TrendingUp,
-        bg: 'bg-[#ECFDF5] dark:bg-[#34D399]/14',
-        fg: 'text-[#059669] dark:text-[#34D399]',
-        border: 'border-[#A7F3D0] dark:border-[#34D399]/35',
+        bg: 'bg-[#E6F6EF] dark:bg-[#55B88A]/14',
+        fg: 'text-[#168B61] dark:text-[#55B88A]',
+        border: 'border-[#B7E4D6] dark:border-[#55B88A]/35',
       };
     }
     return {
       Icon: Coins,
-      bg: 'bg-[#EFF6FF] dark:bg-[#60A5FA]/15',
-      fg: 'text-[#2563EB] dark:text-[#60A5FA]',
-      border: 'border-[#BFDBFE] dark:border-[#60A5FA]/35',
+      bg: 'bg-[#E2F5EF] dark:bg-[#55BFA3]/15',
+      fg: 'text-[#0D9B78] dark:text-[#55BFA3]',
+      border: 'border-[#B7E4D6] dark:border-[#55BFA3]/35',
     };
   }
   if (semType === 'percentage' || semType === 'percentage_fraction') {
     return {
       Icon: Percent,
-      bg: 'bg-[#F0F9FF] dark:bg-[#38BDF8]/14',
-      fg: 'text-[#0284C7] dark:text-[#38BDF8]',
-      border: 'border-[#BAE6FD] dark:border-[#38BDF8]/35',
+      bg: 'bg-[#E2F5EF] dark:bg-[#55BFA3]/14',
+      fg: 'text-[#0D9B78] dark:text-[#55BFA3]',
+      border: 'border-[#B7E4D6] dark:border-[#55BFA3]/35',
     };
   }
   if (semType === 'count') {
     return {
       Icon: Hash,
-      bg: 'bg-[#EEF2FF] dark:bg-[#818CF8]/15',
-      fg: 'text-[#4F46E5] dark:text-[#A5B4FC]',
-      border: 'border-[#C7D2FE] dark:border-[#818CF8]/35',
+      bg: 'bg-[#E2F5EF] dark:bg-[#55BFA3]/15',
+      fg: 'text-[#0D9B78] dark:text-[#55BFA3]',
+      border: 'border-[#B7E4D6] dark:border-[#55BFA3]/35',
     };
   }
   if (semType === 'ratio') {
     return {
       Icon: Activity,
-      bg: 'bg-[#F5F3FF] dark:bg-[#A78BFA]/15',
-      fg: 'text-[#7C3AED] dark:text-[#C4B5FD]',
-      border: 'border-[#DDD6FE] dark:border-[#A78BFA]/35',
+      bg: 'bg-[#E2F5EF] dark:bg-[#55BFA3]/15',
+      fg: 'text-[#0D9B78] dark:text-[#55BFA3]',
+      border: 'border-[#B7E4D6] dark:border-[#55BFA3]/35',
     };
   }
   return {
     Icon: BarChart3,
-    bg: 'bg-[#F8FAFC] dark:bg-[#1E2D47]',
-    fg: 'text-[#475569] dark:text-[#CBD5E1]',
-    border: 'border-[#E2E8F0] dark:border-[#384B66]',
+    bg: 'bg-[#F7F9F8] dark:bg-[#1B1F20]',
+    fg: 'text-[#687873] dark:text-[#C8CFD1]',
+    border: 'border-[#E1E8E5] dark:border-[#363E40]',
   };
 }
 
@@ -206,20 +206,20 @@ export default function KpiCards({ result }: Props) {
           return (
             <div
               key={metric.col}
-              className="flex items-start justify-between gap-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC]/70 p-3.5 transition-colors hover:border-[#CBD5E1] hover:bg-white dark:border-[#29384F] dark:bg-[#111C31] dark:hover:border-[#384B66] dark:hover:bg-[#1E2D47]"
+              className="flex items-start justify-between gap-3 rounded-xl border border-[#E1E8E5] bg-[#F7F9F8]/70 p-3.5 transition-colors hover:border-[#CBD6D1] hover:bg-white dark:border-[#292F30] dark:bg-[#101213] dark:hover:border-[#363E40] dark:hover:bg-[#1B1F20]"
             >
               <div className="min-w-0 flex-1">
-                <div className="truncate text-[11px] font-semibold uppercase tracking-[0.05em] text-[#64748B] dark:text-[#94A3B8]">
+                <div className="truncate text-[11px] font-semibold uppercase tracking-[0.05em] text-[#687873] dark:text-[#A3AAAD]">
                   {metric.label}
                 </div>
                 <div
                   title={metric.exactFormatted !== metric.formatted ? `Exact value: ${metric.exactFormatted}` : metric.formatted}
-                  className="mt-1.5 truncate font-display text-lg font-bold tracking-tight text-[#111827] tabular-nums dark:text-[#F1F5F9] sm:text-[19px]"
+                  className="mt-1.5 truncate font-display text-lg font-bold tracking-tight text-[#172421] tabular-nums dark:text-[#F2F4F5] sm:text-[19px]"
                 >
                   {metric.formatted}
                 </div>
                 {entitySubtitle && (
-                  <div className="mt-1 truncate text-[11px] font-medium text-[#64748B] dark:text-[#94A3B8]">
+                  <div className="mt-1 truncate text-[11px] font-medium text-[#687873] dark:text-[#A3AAAD]">
                     {entitySubtitle}
                   </div>
                 )}

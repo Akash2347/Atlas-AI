@@ -78,6 +78,11 @@ EXCHANGE_RATE_CACHE_SECONDS = max(0, int(os.getenv("ATLAS_EXCHANGE_RATE_CACHE_SE
 # when a source has no currency metadata, it is an auditable application assumption.
 ATLAS_DEFAULT_CURRENCY = os.getenv("ATLAS_DEFAULT_CURRENCY", "INR").strip().upper() or "INR"
 DB_PATH = os.getenv("APP_DB_PATH", "data/chat_history.db")
+DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
+DB_POOL_SIZE = max(1, int(os.getenv("DB_POOL_SIZE", "10")))
+DB_MAX_OVERFLOW = max(0, int(os.getenv("DB_MAX_OVERFLOW", "20")))
+DB_POOL_TIMEOUT = max(1, int(os.getenv("DB_POOL_TIMEOUT", "30")))
+DB_POOL_RECYCLE = max(60, int(os.getenv("DB_POOL_RECYCLE", "1800")))
 APP_SECRET_KEY = os.getenv("APP_SECRET_KEY", "")
 ACTIVE_SQL_SOURCE_TYPES = frozenset({"mssql", "mysql"})
 ACTIVE_SPREADSHEET_EXTENSIONS = frozenset({".xlsx", ".xls", ".csv"})

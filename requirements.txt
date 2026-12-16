@@ -12,3 +12,7 @@ uvicorn[standard]>=0.30,<1
 python-multipart>=0.0.9
 itsdangerous>=2.2
 sqlalchemy>=2.0,<3
+psycopg[binary]>=3.2,<4
+alembic>=1.14,<2
+argon2-cffi>=23.1
+pypdf>=5.0,<7

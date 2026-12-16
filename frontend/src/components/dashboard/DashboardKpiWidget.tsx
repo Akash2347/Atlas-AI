@@ -15,16 +15,16 @@ function toFiniteNumber(val: unknown): number | null {
 function iconFor(semType: SemanticType, value: number) {
   if (semType === 'currency') {
     return value < 0
-      ? { Icon: TrendingDown, accent: 'bg-[#DC2626] dark:bg-[#F87171]', cls: 'border-[#FECACA] bg-[#FEF2F2] text-[#DC2626] dark:border-[#F87171]/35 dark:bg-[#F87171]/15 dark:text-[#F87171]' }
-      : { Icon: Coins, accent: 'bg-[#2563EB] dark:bg-[#60A5FA]', cls: 'border-[#BFDBFE] bg-[#EFF6FF] text-[#2563EB] dark:border-[#60A5FA]/35 dark:bg-[#60A5FA]/15 dark:text-[#60A5FA]' };
+      ? { Icon: TrendingDown, accent: 'bg-[#C45151] dark:bg-[#D97777]', cls: 'border-[#F1C5C5] bg-[#FDEEEE] text-[#C45151] dark:border-[#D97777]/35 dark:bg-[#D97777]/15 dark:text-[#D97777]' }
+      : { Icon: Coins, accent: 'bg-[#0D9B78] dark:bg-[#55BFA3]', cls: 'border-[#B7E4D6] bg-[#E2F5EF] text-[#0D9B78] dark:border-[#55BFA3]/35 dark:bg-[#55BFA3]/15 dark:text-[#55BFA3]' };
   }
   if (semType === 'percentage' || semType === 'percentage_fraction') {
-    return { Icon: Percent, accent: 'bg-[#0284C7] dark:bg-[#38BDF8]', cls: 'border-[#BAE6FD] bg-[#F0F9FF] text-[#0284C7] dark:border-[#38BDF8]/35 dark:bg-[#38BDF8]/15 dark:text-[#38BDF8]' };
+    return { Icon: Percent, accent: 'bg-[#0D9B78] dark:bg-[#55BFA3]', cls: 'border-[#B7E4D6] bg-[#E2F5EF] text-[#0D9B78] dark:border-[#55BFA3]/35 dark:bg-[#55BFA3]/15 dark:text-[#55BFA3]' };
   }
   if (semType === 'count') {
-    return { Icon: Hash, accent: 'bg-[#4F46E5] dark:bg-[#818CF8]', cls: 'border-[#C7D2FE] bg-[#EEF2FF] text-[#4F46E5] dark:border-[#818CF8]/35 dark:bg-[#818CF8]/15 dark:text-[#A5B4FC]' };
+    return { Icon: Hash, accent: 'bg-[#0D9B78] dark:bg-[#55BFA3]', cls: 'border-[#B7E4D6] bg-[#E2F5EF] text-[#0D9B78] dark:border-[#55BFA3]/35 dark:bg-[#55BFA3]/15 dark:text-[#55BFA3]' };
   }
-  return { Icon: Activity, accent: 'bg-[#0EA5E9] dark:bg-[#38BDF8]', cls: 'border-[#E2E8F0] bg-[#F8FAFC] text-[#475569] dark:border-[#384B66] dark:bg-[#1E2D47] dark:text-[#CBD5E1]' };
+  return { Icon: Activity, accent: 'bg-[#0D9B78] dark:bg-[#55BFA3]', cls: 'border-[#E1E8E5] bg-[#F7F9F8] text-[#687873] dark:border-[#363E40] dark:bg-[#1B1F20] dark:text-[#C8CFD1]' };
 }
 
 const DELTA_COL_RE = /(?:^|[\s_-])(?:pct_change|percent_change|change_pct|growth_pct|growth_rate|growth|delta|variance_pct|mom|yoy|qoq)(?:$|[\s_-])/i;
@@ -34,7 +34,7 @@ export default function DashboardKpiWidget({ widget }: { widget: DashboardWidget
   const rows = widget.display_rows ?? widget.rows ?? [];
   const row = rows[0];
   if (!row) {
-    return <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">No metric value returned.</p>;
+    return <p className="text-xs text-[#687873] dark:text-[#A3AAAD]">No metric value returned.</p>;
   }
 
   const cols = widget.columns?.length ? widget.columns : Object.keys(row);
@@ -111,7 +111,7 @@ export default function DashboardKpiWidget({ widget }: { widget: DashboardWidget
     const firstKey = cols[0];
     return (
       <div className="py-1" data-testid={`kpi-widget-${widget.id}`}>
-        <div className="font-display text-xl font-bold text-[#111827] dark:text-[#F1F5F9]">
+        <div className="font-display text-xl font-bold text-[#172421] dark:text-[#F2F4F5]">
           {row[firstKey] == null ? '—' : String(row[firstKey])}
         </div>
       </div>
@@ -144,12 +144,12 @@ export default function DashboardKpiWidget({ widget }: { widget: DashboardWidget
         <div className="min-w-0 flex-1">
           <div
             title={hoverTitle}
-            className="truncate font-display text-2xl font-bold tracking-tight text-[#111827] tabular-nums dark:text-[#F1F5F9] sm:text-[26px]"
+            className="truncate font-display text-2xl font-bold tracking-tight text-[#172421] tabular-nums dark:text-[#F2F4F5] sm:text-[26px]"
           >
             {primary.formatted}
           </div>
           {contextLabel && (
-            <div className="mt-0.5 truncate text-xs font-medium text-[#64748B] dark:text-[#94A3B8]">
+            <div className="mt-0.5 truncate text-xs font-medium text-[#687873] dark:text-[#A3AAAD]">
               {contextLabel}
             </div>
           )}
@@ -164,25 +164,25 @@ export default function DashboardKpiWidget({ widget }: { widget: DashboardWidget
           <span
             className={
               deltaBadge.value > 0
-                ? 'inline-flex items-center gap-1 rounded-full bg-[#ECFDF5] px-2 py-0.5 font-semibold text-[#059669] dark:bg-[#34D399]/15 dark:text-[#34D399]'
+                ? 'inline-flex items-center gap-1 rounded-full bg-[#E6F6EF] px-2 py-0.5 font-semibold text-[#168B61] dark:bg-[#55B88A]/15 dark:text-[#55B88A]'
                 : deltaBadge.value < 0
-                  ? 'inline-flex items-center gap-1 rounded-full bg-[#FEF2F2] px-2 py-0.5 font-semibold text-[#DC2626] dark:bg-[#F87171]/15 dark:text-[#F87171]'
-                  : 'inline-flex items-center gap-1 rounded-full bg-[#F1F5F9] px-2 py-0.5 font-semibold text-[#64748B] dark:bg-[#1E2D47] dark:text-[#94A3B8]'
+                  ? 'inline-flex items-center gap-1 rounded-full bg-[#FDEEEE] px-2 py-0.5 font-semibold text-[#C45151] dark:bg-[#D97777]/15 dark:text-[#D97777]'
+                  : 'inline-flex items-center gap-1 rounded-full bg-[#F1F5F3] px-2 py-0.5 font-semibold text-[#687873] dark:bg-[#1B1F20] dark:text-[#A3AAAD]'
             }
           >
             {deltaBadge.value >= 0 ? <TrendingUp size={11} /> : <TrendingDown size={11} />}
             {deltaBadge.formatted}
           </span>
-          <span className="truncate text-[11px] text-[#64748B] dark:text-[#94A3B8]">{deltaBadge.label}</span>
+          <span className="truncate text-[11px] text-[#687873] dark:text-[#A3AAAD]">{deltaBadge.label}</span>
         </div>
       )}
 
       {secondary.length > 0 && (
-        <div className="flex flex-wrap gap-x-3 gap-y-1 border-t border-[#E2E8F0] pt-2 dark:border-[#29384F]">
+        <div className="flex flex-wrap gap-x-3 gap-y-1 border-t border-[#E1E8E5] pt-2 dark:border-[#292F30]">
           {secondary.map(item => (
             <div key={item.col} className="text-[11px]" title={item.exactFormatted}>
-              <span className="text-[#64748B] dark:text-[#94A3B8]">{item.label}: </span>
-              <span className="font-semibold text-[#111827] tabular-nums dark:text-[#F1F5F9]">{item.formatted}</span>
+              <span className="text-[#687873] dark:text-[#A3AAAD]">{item.label}: </span>
+              <span className="font-semibold text-[#172421] tabular-nums dark:text-[#F2F4F5]">{item.formatted}</span>
             </div>
           ))}
         </div>

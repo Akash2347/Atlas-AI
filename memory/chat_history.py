@@ -3,19 +3,14 @@ from __future__ import annotations
 from datetime import datetime
 import json
 from pathlib import Path
-import sqlite3
+
+from db.engine import connect as db_connect, ensure_schema
 
 
 class ChatHistory:
 
     def __init__(self, db_path="data/chat_history.db"):
-        self.db_path = Path(db_path)
-
-        self.db_path.parent.mkdir(
-            parents=True,
-            exist_ok=True,
-        )
-
+        self.db_path = str(db_path)
         self._create_tables()
 
     # =========================================================
@@ -23,65 +18,19 @@ class ChatHistory:
     # =========================================================
 
     def _connect(self):
-        connection = sqlite3.connect(
-            self.db_path
-        )
-
-        connection.row_factory = sqlite3.Row
-
-        return connection
+        return db_connect(self.db_path)
 
     # =========================================================
     # CREATE TABLES
     # =========================================================
 
     def _create_tables(self):
-
-        connection = self._connect()
-        cursor = connection.cursor()
-
-        cursor.execute(
-            """
-            CREATE TABLE IF NOT EXISTS chats (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                title TEXT NOT NULL DEFAULT 'New Chat',
-                created_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL
-            )
-            """
-        )
-
-        cursor.execute(
-            """
-            CREATE TABLE IF NOT EXISTS messages (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                chat_id INTEGER NOT NULL,
-                role TEXT NOT NULL,
-                content TEXT NOT NULL,
-                result_json TEXT,
-                plan_json TEXT,
-                created_at TEXT NOT NULL,
-
-                FOREIGN KEY (chat_id)
-                REFERENCES chats(id)
-                ON DELETE CASCADE
-            )
-            """
-        )
-
-        # Migration: chats created before login existed have no owner.
-        columns = [
-            row[1]
-            for row in cursor.execute("PRAGMA table_info(chats)")
-        ]
-
-        if "user_id" not in columns:
-            cursor.execute(
-                "ALTER TABLE chats ADD COLUMN user_id INTEGER"
-            )
-
-        connection.commit()
-        connection.close()
+        ensure_schema(self.db_path)
+        with self._connect() as connection:
+            if connection.dialect_name == "sqlite":
+                columns = [row[1] for row in connection.execute("PRAGMA table_info(chats)")]
+                if "user_id" not in columns:
+                    connection.execute("ALTER TABLE chats ADD COLUMN user_id INTEGER")
 
     # =========================================================
     # OWNERSHIP HELPERS

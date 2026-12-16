@@ -19,16 +19,16 @@ export type TableHeaderTheme = {
   badgeBg: string;
 };
 
-// Restrained, high-contrast ERD table header tones (dark navy card aesthetic inspired by modern ERD tools).
+// Restrained, neutral matte-charcoal ERD table header tones (no blue/purple/neon or greenish casts).
 export const TABLE_HEADER_THEMES: readonly TableHeaderTheme[] = [
-  { id: 'blue', headerBg: '#1D4ED8', headerBorder: '#3B82F6', accent: '#60A5FA', badgeBg: 'rgba(59,130,246,0.22)' },
-  { id: 'emerald', headerBg: '#047857', headerBorder: '#10B981', accent: '#34D399', badgeBg: 'rgba(16,185,129,0.22)' },
-  { id: 'violet', headerBg: '#6D28D9', headerBorder: '#8B5CF6', accent: '#A78BFA', badgeBg: 'rgba(139,92,246,0.22)' },
-  { id: 'amber', headerBg: '#B45309', headerBorder: '#F59E0B', accent: '#FBBF24', badgeBg: 'rgba(245,158,11,0.22)' },
-  { id: 'cyan', headerBg: '#0E7490', headerBorder: '#06B6D4', accent: '#22D3EE', badgeBg: 'rgba(6,182,212,0.22)' },
-  { id: 'rose', headerBg: '#BE123C', headerBorder: '#F43F5E', accent: '#FB7185', badgeBg: 'rgba(244,63,94,0.22)' },
-  { id: 'indigo', headerBg: '#4338CA', headerBorder: '#6366F1', accent: '#818CF8', badgeBg: 'rgba(99,102,241,0.22)' },
-  { id: 'teal', headerBg: '#0F766E', headerBorder: '#14B8A6', accent: '#2DD4BF', badgeBg: 'rgba(20,184,166,0.22)' },
+  { id: 'teal', headerBg: '#1B1F20', headerBorder: '#363E40', accent: '#55BFA3', badgeBg: 'rgba(85,191,163,0.16)' },
+  { id: 'emerald', headerBg: '#191D1E', headerBorder: '#343C3E', accent: '#55B88A', badgeBg: 'rgba(85,184,138,0.16)' },
+  { id: 'sage', headerBg: '#1C2022', headerBorder: '#384043', accent: '#8FA3A6', badgeBg: 'rgba(143,163,166,0.16)' },
+  { id: 'amber', headerBg: '#211E19', headerBorder: '#474033', accent: '#D6A85C', badgeBg: 'rgba(214,168,92,0.16)' },
+  { id: 'pine', headerBg: '#181C1D', headerBorder: '#31393B', accent: '#4EB09A', badgeBg: 'rgba(78,176,154,0.16)' },
+  { id: 'clay', headerBg: '#221B1C', headerBorder: '#4A383A', accent: '#D97777', badgeBg: 'rgba(217,119,119,0.16)' },
+  { id: 'olive', headerBg: '#1E201D', headerBorder: '#3D423C', accent: '#9AB094', badgeBg: 'rgba(154,176,148,0.16)' },
+  { id: 'graphite', headerBg: '#1A1D1F', headerBorder: '#363B3E', accent: '#A3AAAD', badgeBg: 'rgba(163,170,173,0.16)' },
 ];
 
 export function headerThemeForTable(compositeId: string): TableHeaderTheme {

@@ -44,7 +44,7 @@ export function AdvisoryDescription({
 }) {
   if (description) return <>{description}</>;
   return (
-    <span className="italic text-[#64748B] dark:text-[#94A3B8]">
+    <span className="italic text-[#687873] dark:text-[#A3AAAD]">
       {status !== 'ready' ? 'AI advisory unavailable (see warning above)' : 'Not described'}
     </span>
   );
@@ -71,13 +71,29 @@ export function schemaTableItems(schema: SchemaResponse | null): TableItem[] {
   return items;
 }
 
-export default function Schema() {
+type SchemaProps = {
+  onPlainViewChange?: (active: boolean) => void;
+};
+
+export default function Schema({ onPlainViewChange }: SchemaProps = {}) {
   const [schema, setSchema] = useState<SchemaResponse | null>(null);
   const [busy, setBusy] = useState(false);
   const [statusState, setStatusState] = useState<SchemaStatusState>('idle');
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState<string | null>(null);
   const [plainView, setPlainView] = useState(false);
+
+  const plainViewActive = Boolean(plainView && schema);
+
+  useEffect(() => {
+    onPlainViewChange?.(plainViewActive);
+  }, [onPlainViewChange, plainViewActive]);
+
+  useEffect(() => {
+    return () => {
+      onPlainViewChange?.(false);
+    };
+  }, [onPlainViewChange]);
 
   const mountedRef = useRef(true);
   const loadingRef = useRef(false);
@@ -129,6 +145,10 @@ export default function Schema() {
   const descriptions = tables.filter(table => table.description).length;
   const hasSqlSources = Boolean(schema?.schema.sql && Object.keys(schema.schema.sql).length);
 
+  if (plainViewActive && schema) {
+    return <PlainView sources={schema.schema.sql} onClose={() => setPlainView(false)} />;
+  }
+
   return (
     <div className="space-y-6">
       <SectionHeading
@@ -155,20 +175,16 @@ export default function Schema() {
 
       {busy && <ProcessingIndicator mode="schema" />}
 
-      {plainView && schema && (
-        <PlainView sources={schema.schema.sql} onClose={() => setPlainView(false)} />
-      )}
-
       {/* Privacy Notice */}
       <div className="card flex flex-wrap items-center gap-3.5 p-4">
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] text-[#059669] dark:border-[#34D399]/35 dark:bg-[#34D399]/14 dark:text-[#34D399]">
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#B7E4D6] bg-[#E6F6EF] text-[#168B61] dark:border-[#55B88A]/35 dark:bg-[#55B88A]/14 dark:text-[#55B88A]">
           <ShieldCheck size={18} />
         </div>
         <div className="min-w-0 flex-1">
-          <div className="text-xs font-bold text-[#111827] dark:text-[#F1F5F9]">
+          <div className="text-xs font-bold text-[#172421] dark:text-[#F2F4F5]">
             Verified Schema Discovery
           </div>
-          <p className="mt-0.5 text-xs leading-5 text-[#64748B] dark:text-[#94A3B8]">
+          <p className="mt-0.5 text-xs leading-5 text-[#687873] dark:text-[#A3AAAD]">
             Sanitized table and column metadata is analyzed without exposing row values or
             credentials. AI descriptions are advisory only; query verification uses strict database
             metadata.
@@ -179,8 +195,8 @@ export default function Schema() {
 
       {/* Schema Status Pills */}
       {schema?.status && Object.keys(schema.status).length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 text-xs text-[#64748B] dark:text-[#94A3B8]">
-          <span className="font-semibold text-[#475569] dark:text-[#CBD5E1]">Schema status:</span>
+        <div className="flex flex-wrap items-center gap-2 text-xs text-[#687873] dark:text-[#A3AAAD]">
+          <span className="font-semibold text-[#687873] dark:text-[#C8CFD1]">Schema status:</span>
           {Object.entries(schema.status).map(([db, status]) => (
             <Badge
               key={db}
@@ -204,9 +220,9 @@ export default function Schema() {
             <div
               key={sourceId}
               role="alert"
-              className="flex items-start gap-3 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-4 text-xs text-[#92400E] dark:border-[#FBBF24]/35 dark:bg-[#FBBF24]/12 dark:text-[#FDE68A]"
+              className="flex items-start gap-3 rounded-xl border border-[#EAD5A7] bg-[#FDF6E7] p-4 text-xs text-[#8E6420] dark:border-[#D6A85C]/35 dark:bg-[#D6A85C]/12 dark:text-[#EAD5A7]"
             >
-              <AlertCircle size={16} className="mt-0.5 shrink-0 text-[#D97706] dark:text-[#FBBF24]" />
+              <AlertCircle size={16} className="mt-0.5 shrink-0 text-[#A97928] dark:text-[#D6A85C]" />
               <div>
                 <div className="font-bold">
                   {schema.schema.sql[sourceId]?.label || sourceId}: Schema inspection warning
@@ -214,7 +230,7 @@ export default function Schema() {
                 <p className="mt-1 leading-5">
                   {message.replace(/\b(?:qwen|ollama)\b/gi, 'AI')}
                 </p>
-                <p className="mt-1 text-[#B45309] dark:text-[#FBBF24]">
+                <p className="mt-1 text-[#A97928] dark:text-[#D6A85C]">
                   Verified metadata from accessible sources remains available. Check the service and
                   click Refresh Schema.
                 </p>
@@ -231,27 +247,27 @@ export default function Schema() {
             label: 'Discovered Tables & Sheets',
             value: tables.length,
             Icon: Table,
-            tint: 'border-[#BFDBFE] bg-[#EFF6FF] text-[#2563EB] dark:border-[#60A5FA]/35 dark:bg-[#60A5FA]/15 dark:text-[#60A5FA]',
+            tint: 'border-[#B7E4D6] bg-[#E2F5EF] text-[#0D9B78] dark:border-[#55BFA3]/35 dark:bg-[#55BFA3]/15 dark:text-[#55BFA3]',
           },
           {
             label: 'Total Columns',
             value: tables.reduce((n, t) => n + Object.keys(t.columns).length, 0),
             Icon: BookOpenText,
-            tint: 'border-[#BAE6FD] bg-[#F0F9FF] text-[#0284C7] dark:border-[#38BDF8]/35 dark:bg-[#38BDF8]/14 dark:text-[#38BDF8]',
+            tint: 'border-[#B7E4D6] bg-[#E2F5EF] text-[#0D9B78] dark:border-[#55BFA3]/35 dark:bg-[#55BFA3]/14 dark:text-[#55BFA3]',
           },
           {
             label: 'AI Table Descriptions',
             value: descriptions,
             Icon: Sparkles,
-            tint: 'border-[#A7F3D0] bg-[#ECFDF5] text-[#059669] dark:border-[#34D399]/35 dark:bg-[#34D399]/14 dark:text-[#34D399]',
+            tint: 'border-[#B7E4D6] bg-[#E6F6EF] text-[#168B61] dark:border-[#55B88A]/35 dark:bg-[#55B88A]/14 dark:text-[#55B88A]',
           },
         ].map(item => (
           <div key={item.label} className="card flex items-center justify-between gap-4 p-5">
             <div>
-              <span className="text-xs font-semibold uppercase tracking-[0.05em] text-[#64748B] dark:text-[#94A3B8]">
+              <span className="text-xs font-semibold uppercase tracking-[0.05em] text-[#687873] dark:text-[#A3AAAD]">
                 {item.label}
               </span>
-              <div className="mt-1.5 font-display text-2xl font-bold tabular-nums text-[#111827] dark:text-[#F1F5F9]">
+              <div className="mt-1.5 font-display text-2xl font-bold tabular-nums text-[#172421] dark:text-[#F2F4F5]">
                 {item.value}
               </div>
             </div>
@@ -265,7 +281,7 @@ export default function Schema() {
       {/* Search */}
       <div className="relative">
         <Search
-          className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#94A3B8] dark:text-[#7C8FA6]"
+          className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#899791] dark:text-[#737B7E]"
           size={17}
         />
         <input
@@ -308,13 +324,13 @@ export default function Schema() {
                 <button
                   type="button"
                   onClick={() => setOpen(v => (v === item.key ? null : item.key))}
-                  className="flex w-full items-center gap-3.5 px-5 py-3.5 text-left transition-colors hover:bg-[#F8FAFC] dark:hover:bg-[#1E2D47]/70"
+                  className="flex w-full items-center gap-3.5 px-5 py-3.5 text-left transition-colors hover:bg-[#F7F9F8] dark:hover:bg-[#1B1F20]/70"
                 >
                   <div
                     className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border ${
                       item.source === 'sql'
-                        ? 'border-[#BFDBFE] bg-[#EFF6FF] text-[#2563EB] dark:border-[#60A5FA]/35 dark:bg-[#60A5FA]/15 dark:text-[#60A5FA]'
-                        : 'border-[#A7F3D0] bg-[#ECFDF5] text-[#059669] dark:border-[#34D399]/35 dark:bg-[#34D399]/14 dark:text-[#34D399]'
+                        ? 'border-[#B7E4D6] bg-[#E2F5EF] text-[#0D9B78] dark:border-[#55BFA3]/35 dark:bg-[#55BFA3]/15 dark:text-[#55BFA3]'
+                        : 'border-[#B7E4D6] bg-[#E6F6EF] text-[#168B61] dark:border-[#55B88A]/35 dark:bg-[#55B88A]/14 dark:text-[#55B88A]'
                     }`}
                   >
                     {item.source === 'sql' ? (
@@ -325,10 +341,10 @@ export default function Schema() {
                   </div>
 
                   <div className="min-w-0 flex-1">
-                    <p className="truncate font-display text-sm font-bold text-[#111827] dark:text-[#F1F5F9]">
+                    <p className="truncate font-display text-sm font-bold text-[#172421] dark:text-[#F2F4F5]">
                       {item.name}
                     </p>
-                    <p className="mt-0.5 truncate text-xs text-[#64748B] dark:text-[#94A3B8]">
+                    <p className="mt-0.5 truncate text-xs text-[#687873] dark:text-[#A3AAAD]">
                       {item.db} · {Object.keys(item.columns).length} columns
                       {tableRels.length > 0 && ` · ${tableRels.length} relationships`}
                     </p>
@@ -337,16 +353,16 @@ export default function Schema() {
                   <Badge tone="neutral">{item.source === 'sql' ? 'Table' : 'Sheet'}</Badge>
 
                   {isExpanded ? (
-                    <ChevronDown size={16} className="text-[#64748B] dark:text-[#94A3B8]" />
+                    <ChevronDown size={16} className="text-[#687873] dark:text-[#A3AAAD]" />
                   ) : (
-                    <ChevronRight size={16} className="text-[#64748B] dark:text-[#94A3B8]" />
+                    <ChevronRight size={16} className="text-[#687873] dark:text-[#A3AAAD]" />
                   )}
                 </button>
 
                 {isExpanded && (
-                  <div className="border-t border-[#E2E8F0] bg-[#F8FAFC]/50 px-5 pb-5 pt-3.5 dark:border-[#29384F] dark:bg-[#111C31]/70">
-                    <p className="mb-3 rounded-lg border border-[#E2E8F0] bg-white px-3.5 py-2.5 text-xs leading-5 text-[#475569] dark:border-[#29384F] dark:bg-[#172338] dark:text-[#CBD5E1]">
-                      <span className="mr-1.5 font-semibold text-[#111827] dark:text-[#F1F5F9]">
+                  <div className="border-t border-[#E1E8E5] bg-[#F7F9F8]/50 px-5 pb-5 pt-3.5 dark:border-[#292F30] dark:bg-[#101213]/70">
+                    <p className="mb-3 rounded-lg border border-[#E1E8E5] bg-white px-3.5 py-2.5 text-xs leading-5 text-[#687873] dark:border-[#292F30] dark:bg-[#151819] dark:text-[#C8CFD1]">
+                      <span className="mr-1.5 font-semibold text-[#172421] dark:text-[#F2F4F5]">
                         AI description (advisory):
                       </span>
                       <AdvisoryDescription
@@ -359,45 +375,45 @@ export default function Schema() {
                       />
                     </p>
 
-                    <div className="overflow-x-auto rounded-lg border border-[#E2E8F0] bg-white dark:border-[#29384F] dark:bg-[#172338]">
+                    <div className="overflow-x-auto rounded-lg border border-[#E1E8E5] bg-white dark:border-[#292F30] dark:bg-[#151819]">
                       <table className="w-full min-w-[480px] text-left text-xs">
-                        <thead className="border-b border-[#E2E8F0] bg-[#F8FAFC] dark:border-[#29384F] dark:bg-[#111C31]">
-                          <tr className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[#64748B] dark:text-[#94A3B8]">
+                        <thead className="border-b border-[#E1E8E5] bg-[#F7F9F8] dark:border-[#292F30] dark:bg-[#101213]">
+                          <tr className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[#687873] dark:text-[#A3AAAD]">
                             <th className="px-4 py-2.5">Column</th>
                             <th className="px-4 py-2.5">Data Type</th>
                             <th className="px-4 py-2.5">Constraints</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-[#F1F5F9] dark:divide-[#29384F]/70">
+                        <tbody className="divide-y divide-[#F1F5F3] dark:divide-[#292F30]/70">
                           {Object.entries(item.columns).map(([name, col]) => {
                             const isFk = fkColumns.has(name);
                             return (
                               <tr
                                 key={name}
-                                className="hover:bg-[#F8FAFC] dark:hover:bg-[#1E2D47]/70"
+                                className="hover:bg-[#F7F9F8] dark:hover:bg-[#1B1F20]/70"
                               >
-                                <td className="px-4 py-2.5 font-mono font-semibold text-[#111827] dark:text-[#F1F5F9]">
+                                <td className="px-4 py-2.5 font-mono font-semibold text-[#172421] dark:text-[#F2F4F5]">
                                   {name}
                                 </td>
                                 <td className="px-4 py-2.5">
-                                  <code className="rounded border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-0.5 font-mono text-[11px] text-[#334155] dark:border-[#29384F] dark:bg-[#111C31] dark:text-[#CBD5E1]">
+                                  <code className="rounded border border-[#E1E8E5] bg-[#F7F9F8] px-2 py-0.5 font-mono text-[11px] text-[#3B4D48] dark:border-[#292F30] dark:bg-[#101213] dark:text-[#C8CFD1]">
                                     {col.type}
                                   </code>
                                 </td>
                                 <td className="px-4 py-2.5">
                                   <div className="flex flex-wrap items-center gap-1.5">
                                     {col.primary_key && (
-                                      <span className="inline-flex items-center gap-1 rounded border border-[#FDE68A] bg-[#FFFBEB] px-1.5 py-0.5 text-[10px] font-bold text-[#B45309] dark:border-[#FBBF24]/35 dark:bg-[#FBBF24]/14 dark:text-[#FBBF24]">
+                                      <span className="inline-flex items-center gap-1 rounded border border-[#EAD5A7] bg-[#FDF6E7] px-1.5 py-0.5 text-[10px] font-bold text-[#A97928] dark:border-[#D6A85C]/35 dark:bg-[#D6A85C]/14 dark:text-[#D6A85C]">
                                         <KeyRound size={10} /> PK
                                       </span>
                                     )}
                                     {isFk && (
-                                      <span className="inline-flex items-center gap-1 rounded border border-[#BAE6FD] bg-[#F0F9FF] px-1.5 py-0.5 text-[10px] font-bold text-[#0284C7] dark:border-[#38BDF8]/35 dark:bg-[#38BDF8]/14 dark:text-[#38BDF8]">
+                                      <span className="inline-flex items-center gap-1 rounded border border-[#B7E4D6] bg-[#E2F5EF] px-1.5 py-0.5 text-[10px] font-bold text-[#0D9B78] dark:border-[#55BFA3]/35 dark:bg-[#55BFA3]/14 dark:text-[#55BFA3]">
                                         <Link2 size={10} /> FK
                                       </span>
                                     )}
                                     {col.nullable === false && (
-                                      <span className="rounded bg-[#F1F5F9] px-1.5 py-0.5 text-[10px] font-medium text-[#64748B] dark:bg-[#111C31] dark:text-[#94A3B8]">
+                                      <span className="rounded bg-[#F1F5F3] px-1.5 py-0.5 text-[10px] font-medium text-[#687873] dark:bg-[#101213] dark:text-[#A3AAAD]">
                                         NOT NULL
                                       </span>
                                     )}
@@ -411,17 +427,17 @@ export default function Schema() {
                     </div>
 
                     {tableRels.length > 0 && (
-                      <div className="mt-3 rounded-lg border border-[#E2E8F0] bg-white p-3 dark:border-[#29384F] dark:bg-[#172338]">
-                        <div className="mb-1.5 text-[11px] font-bold uppercase tracking-[0.05em] text-[#64748B] dark:text-[#94A3B8]">
+                      <div className="mt-3 rounded-lg border border-[#E1E8E5] bg-white p-3 dark:border-[#292F30] dark:bg-[#151819]">
+                        <div className="mb-1.5 text-[11px] font-bold uppercase tracking-[0.05em] text-[#687873] dark:text-[#A3AAAD]">
                           Verified Foreign-Key Relationships ({tableRels.length})
                         </div>
                         <div className="space-y-1">
                           {tableRels.map((rel, idx) => (
                             <div
                               key={idx}
-                              className="flex items-center gap-1.5 font-mono text-[11px] text-[#334155] dark:text-[#CBD5E1]"
+                              className="flex items-center gap-1.5 font-mono text-[11px] text-[#3B4D48] dark:text-[#C8CFD1]"
                             >
-                              <Link2 size={11} className="shrink-0 text-[#2563EB] dark:text-[#60A5FA]" />
+                              <Link2 size={11} className="shrink-0 text-[#0D9B78] dark:text-[#55BFA3]" />
                               <span>
                                 {rel.from_table}.{rel.from_columns.join(', ')} → {rel.to_table}.
                                 {rel.to_columns.join(', ')}
@@ -440,14 +456,14 @@ export default function Schema() {
       )}
 
       {!busy && statusState === 'error' && (
-        <div className="flex items-center gap-3 rounded-xl border border-[#FECACA] bg-[#FEF2F2] p-4 text-sm text-[#B91C1C] dark:border-[#F87171]/35 dark:bg-[#F87171]/12 dark:text-[#FCA5A5]">
+        <div className="flex items-center gap-3 rounded-xl border border-[#F1C5C5] bg-[#FDEEEE] p-4 text-sm text-[#A84141] dark:border-[#D97777]/35 dark:bg-[#D97777]/12 dark:text-[#D97777]">
           <AlertCircle size={18} />
           Unable to complete schema inspection. Please verify your source connection and try again.
         </div>
       )}
 
       {!busy && statusState === 'completed' && (
-        <div className="flex items-center gap-2 text-xs font-medium text-[#059669] dark:text-[#34D399]">
+        <div className="flex items-center gap-2 text-xs font-medium text-[#168B61] dark:text-[#55B88A]">
           <CheckCircle2 size={15} />
           Schema is ready
         </div>

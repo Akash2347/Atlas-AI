@@ -57,6 +57,7 @@ type Props = {
   schemaSidebarOpen: boolean;
   setSchemaSidebarOpen: (open: boolean) => void;
   onQuickPrompt: (prompt: string) => void;
+  hideShell?: boolean;
 };
 
 const navItems: Array<{ key: Page; label: string; Icon: typeof MessageSquareText }> = [
@@ -106,6 +107,7 @@ export default function Layout({
   schemaSidebarOpen,
   setSchemaSidebarOpen,
   onQuickPrompt,
+  hideShell = false,
 }: Props) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
@@ -237,11 +239,11 @@ export default function Layout({
   };
 
   const renderSidebarContent = (collapsed: boolean) => (
-    <div className="flex h-full flex-col bg-white dark:bg-[#111C31]">
+    <div className="flex h-full flex-col bg-white dark:bg-[#101213]">
       {/* Brand Header */}
       <div
         className={cn(
-          'flex h-14 shrink-0 items-center border-b border-[#E2E8F0] dark:border-[#29384F]',
+          'flex h-14 shrink-0 items-center border-b border-[#E1E8E5] dark:border-[#292F30]',
           collapsed ? 'justify-center px-2' : 'justify-between px-4',
         )}
       >
@@ -251,15 +253,15 @@ export default function Layout({
           className="flex min-w-0 items-center gap-2.5 text-left"
           title="Atlas AI — Workspace Overview"
         >
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#2563EB] text-white shadow-xs dark:bg-[#3B82F6]">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#0D9B78] text-white shadow-xs dark:bg-[#55BFA3] dark:text-[#0B0D0E]">
             <Layers size={17} strokeWidth={2.3} />
           </div>
           {!collapsed && (
             <div className="min-w-0">
-              <div className="truncate font-display text-sm font-extrabold tracking-tight text-[#111827] dark:text-[#F1F5F9]">
+              <div className="truncate font-display text-sm font-extrabold tracking-tight text-[#172421] dark:text-[#F2F4F5]">
                 Atlas AI
               </div>
-              <div className="truncate text-[11px] font-medium text-[#64748B] dark:text-[#94A3B8]">
+              <div className="truncate text-[11px] font-medium text-[#687873] dark:text-[#A3AAAD]">
                 Your AI Data Analyst
               </div>
             </div>
@@ -284,7 +286,7 @@ export default function Layout({
           onClick={newChat}
           title="New Chat"
           className={cn(
-            'flex w-full items-center justify-center gap-2 rounded-lg bg-[#2563EB] py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#1D4ED8] dark:bg-[#3B82F6] dark:hover:bg-[#2563EB]',
+            'flex w-full items-center justify-center gap-2 rounded-lg bg-[#0D9B78] py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#0A8265] dark:bg-[#55BFA3] dark:text-[#0B0D0E] dark:hover:bg-[#44AA8F]',
             collapsed ? 'px-0' : 'px-3',
           )}
         >
@@ -338,8 +340,8 @@ export default function Layout({
                         className={cn(
                           'rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums',
                           active
-                            ? 'bg-[#DBEAFE] text-[#1D4ED8] dark:bg-[#60A5FA]/20 dark:text-[#93C5FD]'
-                            : 'bg-[#F1F5F9] text-[#64748B] dark:bg-[#172338] dark:text-[#94A3B8]',
+                            ? 'bg-[#D1EFE5] text-[#0A8265] dark:bg-[#55BFA3]/20 dark:text-[#55BFA3]'
+                            : 'bg-[#F1F5F3] text-[#687873] dark:bg-[#151819] dark:text-[#A3AAAD]',
                         )}
                       >
                         {badgeCount}
@@ -356,21 +358,21 @@ export default function Layout({
         {!collapsed && (
           <div>
             <div className="mb-1.5 flex items-center justify-between px-2.5">
-              <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[#94A3B8] dark:text-[#7C8FA6]">
+              <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[#899791] dark:text-[#737B7E]">
                 Recent Chats
               </span>
               {chats.length > 6 && (
                 <button
                   type="button"
                   onClick={() => navigate('history')}
-                  className="text-[10px] font-semibold text-[#2563EB] hover:underline dark:text-[#60A5FA]"
+                  className="text-[10px] font-semibold text-[#0D9B78] hover:underline dark:text-[#55BFA3]"
                 >
                   View all
                 </button>
               )}
             </div>
             {!chats.length ? (
-              <p className="px-2.5 py-2 text-[11px] text-[#94A3B8] dark:text-[#7C8FA6]">
+              <p className="px-2.5 py-2 text-[11px] text-[#899791] dark:text-[#737B7E]">
                 Ask a question to start your first analysis.
               </p>
             ) : (
@@ -392,7 +394,7 @@ export default function Layout({
                           value={editingTitle}
                           onChange={e => setEditingTitle(e.target.value)}
                           onBlur={() => void submitRename(chat.id)}
-                          className="w-full rounded border border-[#2563EB] bg-white px-2 py-1 text-xs text-[#111827] dark:border-[#60A5FA] dark:bg-[#172338] dark:text-[#F1F5F9]"
+                          className="w-full rounded border border-[#0D9B78] bg-white px-2 py-1 text-xs text-[#172421] dark:border-[#55BFA3] dark:bg-[#151819] dark:text-[#F2F4F5]"
                         />
                       </form>
                     );
@@ -403,8 +405,8 @@ export default function Layout({
                       className={cn(
                         'group flex items-center rounded-lg pr-1 transition-colors',
                         isCurrent
-                          ? 'bg-[#EFF6FF] text-[#2563EB] dark:bg-[#60A5FA]/15 dark:text-[#60A5FA]'
-                          : 'text-[#475569] hover:bg-[#F8FAFC] hover:text-[#111827] dark:text-[#94A3B8] dark:hover:bg-[#172338] dark:hover:text-[#F1F5F9]',
+                          ? 'bg-[#E2F5EF] text-[#0D9B78] dark:bg-[#55BFA3]/15 dark:text-[#55BFA3]'
+                          : 'text-[#687873] hover:bg-[#F7F9F8] hover:text-[#172421] dark:text-[#A3AAAD] dark:hover:bg-[#151819] dark:hover:text-[#F2F4F5]',
                       )}
                     >
                       <button
@@ -420,8 +422,8 @@ export default function Layout({
                           className={cn(
                             'shrink-0',
                             isCurrent
-                              ? 'text-[#2563EB] dark:text-[#60A5FA]'
-                              : 'text-[#94A3B8] dark:text-[#64748B]',
+                              ? 'text-[#0D9B78] dark:text-[#55BFA3]'
+                              : 'text-[#899791] dark:text-[#737B7E]',
                           )}
                         />
                         <span className="min-w-0 flex-1 truncate font-medium">{chat.title}</span>
@@ -434,7 +436,7 @@ export default function Layout({
                         }}
                         title="Rename chat"
                         aria-label={`Rename ${chat.title}`}
-                        className="rounded p-1 text-[#94A3B8] opacity-0 transition hover:text-[#111827] group-hover:opacity-100 dark:hover:text-[#F1F5F9]"
+                        className="rounded p-1 text-[#899791] opacity-0 transition hover:text-[#172421] group-hover:opacity-100 dark:hover:text-[#F2F4F5]"
                       >
                         <Edit3 size={12} />
                       </button>
@@ -443,7 +445,7 @@ export default function Layout({
                         onClick={() => deleteChat(chat.id)}
                         title="Delete chat"
                         aria-label={`Delete ${chat.title}`}
-                        className="rounded p-1 text-[#94A3B8] opacity-0 transition hover:text-[#EF4444] group-hover:opacity-100 dark:hover:text-[#F87171]"
+                        className="rounded p-1 text-[#899791] opacity-0 transition hover:text-[#C45151] group-hover:opacity-100 dark:hover:text-[#D97777]"
                       >
                         <Trash2 size={12} />
                       </button>
@@ -459,13 +461,13 @@ export default function Layout({
         <div>
           {!collapsed && (
             <div className="mb-1.5 flex items-center justify-between px-2.5">
-              <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[#94A3B8] dark:text-[#7C8FA6]">
+              <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[#899791] dark:text-[#737B7E]">
                 Connected Sources
               </span>
               <button
                 type="button"
                 onClick={() => navigate('sources')}
-                className="text-[10px] font-semibold text-[#2563EB] hover:underline dark:text-[#60A5FA]"
+                className="text-[10px] font-semibold text-[#0D9B78] hover:underline dark:text-[#55BFA3]"
               >
                 Manage
               </button>
@@ -476,7 +478,7 @@ export default function Layout({
               <button
                 type="button"
                 onClick={() => navigate('sources')}
-                className="flex w-full items-center gap-2 rounded-lg border border-dashed border-[#CBD5E1] bg-[#F8FAFC] px-2.5 py-2 text-left text-xs text-[#64748B] hover:border-[#2563EB] hover:text-[#2563EB] dark:border-[#384B66] dark:bg-[#172338]/70 dark:text-[#94A3B8] dark:hover:border-[#60A5FA] dark:hover:text-[#60A5FA]"
+                className="flex w-full items-center gap-2 rounded-lg border border-dashed border-[#CBD6D1] bg-[#F7F9F8] px-2.5 py-2 text-left text-xs text-[#687873] hover:border-[#0D9B78] hover:text-[#0D9B78] dark:border-[#363E40] dark:bg-[#151819]/70 dark:text-[#A3AAAD] dark:hover:border-[#55BFA3] dark:hover:text-[#55BFA3]"
               >
                 <Plus size={13} />
                 <span>Connect database or file</span>
@@ -500,22 +502,22 @@ export default function Layout({
                       'flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors',
                       collapsed && 'justify-center px-2',
                       isSelected
-                        ? 'bg-[#EFF6FF] font-semibold text-[#2563EB] dark:bg-[#60A5FA]/15 dark:text-[#60A5FA]'
-                        : 'text-[#475569] hover:bg-[#F8FAFC] hover:text-[#111827] dark:text-[#94A3B8] dark:hover:bg-[#172338] dark:hover:text-[#F1F5F9]',
+                        ? 'bg-[#E2F5EF] font-semibold text-[#0D9B78] dark:bg-[#55BFA3]/15 dark:text-[#55BFA3]'
+                        : 'text-[#687873] hover:bg-[#F7F9F8] hover:text-[#172421] dark:text-[#A3AAAD] dark:hover:bg-[#151819] dark:hover:text-[#F2F4F5]',
                     )}
                   >
                     <span className="relative flex shrink-0 items-center">
                       {isFile ? (
-                        <FileSpreadsheet size={15} className="text-[#10B981] dark:text-[#34D399]" />
+                        <FileSpreadsheet size={15} className="text-[#168B61] dark:text-[#55B88A]" />
                       ) : (
-                        <Database size={15} className="text-[#2563EB] dark:text-[#60A5FA]" />
+                        <Database size={15} className="text-[#0D9B78] dark:text-[#55BFA3]" />
                       )}
-                      <span className="absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full border border-white bg-[#10B981] dark:border-[#111C31] dark:bg-[#34D399]" />
+                      <span className="absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full border border-white bg-[#168B61] dark:border-[#101213] dark:bg-[#55B88A]" />
                     </span>
                     {!collapsed && (
                       <>
                         <span className="min-w-0 flex-1 truncate">{source.label}</span>
-                        <span className="text-[10px] uppercase text-[#94A3B8] dark:text-[#7C8FA6]">
+                        <span className="text-[10px] uppercase text-[#899791] dark:text-[#737B7E]">
                           {isFile ? 'CSV/XLS' : source.kind}
                         </span>
                       </>
@@ -530,44 +532,44 @@ export default function Layout({
 
       {/* Bottom User Profile & Dropdown */}
       <div
-        className="relative shrink-0 border-t border-[#E2E8F0] p-2.5 dark:border-[#29384F]"
+        className="relative shrink-0 border-t border-[#E1E8E5] p-2.5 dark:border-[#292F30]"
         ref={profileMenuRef}
       >
         <button
           type="button"
           onClick={() => setProfileOpen(v => !v)}
           className={cn(
-            'flex w-full items-center gap-2.5 rounded-lg p-1.5 text-left transition-colors hover:bg-[#F8FAFC] dark:hover:bg-[#172338]',
+            'flex w-full items-center gap-2.5 rounded-lg p-1.5 text-left transition-colors hover:bg-[#F7F9F8] dark:hover:bg-[#151819]',
             collapsed && 'justify-center',
           )}
           aria-expanded={profileOpen}
           aria-label="User account menu"
         >
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#BFDBFE] bg-[#EFF6FF] text-xs font-bold text-[#2563EB] dark:border-[#60A5FA]/35 dark:bg-[#60A5FA]/15 dark:text-[#60A5FA]">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#B7E4D6] bg-[#E2F5EF] text-xs font-bold text-[#0D9B78] dark:border-[#55BFA3]/35 dark:bg-[#55BFA3]/15 dark:text-[#55BFA3]">
             {initials(user.name)}
           </div>
           {!collapsed && (
             <>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-xs font-semibold text-[#111827] dark:text-[#F1F5F9]">
+                <p className="truncate text-xs font-semibold text-[#172421] dark:text-[#F2F4F5]">
                   {user.name}
                 </p>
-                <p className="truncate text-[10px] text-[#64748B] dark:text-[#94A3B8]">
+                <p className="truncate text-[10px] text-[#687873] dark:text-[#A3AAAD]">
                   {user.email}
                 </p>
               </div>
-              <ChevronDown size={14} className="shrink-0 text-[#94A3B8]" />
+              <ChevronDown size={14} className="shrink-0 text-[#899791]" />
             </>
           )}
         </button>
 
         {profileOpen && (
-          <div className="absolute bottom-[calc(100%+6px)] left-2.5 right-2.5 z-50 min-w-[210px] rounded-xl border border-[#E2E8F0] bg-white p-1.5 shadow-float dark:border-[#29384F] dark:bg-[#172338] dark:shadow-[0_12px_32px_rgba(2,6,23,0.6)]">
-            <div className="border-b border-[#F1F5F9] px-2.5 py-2 dark:border-[#29384F]">
-              <p className="truncate text-xs font-semibold text-[#111827] dark:text-[#F1F5F9]">
+          <div className="absolute bottom-[calc(100%+6px)] left-2.5 right-2.5 z-50 min-w-[210px] rounded-xl border border-[#E1E8E5] bg-white p-1.5 shadow-float dark:border-[#292F30] dark:bg-[#151819] dark:shadow-[0_12px_32px_rgba(0,0,0,0.6)]">
+            <div className="border-b border-[#F1F5F3] px-2.5 py-2 dark:border-[#292F30]">
+              <p className="truncate text-xs font-semibold text-[#172421] dark:text-[#F2F4F5]">
                 {user.name}
               </p>
-              <p className="truncate text-[11px] text-[#64748B] dark:text-[#94A3B8]">{user.email}</p>
+              <p className="truncate text-[11px] text-[#687873] dark:text-[#A3AAAD]">{user.email}</p>
             </div>
             <div className="py-1">
               <button
@@ -576,9 +578,9 @@ export default function Layout({
                   setProfileOpen(false);
                   navigate('settings');
                 }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-[#334155] hover:bg-[#F8FAFC] dark:text-[#CBD5E1] dark:hover:bg-[#1E2D47]"
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-[#3B4D48] hover:bg-[#F7F9F8] dark:text-[#C8CFD1] dark:hover:bg-[#1B1F20]"
               >
-                <SettingsIcon size={14} className="text-[#64748B] dark:text-[#94A3B8]" />
+                <SettingsIcon size={14} className="text-[#687873] dark:text-[#A3AAAD]" />
                 Workspace Settings
               </button>
               <button
@@ -587,20 +589,20 @@ export default function Layout({
                   setProfileOpen(false);
                   navigate('email');
                 }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-[#334155] hover:bg-[#F8FAFC] dark:text-[#CBD5E1] dark:hover:bg-[#1E2D47]"
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-[#3B4D48] hover:bg-[#F7F9F8] dark:text-[#C8CFD1] dark:hover:bg-[#1B1F20]"
               >
-                <Mail size={14} className="text-[#64748B] dark:text-[#94A3B8]" />
+                <Mail size={14} className="text-[#687873] dark:text-[#A3AAAD]" />
                 Email Reports
               </button>
             </div>
-            <div className="border-t border-[#F1F5F9] pt-1 dark:border-[#29384F]">
+            <div className="border-t border-[#F1F5F3] pt-1 dark:border-[#292F30]">
               <button
                 type="button"
                 onClick={() => {
                   setProfileOpen(false);
                   logout();
                 }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[#DC2626] hover:bg-[#FEF2F2] dark:text-[#F87171] dark:hover:bg-[#F87171]/15"
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[#C45151] hover:bg-[#FDEEEE] dark:text-[#D97777] dark:hover:bg-[#D97777]/15"
               >
                 <LogOut size={14} />
                 Sign out
@@ -617,27 +619,35 @@ export default function Layout({
     : 0;
 
   return (
-    <div className="flex min-h-screen bg-[#F5F7FB] text-[#111827] transition-colors duration-150 dark:bg-[#0F172A] dark:text-[#F1F5F9]">
+    <div
+      className={
+        hideShell
+          ? 'flex min-h-screen w-full'
+          : 'flex min-h-screen bg-[#F7F9F8] text-[#172421] transition-colors duration-150 dark:bg-[#0B0D0E] dark:text-[#F2F4F5]'
+      }
+    >
       {/* Desktop Left Sidebar */}
-      <aside
-        className={cn(
-          'sticky top-0 hidden h-screen shrink-0 border-r border-[#E2E8F0] bg-white transition-[width] duration-200 dark:border-[#29384F] dark:bg-[#111C31] lg:block',
-          sidebarCollapsed ? 'w-[68px]' : 'w-[256px]',
-        )}
-      >
-        {renderSidebarContent(sidebarCollapsed)}
-      </aside>
+      {!hideShell && (
+        <aside
+          className={cn(
+            'sticky top-0 hidden h-screen shrink-0 border-r border-[#E1E8E5] bg-white transition-[width] duration-200 dark:border-[#292F30] dark:bg-[#101213] lg:block',
+            sidebarCollapsed ? 'w-[68px]' : 'w-[256px]',
+          )}
+        >
+          {renderSidebarContent(sidebarCollapsed)}
+        </aside>
+      )}
 
       {/* Mobile Left Drawer */}
-      {mobile && (
+      {!hideShell && mobile && (
         <div className="fixed inset-0 z-50 lg:hidden">
           <button
             type="button"
             aria-label="Close navigation"
             onClick={() => setMobile(false)}
-            className="absolute inset-0 bg-slate-900/45 backdrop-blur-[1px]"
+            className="absolute inset-0 bg-black/45 backdrop-blur-[1px]"
           />
-          <aside className="relative h-full w-[268px] border-r border-[#E2E8F0] bg-white shadow-float dark:border-[#29384F] dark:bg-[#111C31]">
+          <aside className="relative h-full w-[268px] border-r border-[#E1E8E5] bg-white shadow-float dark:border-[#292F30] dark:bg-[#101213]">
             {renderSidebarContent(false)}
           </aside>
         </div>
@@ -646,7 +656,8 @@ export default function Layout({
       {/* Central Workspace Column */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Top Navigation Bar */}
-        <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-[#E2E8F0] bg-white px-4 transition-colors duration-150 dark:border-[#29384F] dark:bg-[#111C31] lg:px-6">
+        {!hideShell && (
+          <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-[#E1E8E5] bg-white px-4 transition-colors duration-150 dark:border-[#292F30] dark:bg-[#101213] lg:px-6">
           {/* Left: Collapse + Breadcrumbs */}
           <div className="flex min-w-0 items-center gap-2">
             <button
@@ -671,25 +682,25 @@ export default function Layout({
               <button
                 type="button"
                 onClick={() => navigate('overview')}
-                className="font-medium text-[#64748B] hover:text-[#111827] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]"
+                className="font-medium text-[#687873] hover:text-[#172421] dark:text-[#A3AAAD] dark:hover:text-[#F2F4F5]"
               >
                 Atlas AI
               </button>
-              <ChevronRight size={13} className="shrink-0 text-[#CBD5E1] dark:text-[#475569]" />
+              <ChevronRight size={13} className="shrink-0 text-[#CBD6D1] dark:text-[#363E40]" />
               <span
                 className={cn(
                   'truncate font-semibold',
                   page === 'chat' && currentChat
-                    ? 'text-[#64748B] dark:text-[#94A3B8]'
-                    : 'text-[#111827] dark:text-[#F1F5F9]',
+                    ? 'text-[#687873] dark:text-[#A3AAAD]'
+                    : 'text-[#172421] dark:text-[#F2F4F5]',
                 )}
               >
                 {pageTitles[page]}
               </span>
               {page === 'chat' && (
                 <>
-                  <ChevronRight size={13} className="shrink-0 text-[#CBD5E1] dark:text-[#475569]" />
-                  <span className="max-w-[220px] truncate font-semibold text-[#111827] dark:text-[#F1F5F9] sm:max-w-[320px]">
+                  <ChevronRight size={13} className="shrink-0 text-[#CBD6D1] dark:text-[#363E40]" />
+                  <span className="max-w-[220px] truncate font-semibold text-[#172421] dark:text-[#F2F4F5] sm:max-w-[320px]">
                     {currentChat ? currentChat.title : 'New Analysis'}
                   </span>
                 </>
@@ -703,7 +714,7 @@ export default function Layout({
               <button
                 type="button"
                 onClick={() => navigate('chat')}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[#BFDBFE] bg-[#EFF6FF] px-2.5 py-1 text-xs font-semibold text-[#2563EB] hover:bg-[#DBEAFE] dark:border-[#60A5FA]/35 dark:bg-[#60A5FA]/15 dark:text-[#60A5FA] dark:hover:bg-[#60A5FA]/25"
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#B7E4D6] bg-[#E2F5EF] px-2.5 py-1 text-xs font-semibold text-[#0D9B78] hover:bg-[#D1EFE5] dark:border-[#55BFA3]/35 dark:bg-[#55BFA3]/15 dark:text-[#55BFA3] dark:hover:bg-[#55BFA3]/25"
               >
                 <LoaderCircle size={13} className="animate-spin" />
                 <span className="hidden sm:inline">Analysis running</span>
@@ -717,14 +728,14 @@ export default function Layout({
                 onClick={() => setSourceMenuOpen(v => !v)}
                 aria-haspopup="listbox"
                 aria-expanded={sourceMenuOpen}
-                className="inline-flex items-center gap-2 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5 text-xs font-medium text-[#334155] transition-colors hover:border-[#CBD5E1] hover:bg-white dark:border-[#29384F] dark:bg-[#172338] dark:text-[#CBD5E1] dark:hover:border-[#384B66] dark:hover:bg-[#1E2D47]"
+                className="inline-flex items-center gap-2 rounded-lg border border-[#E1E8E5] bg-[#F7F9F8] px-2.5 py-1.5 text-xs font-medium text-[#3B4D48] transition-colors hover:border-[#CBD6D1] hover:bg-white dark:border-[#292F30] dark:bg-[#151819] dark:text-[#C8CFD1] dark:hover:border-[#363E40] dark:hover:bg-[#1B1F20]"
               >
                 <span
                   className={cn(
                     'h-2 w-2 rounded-full',
                     connectedSources.length > 0
-                      ? 'bg-[#10B981] dark:bg-[#34D399]'
-                      : 'bg-[#94A3B8] dark:bg-[#64748B]',
+                      ? 'bg-[#168B61] dark:bg-[#55B88A]'
+                      : 'bg-[#899791] dark:bg-[#737B7E]',
                   )}
                 />
                 <span className="max-w-[150px] truncate">
@@ -734,16 +745,16 @@ export default function Layout({
                       ? `All Sources (${connectedSources.length})`
                       : 'No Sources'}
                 </span>
-                <ChevronDown size={13} className="text-[#64748B] dark:text-[#94A3B8]" />
+                <ChevronDown size={13} className="text-[#687873] dark:text-[#A3AAAD]" />
               </button>
 
               {sourceMenuOpen && (
                 <div
                   role="listbox"
                   aria-label="Active data source"
-                  className="absolute right-0 top-[calc(100%+6px)] z-50 w-64 rounded-xl border border-[#E2E8F0] bg-white p-1.5 shadow-float dark:border-[#29384F] dark:bg-[#172338] dark:shadow-[0_12px_32px_rgba(2,6,23,0.6)]"
+                  className="absolute right-0 top-[calc(100%+6px)] z-50 w-64 rounded-xl border border-[#E1E8E5] bg-white p-1.5 shadow-float dark:border-[#292F30] dark:bg-[#151819] dark:shadow-[0_12px_32px_rgba(0,0,0,0.6)]"
                 >
-                  <div className="px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#94A3B8] dark:text-[#7C8FA6]">
+                  <div className="px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#899791] dark:text-[#737B7E]">
                     Active Source Scope
                   </div>
                   <button
@@ -754,13 +765,13 @@ export default function Layout({
                       setActiveSourceId('all');
                       setSourceMenuOpen(false);
                     }}
-                    className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs hover:bg-[#F8FAFC] dark:hover:bg-[#1E2D47]"
+                    className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs hover:bg-[#F7F9F8] dark:hover:bg-[#1B1F20]"
                   >
-                    <span className="font-medium text-[#111827] dark:text-[#F1F5F9]">
+                    <span className="font-medium text-[#172421] dark:text-[#F2F4F5]">
                       All Connected Sources ({connectedSources.length})
                     </span>
                     {activeSourceId === 'all' && (
-                      <Check size={14} className="text-[#2563EB] dark:text-[#60A5FA]" />
+                      <Check size={14} className="text-[#0D9B78] dark:text-[#55BFA3]" />
                     )}
                   </button>
                   {connectedSources.map(src => {
@@ -775,36 +786,36 @@ export default function Layout({
                           setActiveSourceId(src.id);
                           setSourceMenuOpen(false);
                         }}
-                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-[#F8FAFC] dark:hover:bg-[#1E2D47]"
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-[#F7F9F8] dark:hover:bg-[#1B1F20]"
                       >
                         {isFile ? (
                           <FileSpreadsheet
                             size={14}
-                            className="shrink-0 text-[#10B981] dark:text-[#34D399]"
+                            className="shrink-0 text-[#168B61] dark:text-[#55B88A]"
                           />
                         ) : (
                           <Database
                             size={14}
-                            className="shrink-0 text-[#2563EB] dark:text-[#60A5FA]"
+                            className="shrink-0 text-[#0D9B78] dark:text-[#55BFA3]"
                           />
                         )}
-                        <span className="min-w-0 flex-1 truncate font-medium text-[#334155] dark:text-[#CBD5E1]">
+                        <span className="min-w-0 flex-1 truncate font-medium text-[#3B4D48] dark:text-[#C8CFD1]">
                           {src.label}
                         </span>
                         {activeSourceId === src.id && (
-                          <Check size={14} className="shrink-0 text-[#2563EB] dark:text-[#60A5FA]" />
+                          <Check size={14} className="shrink-0 text-[#0D9B78] dark:text-[#55BFA3]" />
                         )}
                       </button>
                     );
                   })}
-                  <div className="mt-1 border-t border-[#F1F5F9] pt-1 dark:border-[#29384F]">
+                  <div className="mt-1 border-t border-[#F1F5F3] pt-1 dark:border-[#292F30]">
                     <button
                       type="button"
                       onClick={() => {
                         setSourceMenuOpen(false);
                         navigate('sources');
                       }}
-                      className="flex w-full items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[#2563EB] hover:bg-[#EFF6FF] dark:text-[#60A5FA] dark:hover:bg-[#60A5FA]/15"
+                      className="flex w-full items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[#0D9B78] hover:bg-[#E2F5EF] dark:text-[#55BFA3] dark:hover:bg-[#55BFA3]/15"
                     >
                       <Plus size={13} />
                       Manage Data Sources
@@ -822,24 +833,24 @@ export default function Layout({
                 aria-expanded={modelOpen}
                 disabled={modelBusy}
                 onClick={() => setModelOpen(v => !v)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-xs font-medium text-[#334155] transition-colors hover:border-[#CBD5E1] hover:bg-[#F8FAFC] dark:border-[#29384F] dark:bg-[#172338] dark:text-[#CBD5E1] dark:hover:border-[#384B66] dark:hover:bg-[#1E2D47]"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#E1E8E5] bg-white px-2.5 py-1.5 text-xs font-medium text-[#3B4D48] transition-colors hover:border-[#CBD6D1] hover:bg-[#F7F9F8] dark:border-[#292F30] dark:bg-[#151819] dark:text-[#C8CFD1] dark:hover:border-[#363E40] dark:hover:bg-[#1B1F20]"
               >
                 {modelBusy ? (
-                  <LoaderCircle size={13} className="animate-spin text-[#2563EB] dark:text-[#60A5FA]" />
+                  <LoaderCircle size={13} className="animate-spin text-[#0D9B78] dark:text-[#55BFA3]" />
                 ) : (
-                  <Zap size={13} className="text-[#2563EB] dark:text-[#60A5FA]" />
+                  <Zap size={13} className="text-[#0D9B78] dark:text-[#55BFA3]" />
                 )}
                 <span>{modelLabel}</span>
-                <ChevronDown size={13} className="text-[#64748B] dark:text-[#94A3B8]" />
+                <ChevronDown size={13} className="text-[#687873] dark:text-[#A3AAAD]" />
               </button>
 
               {modelOpen && (
                 <div
                   role="listbox"
                   aria-label="Select AI model"
-                  className="absolute right-0 top-[calc(100%+6px)] z-50 w-64 rounded-xl border border-[#E2E8F0] bg-white p-1.5 shadow-float dark:border-[#29384F] dark:bg-[#172338] dark:shadow-[0_12px_32px_rgba(2,6,23,0.6)]"
+                  className="absolute right-0 top-[calc(100%+6px)] z-50 w-64 rounded-xl border border-[#E1E8E5] bg-white p-1.5 shadow-float dark:border-[#292F30] dark:bg-[#151819] dark:shadow-[0_12px_32px_rgba(0,0,0,0.6)]"
                 >
-                  <div className="px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#94A3B8] dark:text-[#7C8FA6]">
+                  <div className="px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#899791] dark:text-[#737B7E]">
                     SQL Generation Model
                   </div>
                   {modelOptions.map(option => (
@@ -851,19 +862,19 @@ export default function Layout({
                       onClick={() =>
                         void chooseModel({ provider: option.provider, model: option.model })
                       }
-                      className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left hover:bg-[#F8FAFC] dark:hover:bg-[#1E2D47]"
+                      className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left hover:bg-[#F7F9F8] dark:hover:bg-[#1B1F20]"
                     >
-                      <span className="mt-0.5 w-4 shrink-0 text-[#2563EB] dark:text-[#60A5FA]">
+                      <span className="mt-0.5 w-4 shrink-0 text-[#0D9B78] dark:text-[#55BFA3]">
                         {selectedProvider === option.provider && <Check size={14} />}
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="block text-xs font-semibold text-[#111827] dark:text-[#F1F5F9]">
+                        <span className="block text-xs font-semibold text-[#172421] dark:text-[#F2F4F5]">
                           {option.providerLabel}
                         </span>
-                        <span className="mt-0.5 block truncate text-[11px] text-[#475569] dark:text-[#CBD5E1]">
+                        <span className="mt-0.5 block truncate text-[11px] text-[#687873] dark:text-[#C8CFD1]">
                           {option.label}
                         </span>
-                        <span className="mt-0.5 block text-[10px] text-[#94A3B8] dark:text-[#7C8FA6]">
+                        <span className="mt-0.5 block text-[10px] text-[#899791] dark:text-[#737B7E]">
                           {option.note}
                         </span>
                       </span>
@@ -891,35 +902,35 @@ export default function Layout({
                     className={cn(
                       'absolute right-1.5 top-1.5 h-2 w-2 rounded-full',
                       schemaErrorsCount > 0
-                        ? 'bg-[#F59E0B] dark:bg-[#FBBF24]'
-                        : 'bg-[#2563EB] dark:bg-[#60A5FA]',
+                        ? 'bg-[#A97928] dark:bg-[#D6A85C]'
+                        : 'bg-[#0D9B78] dark:bg-[#55BFA3]',
                     )}
                   />
                 )}
               </button>
               {notifOpen && (
-                <div className="absolute right-0 top-[calc(100%+6px)] z-50 w-72 rounded-xl border border-[#E2E8F0] bg-white p-3 shadow-float dark:border-[#29384F] dark:bg-[#172338] dark:shadow-[0_12px_32px_rgba(2,6,23,0.6)]">
+                <div className="absolute right-0 top-[calc(100%+6px)] z-50 w-72 rounded-xl border border-[#E1E8E5] bg-white p-3 shadow-float dark:border-[#292F30] dark:bg-[#151819] dark:shadow-[0_12px_32px_rgba(0,0,0,0.6)]">
                   <div className="mb-2 flex items-center justify-between">
-                    <span className="text-xs font-bold text-[#111827] dark:text-[#F1F5F9]">
+                    <span className="text-xs font-bold text-[#172421] dark:text-[#F2F4F5]">
                       Workspace Status
                     </span>
                     <Badge tone="good">Online</Badge>
                   </div>
                   <div className="space-y-2 text-xs">
-                    <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-2.5 dark:border-[#29384F] dark:bg-[#111C31]">
-                      <div className="font-semibold text-[#111827] dark:text-[#F1F5F9]">
+                    <div className="rounded-lg border border-[#E1E8E5] bg-[#F7F9F8] p-2.5 dark:border-[#292F30] dark:bg-[#101213]">
+                      <div className="font-semibold text-[#172421] dark:text-[#F2F4F5]">
                         Connected Data Sources
                       </div>
-                      <p className="mt-0.5 text-[11px] text-[#64748B] dark:text-[#94A3B8]">
+                      <p className="mt-0.5 text-[11px] text-[#687873] dark:text-[#A3AAAD]">
                         {overview?.connected_databases ?? 0} SQL databases ·{' '}
                         {overview?.loaded_sheets ?? 0} spreadsheet sheets ready
                       </p>
                     </div>
-                    <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-2.5 dark:border-[#29384F] dark:bg-[#111C31]">
-                      <div className="font-semibold text-[#111827] dark:text-[#F1F5F9]">
+                    <div className="rounded-lg border border-[#E1E8E5] bg-[#F7F9F8] p-2.5 dark:border-[#292F30] dark:bg-[#101213]">
+                      <div className="font-semibold text-[#172421] dark:text-[#F2F4F5]">
                         Verified Analysis Engine
                       </div>
-                      <p className="mt-0.5 text-[11px] text-[#64748B] dark:text-[#94A3B8]">
+                      <p className="mt-0.5 text-[11px] text-[#687873] dark:text-[#A3AAAD]">
                         Schema discovery & grounded result verification active
                       </p>
                     </div>
@@ -938,7 +949,7 @@ export default function Layout({
               className={cn(
                 '!px-2.5 !py-1.5 !text-xs',
                 schemaSidebarOpen &&
-                  '!border-[#BFDBFE] !bg-[#EFF6FF] !text-[#2563EB] dark:!border-[#60A5FA]/40 dark:!bg-[#60A5FA]/15 dark:!text-[#60A5FA]',
+                  '!border-[#B7E4D6] !bg-[#E2F5EF] !text-[#0D9B78] dark:!border-[#55BFA3]/40 dark:!bg-[#55BFA3]/15 dark:!text-[#55BFA3]',
               )}
             >
               {schemaSidebarOpen ? <PanelRightClose size={15} /> : <PanelRightOpen size={15} />}
@@ -950,38 +961,45 @@ export default function Layout({
               type="button"
               onClick={() => navigate('settings')}
               title={`${user.name} — Settings`}
-              className="hidden h-8 w-8 items-center justify-center rounded-full border border-[#BFDBFE] bg-[#EFF6FF] text-xs font-bold text-[#2563EB] dark:border-[#60A5FA]/35 dark:bg-[#60A5FA]/15 dark:text-[#60A5FA] sm:flex"
+              className="hidden h-8 w-8 items-center justify-center rounded-full border border-[#B7E4D6] bg-[#E2F5EF] text-xs font-bold text-[#0D9B78] dark:border-[#55BFA3]/35 dark:bg-[#55BFA3]/15 dark:text-[#55BFA3] sm:flex"
             >
               {initials(user.name)}
             </button>
           </div>
         </header>
+        )}
 
         {/* Main Workspace Body */}
         <main
-          className={cn(
-            'min-w-0 flex-1',
-            page === 'chat'
-              ? 'flex flex-col'
-              : 'mx-auto w-full max-w-[1320px] px-4 py-6 sm:px-6 lg:px-8',
-          )}
+          className={
+            hideShell
+              ? 'min-w-0 flex-1'
+              : cn(
+                  'min-w-0 flex-1',
+                  page === 'chat'
+                    ? 'flex flex-col'
+                    : 'mx-auto w-full max-w-[1320px] px-4 py-6 sm:px-6 lg:px-8',
+                )
+          }
         >
           {children}
         </main>
       </div>
 
       {/* Right Collapsible & Resizable Schema Explorer */}
-      <SchemaSidebar
-        open={schemaSidebarOpen}
-        onClose={() => setSchemaSidebarOpen(false)}
-        activeSourceId={activeSourceId}
-        sourceRevision={sourceRevision}
-        onOpenFullSchema={() => navigate('schema')}
-        onAskAboutTable={prompt => {
-          onQuickPrompt(prompt);
-          navigate('chat');
-        }}
-      />
+      {!hideShell && (
+        <SchemaSidebar
+          open={schemaSidebarOpen}
+          onClose={() => setSchemaSidebarOpen(false)}
+          activeSourceId={activeSourceId}
+          sourceRevision={sourceRevision}
+          onOpenFullSchema={() => navigate('schema')}
+          onAskAboutTable={prompt => {
+            onQuickPrompt(prompt);
+            navigate('chat');
+          }}
+        />
+      )}
     </div>
   );
 }
