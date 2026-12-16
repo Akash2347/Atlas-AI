@@ -15,15 +15,21 @@ import sqlglot
 from agent.sql_identifier_repair import resolve_sql_dialect
 
 
-UNSAFE_FUNCTIONS = {"LOAD_FILE", "SLEEP", "BENCHMARK", "GET_LOCK", "RELEASE_LOCK",
-                    "IS_FREE_LOCK", "IS_USED_LOCK", "MASTER_POS_WAIT", "SYS_EVAL",
-                    "SYS_EXEC", "PG_READ_FILE", "PG_READ_BINARY_FILE", "PG_LS_DIR",
-                    "DBLINK_EXEC", "PG_SLEEP", "XP_CMDSHELL", "SP_EXECUTESQL",
-                    "OPENROWSET", "OPENQUERY", "DBMS_SCHEDULER"}
+UNSAFE_FUNCTIONS = {
+    "LOAD_FILE", "LOAD_XML", "SLEEP", "BENCHMARK", "GET_LOCK", "RELEASE_LOCK",
+    "IS_FREE_LOCK", "IS_USED_LOCK", "MASTER_POS_WAIT", "SYS_EVAL", "SYS_EXEC",
+    "PG_READ_FILE", "PG_READ_BINARY_FILE", "PG_LS_DIR", "PG_STAT_FILE",
+    "PG_SLEEP", "PG_TERMINATE_BACKEND", "PG_CANCEL_BACKEND", "PG_RELOAD_CONF",
+    "PG_ROTATE_LOGFILE", "LO_IMPORT", "LO_EXPORT",
+    "DBLINK", "DBLINK_EXEC", "DBLINK_CONNECT", "DBLINK_SEND_QUERY",
+    "XP_CMDSHELL", "SP_EXECUTESQL", "OPENROWSET", "OPENQUERY", "OPENDATASOURCE",
+    "DBMS_SCHEDULER",
+}
 UNSAFE_AST_NODES = {
     "Insert", "Update", "Delete", "Merge", "Create", "Drop", "Alter", "TruncateTable",
-    "Command", "Set", "Use", "Grant", "Revoke", "Transaction", "Commit", "Rollback",
-    "Execute", "Copy", "LoadData", "Into", "Lock", "Kill", "Call",
+    "Command", "Set", "SetItem", "Use", "Grant", "Revoke", "Transaction", "Commit",
+    "Rollback", "Execute", "Copy", "LoadData", "Into", "Lock", "Kill", "Call",
+    "Pragma", "Attach", "Detach", "Prepare", "Declare", "WaitFor",
 }
 
 
@@ -50,8 +56,7 @@ def _mask_quoted_and_reject_comments(sql: str) -> str:
         elif char in ("'", '"', "`", "["):
             state = char
             result.append(" ")
-        elif (sql.startswith("--", i) and (i+2 == len(sql) or sql[i+2].isspace())) \
-                or sql.startswith("/*", i) or char == "#":
+        elif sql.startswith("--", i) or sql.startswith("/*", i) or char == "#":
             raise ValueError("SQL comments are not permitted in generated queries.")
         else:
             result.append(char)

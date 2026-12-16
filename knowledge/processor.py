@@ -17,8 +17,8 @@ from knowledge.store import KnowledgeStore, compute_schema_fingerprint
 
 LOG = logging.getLogger("atlas.knowledge")
 
-MAX_DOCUMENT_BYTES = 10 * 1024 * 1024  # 10 MB
-MAX_UNCOMPRESSED_ZIP_BYTES = 50 * 1024 * 1024  # 50 MB zip-bomb limit
+MAX_DOCUMENT_BYTES = 20 * 1024 * 1024  # 20 MB strict raw upload limit
+MAX_UNCOMPRESSED_ZIP_BYTES = 50 * 1024 * 1024  # 50 MB zip-bomb limit (kept separate)
 MAX_XML_BYTES = 15 * 1024 * 1024  # 15 MB hard streaming cap on word/document.xml
 MAX_ZIP_MEMBERS = 250
 MAX_TEXT_CHARS = 500_000

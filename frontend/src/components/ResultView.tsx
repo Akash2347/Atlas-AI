@@ -690,7 +690,7 @@ export default function ResultView({
               title="Export CSV"
               aria-label="Export CSV"
               className="inline-flex items-center gap-1.5 rounded-lg border border-[#E1E8E5] bg-white px-2.5 py-1.5 text-xs font-medium text-[#3B4D48] transition-colors hover:bg-[#F1F5F3] hover:text-[#172421] dark:border-[#292F30] dark:bg-[#151819] dark:text-[#C8CFD1] dark:hover:bg-[#1B1F20] dark:hover:text-[#F2F4F5]"
-              href={`/api/results/${result.result_id}/export`}
+              href={`/api/results/${encodeURIComponent(result.result_id)}/export`}
             >
               <Download size={14} />
               <span className="hidden sm:inline">Export</span>

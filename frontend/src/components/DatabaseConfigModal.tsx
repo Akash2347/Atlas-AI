@@ -36,7 +36,7 @@ type Props = {
   onSaved: () => void;
 };
 
-const MAX_DOC_BYTES = 10 * 1024 * 1024;
+const MAX_DOC_BYTES = 20 * 1024 * 1024;
 const ALLOWED_EXT_RE = /\.(pdf|docx)$/i;
 
 function statusTone(status: string): 'good' | 'warn' | 'danger' | 'neutral' {
@@ -159,7 +159,7 @@ export default function DatabaseConfigModal({
       return `"${file.name}" is empty.`;
     }
     if (file.size > MAX_DOC_BYTES) {
-      return `"${file.name}" exceeds the 10 MB maximum file size.`;
+      return `"${file.name}" exceeds the 20 MB maximum file size.`;
     }
     return null;
   }
@@ -967,7 +967,7 @@ export default function DatabaseConfigModal({
                       {uploadingPhase || 'Upload database documentation (drag & drop or browse)'}
                     </div>
                     <p className="mt-1 text-[11px] text-[#687873] dark:text-[#A3AAAD]">
-                      Supported formats: PDF and DOCX · Maximum file size: 10 MB
+                      Supported formats: PDF and DOCX · Maximum file size: 20 MB
                     </p>
                     <span className="btn-ghost mt-3 !py-1 !text-xs">
                       <Upload size={13} /> Upload PDF or DOCX

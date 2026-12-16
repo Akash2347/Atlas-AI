@@ -139,7 +139,101 @@ async def _lifespan(_app: FastAPI):
         dispose_all_engines()
 
 
+class _UploadTooLargeError(Exception):
+    """Raised when streamed upload bytes exceed the hard limit."""
+
+
+_KNOWLEDGE_UPLOAD_PATH_RE = re.compile(
+    r"^/api/databases/[^/]+/knowledge/documents(?:/[^/]+/replace)?$"
+)
+_KNOWLEDGE_MULTIPART_OVERHEAD_BYTES = 256 * 1024  # 256 KB headroom for multipart headers/boundaries
+
+
+class _KnowledgeUploadStreamLimitMiddleware:
+    """ASGI wire-level streaming cap for knowledge-document uploads & replacements.
+
+    Counts actual received body bytes on the wire (never trusting Content-Length alone)
+    so oversized requests are rejected with HTTP 413 before multipart spooling or parsing.
+    Excel/CSV imports (/api/files) are unaffected.
+    """
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") != "http" or scope.get("method") != "POST":
+            await self.app(scope, receive, send)
+            return
+        path = scope.get("path", "")
+        if not _KNOWLEDGE_UPLOAD_PATH_RE.match(path):
+            await self.app(scope, receive, send)
+            return
+
+        hard_wire_limit = MAX_DOCUMENT_BYTES + _KNOWLEDGE_MULTIPART_OVERHEAD_BYTES
+        limit_mb = MAX_DOCUMENT_BYTES // (1024 * 1024)
+        received_bytes = 0
+        exceeded = False
+
+        async def _limited_receive():
+            nonlocal received_bytes, exceeded
+            message = await receive()
+            if message.get("type") == "http.request":
+                chunk = message.get("body") or b""
+                received_bytes += len(chunk)
+                if received_bytes > hard_wire_limit:
+                    exceeded = True
+                    raise _UploadTooLargeError()
+            return message
+
+        response_started = False
+        sent_413 = False
+
+        async def _send_413():
+            nonlocal response_started, sent_413
+            if response_started or sent_413:
+                return
+            sent_413 = True
+            response_started = True
+            body = json.dumps({"detail": f"Document exceeds the {limit_mb} MB upload limit."}).encode("utf-8")
+            await send({
+                "type": "http.response.start",
+                "status": 413,
+                "headers": [
+                    (b"content-type", b"application/json"),
+                    (b"content-length", str(len(body)).encode("ascii")),
+                    (b"x-content-type-options", b"nosniff"),
+                    (b"x-frame-options", b"DENY"),
+                    (b"cache-control", b"no-store"),
+                ],
+            })
+            await send({"type": "http.response.body", "body": body, "more_body": False})
+
+        async def _tracking_send(message):
+            nonlocal response_started
+            if exceeded:
+                # Downstream multipart parser may translate our abort into a 400;
+                # always replace it with a clean 413 Payload Too Large response.
+                await _send_413()
+                return
+            if message.get("type") == "http.response.start":
+                response_started = True
+            await send(message)
+
+        try:
+            await self.app(scope, _limited_receive, _tracking_send)
+        except _UploadTooLargeError:
+            await _send_413()
+        except Exception:
+            if exceeded:
+                await _send_413()
+            else:
+                raise
+        if exceeded and not sent_413:
+            await _send_413()
+
+
 app = FastAPI(title="AI Data Analyst API", version="1.0.0", docs_url=None, redoc_url=None, lifespan=_lifespan)
+app.add_middleware(_KnowledgeUploadStreamLimitMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=sorted(ALLOWED_ORIGINS),
@@ -168,8 +262,12 @@ async def security_headers(request: Request, call_next):
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
     if request.url.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store"
+        response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'"
+    else:
+        response.headers["Content-Security-Policy"] = "frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
     return response
 
 
@@ -197,8 +295,8 @@ def _set_session(response: Response, user: dict):
     try:
         expires = (datetime.now(timezone.utc) + timedelta(seconds=SESSION_AGE_SECONDS)).isoformat()
         USERS.record_session(sid, user["id"], token, expires)
-    except Exception:
-        pass
+    except Exception as exc:
+        logging.getLogger("atlas.pipeline").warning("session_record_failed error_type=%s", type(exc).__name__)
     response.set_cookie(
         COOKIE, token, max_age=SESSION_AGE_SECONDS, httponly=True,
         secure=COOKIE_SECURE, samesite="lax", path="/",
@@ -419,14 +517,16 @@ def health():
         "schema": QWEN_MODEL,
     }, "providers": {"nvidia": bool(os.getenv("NVIDIA_API_KEY", "").strip() and NVIDIA_MODEL),
                    "gemini": bool(os.getenv("GEMINI_API_KEY", "").strip() and GEMINI_MODEL),
-                   "amd": bool(AMD_API_KEY and AMD_MODEL)}, "process_id": os.getpid()}
+                   "amd": bool(AMD_API_KEY and AMD_MODEL)}}
 @app.get("/api/auth/me")
 def whoami(user: dict = Depends(_current_user)):
     return {"user": user}
 
 
 @app.post("/api/auth/signup")
-def signup(data: SignUp, response: Response):
+def signup(data: SignUp, request: Request, response: Response):
+    client = request.client.host if request.client else "unknown"
+    _enforce_rate_limit("auth_signup", client, limit=10, window_seconds=300)
     try:
         user, is_first = USERS.create_user(data.name, data.email, data.password)
         if is_first:
@@ -444,20 +544,28 @@ _login_lock = threading.Lock()
 @app.post("/api/auth/login")
 def login(data: Credentials, request: Request, response: Response):
     client = request.client.host if request.client else "unknown"
+    email_key = (data.email or "").strip().lower()
     now = time.time()
     with _login_lock:
-        recent = [t for t in _login_attempts.get(client, []) if now - t < 120]
-        if len(recent) >= 10:
+        if len(_login_attempts) > 2000:
+            stale = [k for k, ts in _login_attempts.items() if not ts or now - ts[-1] >= 120]
+            for k in stale:
+                _login_attempts.pop(k, None)
+        recent_ip = [t for t in _login_attempts.get(client, []) if now - t < 120]
+        recent_acct = [t for t in _login_attempts.get(f"{client}:{email_key}", []) if now - t < 120]
+        if len(recent_ip) >= 15 or len(recent_acct) >= 10:
             raise HTTPException(429, "Too many attempts. Please try again later.")
-        _login_attempts[client] = recent
+        _login_attempts[client] = recent_ip
+        _login_attempts[f"{client}:{email_key}"] = recent_acct
     try:
         user = USERS.authenticate(data.email, data.password)
     except AuthError as exc:
         with _login_lock:
             _login_attempts.setdefault(client, []).append(now)
+            _login_attempts.setdefault(f"{client}:{email_key}", []).append(now)
         raise HTTPException(401, str(exc))
     with _login_lock:
-        _login_attempts.pop(client, None)
+        _login_attempts.pop(f"{client}:{email_key}", None)
     _set_session(response, user)
     return {"user": user}
 
@@ -465,8 +573,13 @@ def login(data: Credentials, request: Request, response: Response):
 @app.post("/api/auth/logout")
 def logout(response: Response, session: str | None = Cookie(None, alias=COOKIE)):
     if session:
+        uid = None
         try:
-            USERS.revoke_session_by_token(session)
+            uid = int(SIGNER.loads(session, max_age=SESSION_AGE_SECONDS)["user_id"])
+        except Exception:
+            uid = None
+        try:
+            USERS.revoke_session_by_token(session, user_id=uid)
         except Exception:
             pass
     response.delete_cookie(COOKIE, path="/")
@@ -895,6 +1008,36 @@ def database_knowledge_overview(connection_id: str, user: dict = Depends(_curren
     }
 
 
+async def _read_bounded_upload(
+    file: UploadFile,
+    max_bytes: int,
+    chunk_size: int = 256 * 1024,
+) -> bytes:
+    """Stream actual received bytes with a hard cap; never trust Content-Length alone.
+
+    Always closes the underlying UploadFile/SpooledTemporaryFile on completion or error
+    so partial uploads and temporary files are cleaned up promptly.
+    """
+    buf = bytearray()
+    total = 0
+    try:
+        while True:
+            chunk = await file.read(chunk_size)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > max_bytes:
+                buf.clear()
+                raise _UploadTooLargeError()
+            buf.extend(chunk)
+        return bytes(buf)
+    finally:
+        try:
+            await file.close()
+        except Exception:
+            pass
+
+
 @app.post("/api/databases/{connection_id}/knowledge/documents")
 async def database_knowledge_upload(
     connection_id: str,
@@ -902,16 +1045,18 @@ async def database_knowledge_upload(
     user: dict = Depends(_current_user),
 ):
     _enforce_rate_limit("knowledge_upload", str(user["id"]), limit=20, window_seconds=60)
-    raw = await file.read(MAX_DOCUMENT_BYTES + 1)
+    _require_owned_connection(user["id"], connection_id)
     safe_name = Path(file.filename or "document").name
-    if len(raw) > MAX_DOCUMENT_BYTES:
-        _require_owned_connection(user["id"], connection_id)
+    limit_mb = MAX_DOCUMENT_BYTES // (1024 * 1024)
+    try:
+        raw = await _read_bounded_upload(file, MAX_DOCUMENT_BYTES)
+    except _UploadTooLargeError:
         KNOWLEDGE.record_audit(
             user["id"], "document_rejected", "rejected_oversized",
             datasource_id=connection_id,
-            details={"filename": safe_name, "reason": "Document exceeds the 10 MB upload limit."},
+            details={"filename": safe_name, "reason": f"Document exceeds the {limit_mb} MB upload limit."},
         )
-        raise HTTPException(413, f"Document exceeds the {MAX_DOCUMENT_BYTES // (1024 * 1024)} MB upload limit.")
+        raise HTTPException(413, f"Document exceeds the {limit_mb} MB upload limit.")
 
     def _run_upload():
         creds, db_schema, connector = _resolve_live_schema(user["id"], connection_id)
@@ -950,16 +1095,18 @@ async def database_knowledge_replace(
     user: dict = Depends(_current_user),
 ):
     _enforce_rate_limit("knowledge_upload", str(user["id"]), limit=20, window_seconds=60)
-    raw = await file.read(MAX_DOCUMENT_BYTES + 1)
+    _require_owned_connection(user["id"], connection_id)
     safe_name = Path(file.filename or "document").name
-    if len(raw) > MAX_DOCUMENT_BYTES:
-        _require_owned_connection(user["id"], connection_id)
+    limit_mb = MAX_DOCUMENT_BYTES // (1024 * 1024)
+    try:
+        raw = await _read_bounded_upload(file, MAX_DOCUMENT_BYTES)
+    except _UploadTooLargeError:
         KNOWLEDGE.record_audit(
             user["id"], "document_rejected", "rejected_oversized",
             datasource_id=connection_id,
-            details={"filename": safe_name, "reason": "Document exceeds the 10 MB upload limit.", "replace_attempt": True},
+            details={"filename": safe_name, "reason": f"Document exceeds the {limit_mb} MB upload limit.", "replace_attempt": True},
         )
-        raise HTTPException(413, f"Document exceeds the {MAX_DOCUMENT_BYTES // (1024 * 1024)} MB upload limit.")
+        raise HTTPException(413, f"Document exceeds the {limit_mb} MB upload limit.")
 
     def _run_replace():
         creds, db_schema, connector = _resolve_live_schema(user["id"], connection_id)
@@ -1136,8 +1283,60 @@ def files_list(user: dict = Depends(_current_user)):
             "sheets": names}
 
 
+def _validate_spreadsheet_upload(extension: str, data: bytes) -> None:
+    """Validate spreadsheet magic bytes, ZIP-bomb bounds, and XML DOCTYPE safety."""
+    import io as _io
+    import zipfile as _zipfile
+
+    if not data:
+        raise HTTPException(400, "Uploaded spreadsheet file is empty.")
+    if extension == ".xlsx":
+        if not data.startswith(b"PK\x03\x04"):
+            raise HTTPException(400, "File content does not match a valid .xlsx workbook.")
+        max_uncompressed = 60 * 1024 * 1024
+        max_entries = 1000
+        try:
+            with _zipfile.ZipFile(_io.BytesIO(data), "r") as zf:
+                infos = zf.infolist()
+                if len(infos) > max_entries:
+                    raise HTTPException(400, "Workbook archive contains too many entries.")
+                total_uncompressed = 0
+                for info in infos:
+                    if ".." in Path(info.filename).parts or info.filename.startswith(("/", "\\")):
+                        raise HTTPException(400, "Unsafe archive entry path detected in workbook.")
+                    if info.file_size > max_uncompressed:
+                        raise HTTPException(400, "Workbook archive exceeds safe decompressed size limits.")
+                    total_uncompressed += info.file_size
+                    if total_uncompressed > max_uncompressed:
+                        raise HTTPException(400, "Workbook archive exceeds safe decompressed size limits.")
+                    if info.filename.lower().endswith((".xml", ".rels")):
+                        streamed = bytearray()
+                        with zf.open(info, "r") as member:
+                            while True:
+                                chunk = member.read(65536)
+                                if not chunk:
+                                    break
+                                streamed.extend(chunk)
+                                if len(streamed) > max_uncompressed:
+                                    raise HTTPException(400, "Workbook XML member exceeds safe size limits.")
+                        upper = bytes(streamed).upper()
+                        if b"<!DOCTYPE" in upper or b"<!ENTITY" in upper:
+                            raise HTTPException(400, "Unsafe XML declaration detected in workbook.")
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(400, "Invalid or corrupted .xlsx workbook archive.") from exc
+    elif extension == ".xls":
+        if not data.startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"):
+            raise HTTPException(400, "File content does not match a valid .xls workbook.")
+    elif extension == ".csv":
+        if b"\x00" in data[:8192]:
+            raise HTTPException(400, "CSV file appears to contain binary data.")
+
+
 @app.post("/api/files")
 async def file_upload(file: UploadFile = File(...), user: dict = Depends(_current_user)):
+    _enforce_rate_limit("file_upload", str(user["id"]), limit=20, window_seconds=60)
     original = Path(file.filename or "upload").name
     extension = Path(original).suffix.lower()
     if extension not in ACTIVE_SPREADSHEET_EXTENSIONS:
@@ -1145,6 +1344,7 @@ async def file_upload(file: UploadFile = File(...), user: dict = Depends(_curren
     data = await file.read(MAX_UPLOAD_BYTES + 1)
     if len(data) > MAX_UPLOAD_BYTES:
         raise HTTPException(413, "File exceeds the 15 MB upload limit.")
+    _validate_spreadsheet_upload(extension, data)
     normalized = re.sub(r"[^a-zA-Z0-9_.-]", "_", Path(original).stem)[:55] or "dataset"
     user_dir = UPLOAD_ROOT / str(user["id"])
     user_dir.mkdir(parents=True, exist_ok=True)
@@ -1167,11 +1367,11 @@ async def file_upload(file: UploadFile = File(...), user: dict = Depends(_curren
 
 @app.delete("/api/files/{filename}")
 def file_delete(filename: str, user: dict = Depends(_current_user)):
-    if Path(filename).name != filename:
+    if Path(filename).name != filename or "/" in filename or "\\" in filename or "\x00" in filename:
         raise HTTPException(400, "Invalid filename.")
-    directory = UPLOAD_ROOT / str(user["id"])
-    path = directory / filename
-    if not path.is_file():
+    directory = (UPLOAD_ROOT / str(user["id"])).resolve()
+    path = (directory / filename).resolve()
+    if not path.is_relative_to(directory) or not path.is_file():
         raise HTTPException(404, "File not found.")
     path.unlink()
     ws = workspace(user["id"])
@@ -1646,8 +1846,9 @@ def result_export(result_id: str, user: dict = Depends(_current_user)):
                 yield chunk
         finally:
             iterator.close()
+    safe_rid = re.sub(r"[^a-zA-Z0-9_-]", "", result_id) or "export"
     return StreamingResponse(chunks(), media_type="text/csv; charset=utf-8",
-        headers={"Content-Disposition": f'attachment; filename="atlas-result-{result_id}.csv"', "X-Accel-Buffering": "no"})
+        headers={"Content-Disposition": f'attachment; filename="atlas-result-{safe_rid}.csv"', "X-Accel-Buffering": "no"})
 
 
 # =============================================================================
@@ -2000,14 +2201,20 @@ def email_add(payload: EmailInput, user: dict = Depends(_current_user)):
 
 @app.delete("/api/email/accounts/{account_id}")
 def email_delete(account_id: int, user: dict = Depends(_current_user)):
-    EMAILS.get_credentials(user["id"], account_id)
+    try:
+        EMAILS.get_credentials(user["id"], account_id)
+    except AuthError:
+        raise HTTPException(404, "Email account not found.")
     EMAILS.delete_account(user["id"], account_id)
     return {"ok": True}
 
 
 @app.post("/api/email/accounts/{account_id}/default")
 def email_default(account_id: int, user: dict = Depends(_current_user)):
-    EMAILS.get_credentials(user["id"], account_id)
+    try:
+        EMAILS.get_credentials(user["id"], account_id)
+    except AuthError:
+        raise HTTPException(404, "Email account not found.")
     EMAILS.set_default(user["id"], account_id)
     return {"ok": True}
 
@@ -2034,6 +2241,7 @@ async def email_draft(chat_id: int, message_id: int, user: dict = Depends(_curre
 
 @app.post("/api/email/send")
 async def email_send(payload: EmailSendInput, user: dict = Depends(_current_user)):
+    _enforce_rate_limit("email_send", str(user["id"]), limit=15, window_seconds=300)
     messages = _chat_messages(payload.chat_id, user)
     target = next((m for m in messages if m["id"] == payload.message_id and m["role"] == "assistant"), None)
     if not target or not (target.get("result") or {}).get("rows"):
@@ -2072,9 +2280,17 @@ if DIST.is_dir():
     if assets.is_dir():
         app.mount("/assets", StaticFiles(directory=assets), name="assets")
 
+    DIST_RESOLVED = DIST.resolve()
+
     @app.get("/{path:path}", include_in_schema=False)
     def spa_fallback(path: str):
-        request_path = DIST / path
-        if path and ".." not in Path(path).parts and request_path.is_file():
-            return FileResponse(request_path)
-        return FileResponse(DIST / "index.html")
+        if path and not path.startswith(("/", "\\")) and "\x00" not in path and ":" not in path:
+            raw_path = Path(path)
+            if not raw_path.is_absolute() and ".." not in raw_path.parts:
+                try:
+                    candidate = (DIST_RESOLVED / raw_path).resolve()
+                    if candidate.is_relative_to(DIST_RESOLVED) and candidate.is_file():
+                        return FileResponse(candidate)
+                except (OSError, ValueError):
+                    pass
+        return FileResponse(DIST_RESOLVED / "index.html")

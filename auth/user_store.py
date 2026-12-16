@@ -198,13 +198,26 @@ class UserStore:
                 (session_id, int(user_id), token_hash, datetime.now().isoformat(), expires_at),
             )
 
-    def revoke_session_by_token(self, token: str) -> None:
+    def revoke_session_by_token(self, token: str, user_id: int | None = None) -> None:
         token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        now_iso = datetime.now().isoformat()
         with self._connect() as connection:
-            connection.execute(
+            updated = connection.execute(
                 "UPDATE user_sessions SET revoked_at = ? WHERE token_hash = ? AND revoked_at IS NULL",
-                (datetime.now().isoformat(), token_hash),
-            )
+                (now_iso, token_hash),
+            ).rowcount
+            if not updated:
+                existing = connection.execute(
+                    "SELECT 1 FROM user_sessions WHERE token_hash = ? LIMIT 1",
+                    (token_hash,),
+                ).fetchone()
+                if existing is None and user_id is not None:
+                    # Insert a revoked tombstone so legacy or unrecorded tokens can never bypass logout.
+                    connection.execute(
+                        "INSERT INTO user_sessions (id, user_id, token_hash, created_at, expires_at, revoked_at) "
+                        "VALUES (?, ?, ?, ?, ?, ?)",
+                        (f"revoked-{token_hash[:24]}", int(user_id), token_hash, now_iso, now_iso, now_iso),
+                    )
 
     def is_session_revoked(self, token: str) -> bool:
         token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
