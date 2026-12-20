@@ -50,17 +50,16 @@ from config import (
     ACTIVE_SPREADSHEET_EXTENSIONS,
     ANSWER_MODE,
     DB_PATH,
+    GEMINI_API_KEY,
     GEMINI_MODEL,
     LLM_PROVIDER,
-    NVIDIA_MODEL,
     AMD_API_KEY,
     AMD_MODEL,
-    OPENAI_API_KEY,
-    OPENAI_MODEL,
     QWEN_MODEL,
     RESULT_PAGE_SIZE,
     SMTP_TIMEOUT_SECONDS,
     SQL_PROVIDER_MODELS,
+    SUPPORTED_SQL_PROVIDERS,
 )
 from connectors.connection_diagnostics import diagnose_connection_failure
 from connectors.database_store import DatabaseStore
@@ -78,6 +77,15 @@ from knowledge.processor import (
 )
 from knowledge.store import KnowledgeStore, KnowledgeStoreError
 from metadata.schema_inspector import compact_schema, inspect_sql_database_cached
+from web_api.error_handling import (
+    DEFAULT_USER_ERROR,
+    SAFE_MESSAGES,
+    classify_exception,
+    install_exception_handlers,
+    log_server_error,
+    new_correlation_id,
+    sanitize_user_message,
+)
 from web_api.formatters import format_answer, public_dashboard, public_result, public_schema
 from web_api.currency import converted_rows, presentation_context
 
@@ -194,13 +202,23 @@ class _KnowledgeUploadStreamLimitMiddleware:
                 return
             sent_413 = True
             response_started = True
-            body = json.dumps({"detail": f"Document exceeds the {limit_mb} MB upload limit."}).encode("utf-8")
+            cid = new_correlation_id("req")
+            body = json.dumps({
+                "detail": f"Document exceeds the {limit_mb} MB upload limit.",
+                "error": {
+                    "code": "PAYLOAD_TOO_LARGE",
+                    "category": "validation",
+                    "message": f"Document exceeds the {limit_mb} MB upload limit.",
+                    "correlation_id": cid,
+                },
+            }).encode("utf-8")
             await send({
                 "type": "http.response.start",
                 "status": 413,
                 "headers": [
                     (b"content-type", b"application/json"),
                     (b"content-length", str(len(body)).encode("ascii")),
+                    (b"x-correlation-id", cid.encode("ascii")),
                     (b"x-content-type-options", b"nosniff"),
                     (b"x-frame-options", b"DENY"),
                     (b"cache-control", b"no-store"),
@@ -233,6 +251,7 @@ class _KnowledgeUploadStreamLimitMiddleware:
 
 
 app = FastAPI(title="AI Data Analyst API", version="1.0.0", docs_url=None, redoc_url=None, lifespan=_lifespan)
+install_exception_handlers(app)
 app.add_middleware(_KnowledgeUploadStreamLimitMiddleware)
 app.add_middleware(
     CORSMiddleware,
@@ -245,6 +264,8 @@ app.add_middleware(
 
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
+    correlation_id = new_correlation_id("req")
+    request.state.correlation_id = correlation_id
     if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
         origin = request.headers.get("origin")
         # Same-origin requests are allowed. Cross-origin changes are permitted only
@@ -259,6 +280,7 @@ async def security_headers(request: Request, call_next):
             if request.headers.get("sec-fetch-site", "same-origin") == "cross-site":
                 return Response("Cross-site request rejected", status_code=403)
     response = await call_next(request)
+    response.headers.setdefault("X-Correlation-ID", correlation_id)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "no-referrer"
@@ -442,7 +464,7 @@ class SchemaLayoutInput(BaseModel):
 class Workspace:
     authorization_context: str = "local"
     sql_provider: str = LLM_PROVIDER
-    sql_model: str = NVIDIA_MODEL
+    sql_model: str = AMD_MODEL
     connectors: dict[str, Any] = field(default_factory=dict)
     sheets: dict[str, Any] = field(default_factory=dict)
     agent: DataAgent | None = None
@@ -476,16 +498,35 @@ def workspace(user_id: int) -> Workspace:
         return _workspaces[user_id]
 
 
-def agent_for(ws: Workspace) -> DataAgent:
+def _sync_workspace_provider(ws: Workspace) -> dict:
+    """Always synchronize the workspace's SQL provider with the persisted DB selection."""
+    try:
+        user_id = int(ws.authorization_context)
+    except (TypeError, ValueError):
+        return {"provider": ws.sql_provider, "model": ws.sql_model}
+    try:
+        selection = USERS.sql_selection(user_id)
+    except AuthError:
+        return {"provider": ws.sql_provider, "model": ws.sql_model}
     with ws.state_lock:
-        if ws.agent is None or ws.agent.llm_provider != ws.sql_provider or ws.agent.sql_model != ws.sql_model:
+        if ws.sql_provider != selection["provider"] or ws.sql_model != selection["model"]:
+            ws.sql_provider = selection["provider"]
+            ws.sql_model = selection["model"]
+            ws.agent = None
+    return selection
+
+
+def agent_for(ws: Workspace) -> DataAgent:
+    selection = _sync_workspace_provider(ws)
+    with ws.state_lock:
+        if ws.agent is None or ws.agent.llm_provider != selection["provider"] or ws.agent.sql_model != selection["model"]:
             # Snapshots: an in-flight request keeps a consistent view even if
             # the user connects or removes a source from another tab.
             ws.agent = DataAgent(
                 sql_connectors=dict(ws.connectors),
                 excel_sources=dict(ws.sheets),
-                llm_provider=ws.sql_provider,
-                sql_model=ws.sql_model,
+                llm_provider=selection["provider"],
+                sql_model=selection["model"],
                 authorization_context=ws.authorization_context,
                 knowledge_store=KNOWLEDGE,
             )
@@ -515,9 +556,8 @@ def health():
     return {"status": "ok" if db_status.get("ok") else "degraded", "database": db_status, "models": {
         "sql": {"provider": LLM_PROVIDER, "model": SQL_PROVIDER_MODELS.get(LLM_PROVIDER, "")},
         "schema": QWEN_MODEL,
-    }, "providers": {"nvidia": bool(os.getenv("NVIDIA_API_KEY", "").strip() and NVIDIA_MODEL),
-                   "gemini": bool(os.getenv("GEMINI_API_KEY", "").strip() and GEMINI_MODEL),
-                   "amd": bool(AMD_API_KEY and AMD_MODEL)}}
+    }, "providers": {"amd": bool(AMD_API_KEY and AMD_MODEL),
+                     "gemini": bool((GEMINI_API_KEY or os.getenv("GEMINI_API_KEY", "").strip()) and GEMINI_MODEL)}}
 @app.get("/api/auth/me")
 def whoami(user: dict = Depends(_current_user)):
     return {"user": user}
@@ -589,12 +629,12 @@ def logout(response: Response, session: str | None = Cookie(None, alias=COOKIE))
 @app.get("/api/overview")
 def overview(user: dict = Depends(_current_user)):
     ws = workspace(user["id"])
+    selection = _sync_workspace_provider(ws)
     with ws.state_lock:
         _restore_sheets(ws, user["id"])
         connections = list(ws.connectors.values())
         sheets = list(ws.sheets)
         agent = ws.agent
-        selection = {"provider": ws.sql_provider, "model": ws.sql_model}
     try:
         stats = dict(agent.schema_understanding_status) if agent else {}
     except RuntimeError:  # status dict is being updated by a running worker
@@ -611,11 +651,11 @@ def overview(user: dict = Depends(_current_user)):
         "loaded_sheets": len(sheets), "saved_chats": len(_user_chat_list(user["id"])),
         "provider": selection["provider"], "model": selection["model"],
         "models": {"sql": selection, "schema": QWEN_MODEL},
-        "available_models": SQL_PROVIDER_MODELS,
-        "provider_status": {"nvidia": bool(os.getenv("NVIDIA_API_KEY", "").strip() and SQL_PROVIDER_MODELS["nvidia"]),
-                            "gemini": bool(os.getenv("GEMINI_API_KEY", "").strip() and SQL_PROVIDER_MODELS["gemini"]),
-                            "amd": bool(AMD_API_KEY and AMD_MODEL),
-                            "openai": bool(OPENAI_API_KEY and OPENAI_MODEL)},
+        "available_models": {k: SQL_PROVIDER_MODELS.get(k, "") for k in SUPPORTED_SQL_PROVIDERS},
+        "provider_status": {
+            "amd": bool((AMD_API_KEY or os.getenv("AMD_API_KEY", "").strip()) and SQL_PROVIDER_MODELS.get("amd")),
+            "gemini": bool((GEMINI_API_KEY or os.getenv("GEMINI_API_KEY", "").strip()) and SQL_PROVIDER_MODELS.get("gemini")),
+        },
         "schema_status": stats,
         "sources": [{"id": c.connection_id, "label": c.label, "kind": c.dialect} for c in connections]
                     + [{"id": k, "label": k, "kind": "file"} for k in sheets],
@@ -654,18 +694,15 @@ def model_health(provider: str = Query(default="", min_length=0), user: dict = D
         except ModelGatewayError as exc:
             return {"provider": selected, "configured": exc.category != "configuration",
                     "reachable": False, "error": exc.category}
-    if selected == "openai":
-        from agent.gemini_qwen_pipeline import ModelGatewayError, OpenAIClient
-        try:
-            return {"provider": selected, **OpenAIClient().check_connection()}
-        except ModelGatewayError as exc:
-            return {"provider": selected, "configured": exc.category != "configuration",
-                    "reachable": False, "error": exc.category}
-    if selected not in SQL_PROVIDER_MODELS:
-        raise HTTPException(400, "Unknown AI provider.")
-    return {"provider": selected,
-            "configured": bool(SQL_PROVIDER_MODELS[selected] and os.getenv(f"{selected.upper()}_API_KEY", "").strip()),
-            "reachable": None, "detail": "Connectivity check is only available for AMD Token Lab."}
+    if selected == "gemini":
+        configured = bool(SQL_PROVIDER_MODELS.get("gemini") and (GEMINI_API_KEY or os.getenv("GEMINI_API_KEY", "").strip()))
+        return {
+            "provider": selected,
+            "configured": configured,
+            "reachable": True if configured else False,
+            "model_available": True if configured else False,
+        }
+    raise HTTPException(400, "Unsupported AI provider. Choose AMD Token Lab or Google Gemini.")
 
 
 @app.get("/api/database-types")
@@ -1426,18 +1463,25 @@ def chat_get(chat_id: int, user: dict = Depends(_current_user)):
                 "",
             )
             if prev_user_q:
-                from agent.followup_suggestions import generate_follow_up_suggestions
-                prior_hist = [
-                    {"role": m["role"], "content": m["content"], "result": m.get("result")}
-                    for m in messages[: max(0, idx - 1)][-8:]
-                ]
-                pub_res["follow_up_suggestions"] = generate_follow_up_suggestions(
-                    prev_user_q,
-                    str(msg.get("content") or ""),
-                    raw_result,
-                    schema=cached_schema,
-                    history=prior_hist,
-                )
+                try:
+                    from agent.followup_suggestions import generate_follow_up_suggestions
+                    prior_hist = [
+                        {"role": m["role"], "content": m["content"], "result": m.get("result")}
+                        for m in messages[: max(0, idx - 1)][-8:]
+                    ]
+                    pub_res["follow_up_suggestions"] = generate_follow_up_suggestions(
+                        prev_user_q,
+                        str(msg.get("content") or ""),
+                        raw_result,
+                        schema=cached_schema,
+                        history=prior_hist,
+                    )
+                except Exception as exc:
+                    logging.getLogger("atlas.performance").warning(
+                        "chat_history_followup_generation_failed chat_id=%s error_type=%s",
+                        chat_id,
+                        type(exc).__name__,
+                    )
         serialized.append({
             "id": msg["id"],
             "role": msg["role"],
@@ -1497,10 +1541,14 @@ async def schema_get(
                     else agent.build_schema_context()
                 )
 
+                safe_schema_errors = {
+                    str(source_id): sanitize_user_message(err_msg, SAFE_MESSAGES["SCHEMA_ERROR"])
+                    for source_id, err_msg in (agent.schema_errors or {}).items()
+                }
                 result = {
                     "schema": public_schema(schema),
                     "status": agent.schema_understanding_status,
-                    "errors": agent.schema_errors,
+                    "errors": safe_schema_errors,
                 }
 
                 ws.schema_progress = {
@@ -1588,12 +1636,13 @@ def chat_stop(payload: StopInput, user: dict = Depends(_current_user)):
 
 
 @app.post("/api/chat/ask")
-async def chat_ask(payload: ChatInput, user: dict = Depends(_current_user)):
+async def chat_ask(payload: ChatInput, request: Request, user: dict = Depends(_current_user)):
     """SSE events: progress, answer, error. The model and SQL always run locally.
 
     A stream closes after the answer. The React client reads it incrementally.
     """
     response_started = time.perf_counter()
+    correlation_id = getattr(request.state, "correlation_id", None) or new_correlation_id("req")
     if payload.chat_id is not None:
         _owned_chat(payload.chat_id, user)
     ws = workspace(user["id"])
@@ -1619,7 +1668,16 @@ async def chat_ask(payload: ChatInput, user: dict = Depends(_current_user)):
             loop.call_soon_threadsafe(queue.put_nowait, (event, encoded))
 
     def execute():
+        perf_log = logging.getLogger("atlas.performance")
         budget_token = active_budget.set(request_budget)
+        perf_log.info(
+            "[ATLAS][REQ:%s][REQUEST_RECEIVED] correlation_id=%s chat_id=%s question_chars=%d",
+            request_id,
+            correlation_id,
+            payload.chat_id,
+            len(payload.question),
+        )
+        final_state = "failed"
         try:
             with cancellation_scope(cancel_event):
                 with budgeted_lock(ws.lock, request_budget):
@@ -1629,8 +1687,13 @@ async def chat_ask(payload: ChatInput, user: dict = Depends(_current_user)):
                     with ws.state_lock:
                         has_sources = bool(ws.connectors or ws.sheets)
                     if not has_sources:
-                        send("error", {"message": "Connect a database or upload a file to ask questions."})
+                        send("error", {
+                            "message": "Connect a database or upload a file to ask questions.",
+                            "code": "NO_DATASOURCE",
+                            "correlation_id": correlation_id,
+                        })
                         return
+                    t_ctx = time.perf_counter()
                     chat_id = payload.chat_id or CHATS.create_chat(payload.question[:80], user_id)
                     if payload.chat_id is not None:
                         current = CHATS.get_messages(chat_id, user_id)
@@ -1640,6 +1703,14 @@ async def chat_ask(payload: ChatInput, user: dict = Depends(_current_user)):
                             CHATS.rename_chat(chat_id, payload.question[:80])
                     else:
                         history = []
+                    perf_log.info(
+                        "[ATLAS][REQ:%s][CONVERSATION_CONTEXT_RETRIEVAL] %.3fs correlation_id=%s chat_id=%s history_messages=%d",
+                        request_id,
+                        time.perf_counter() - t_ctx,
+                        correlation_id,
+                        chat_id,
+                        len(history),
+                    )
                     check_cancelled()
                     CHATS.add_message(chat_id, "user", payload.question)
                     agent = agent_for(ws)
@@ -1648,22 +1719,80 @@ async def chat_ask(payload: ChatInput, user: dict = Depends(_current_user)):
                     })
                     try:
                         active_chat_dash = DASHBOARDS.get_latest_for_chat(chat_id, user_id)
+                        available_dashes = DASHBOARDS.list_dashboards(user_id)
                         plan, result, timing = agent.ask(
                             payload.question, history, analysis_scope=str(chat_id), authorization=str(user_id),
                             resume_id=payload.resume_id, mode=payload.analysis_mode,
-                            chat_id=chat_id, request_id=request_id,
-                            dashboard_store=DASHBOARDS, active_dashboard=active_chat_dash)
+                            chat_id=chat_id, request_id=request_id, correlation_id=correlation_id,
+                            dashboard_store=DASHBOARDS, active_dashboard=active_chat_dash,
+                            available_dashboards=available_dashes)
                         check_cancelled()
                         if result.get("error"):
-                            answer = getattr(plan, "answer", "The analysis could not complete.")
-                            CHATS.add_message(chat_id, "assistant", answer, result=result, plan=plan)
-                            send("error", {"chat_id": chat_id, "message": answer, "result": public_result(result),
-                                           "code": (result.get("error") or {}).get("code", "QUERY_WORKFLOW_FAILED")})
+                            err_obj = result.get("error") if isinstance(result.get("error"), dict) else {"message": str(result.get("error"))}
+                            err_code = str(err_obj.get("code") or "QUERY_WORKFLOW_FAILED")
+                            err_stage = str(err_obj.get("stage") or "")
+                            err_category = str(err_obj.get("category") or "analysis")
+                            raw_answer = getattr(plan, "answer", None) or err_obj.get("message") or ""
+                            is_provider_err = (
+                                err_stage == "model_gateway"
+                                or any(k in err_code.lower() or k in err_category.lower() for k in ("model", "provider", "llm", "gateway", "auth", "nvidia", "gemini", "openai", "amd", "qwen"))
+                            )
+                            is_db_err = any(k in err_code.lower() or k in err_category.lower() for k in ("sql", "db", "database", "query"))
+                            fallback_msg = (
+                                SAFE_MESSAGES["AI_PROVIDER_ERROR"]
+                                if is_provider_err
+                                else SAFE_MESSAGES["DATABASE_ERROR"]
+                                if is_db_err
+                                else DEFAULT_USER_ERROR
+                            )
+                            safe_answer = (
+                                SAFE_MESSAGES["AI_PROVIDER_ERROR"]
+                                if is_provider_err
+                                else sanitize_user_message(raw_answer, fallback_msg)
+                            )
+                            log_server_error(
+                                None,
+                                correlation_id=correlation_id,
+                                category=err_category,
+                                code=err_code,
+                                stage=request_budget.current_stage,
+                                provider=ws.sql_provider,
+                                operation="chat_ask",
+                                extra_detail=f"{raw_answer} | {err_obj}",
+                            )
+                            from agent.followup_suggestions import generate_recovery_follow_up_suggestions
+                            recovery_category = "ai_provider" if is_provider_err else "database" if is_db_err else "internal"
+                            recovery_suggestions = generate_recovery_follow_up_suggestions(
+                                payload.question,
+                                error_category=recovery_category,
+                                has_dashboard=bool(active_chat_dash),
+                            )
+                            sanitized_result = {
+                                **result,
+                                "answer": safe_answer,
+                                "description": None,
+                                "follow_up_suggestions": recovery_suggestions,
+                                "error": {"code": err_code, "message": safe_answer, "correlation_id": correlation_id},
+                            }
+                            CHATS.add_message(chat_id, "assistant", safe_answer, result=sanitized_result, plan=plan)
+                            send("error", {
+                                "chat_id": chat_id,
+                                "message": safe_answer,
+                                "result": public_result(sanitized_result),
+                                "follow_up_suggestions": recovery_suggestions,
+                                "code": err_code,
+                                "correlation_id": correlation_id,
+                            })
                             return
                         conversion = result.get("currency_conversion")
                         conversion_limits = []
                         if not conversion and not result.get("dashboard"):
-                            conversion, conversion_limits = presentation_context(result, payload.question, history)
+                            conversion, conversion_limits = presentation_context(
+                                result,
+                                payload.question,
+                                history,
+                                target_currency=result.get("requested_display_currency"),
+                            )
                         if conversion_limits:
                             result["limitations"] = list(dict.fromkeys((result.get("limitations") or []) + conversion_limits))
                         display_result = dict(result)
@@ -1681,14 +1810,33 @@ async def chat_ask(payload: ChatInput, user: dict = Depends(_current_user)):
                         else:
                             answer = format_answer(display_result, payload.question)
                         if not result.get("follow_up_suggestions") and not result.get("error") and not result.get("dashboard"):
-                            from agent.followup_suggestions import generate_follow_up_suggestions
-                            result["follow_up_suggestions"] = generate_follow_up_suggestions(
-                                payload.question,
-                                answer,
-                                display_result,
-                                schema=getattr(agent, "_schema", None),
-                                history=history,
-                            )
+                            t_fu = time.perf_counter()
+                            try:
+                                from agent.followup_suggestions import generate_follow_up_suggestions
+                                result["follow_up_suggestions"] = generate_follow_up_suggestions(
+                                    payload.question,
+                                    answer,
+                                    display_result,
+                                    schema=getattr(agent, "_schema", None),
+                                    history=history,
+                                )
+                                perf_log.info(
+                                    "[ATLAS][REQ:%s][FOLLOWUP_GENERATION] %.3fs correlation_id=%s status=SUCCESS count=%d",
+                                    request_id,
+                                    time.perf_counter() - t_fu,
+                                    correlation_id,
+                                    len(result.get("follow_up_suggestions") or []),
+                                )
+                            except Exception as fu_exc:
+                                # Never let follow-up generation failure break or overwrite a successful answer.
+                                result["follow_up_suggestions"] = []
+                                perf_log.warning(
+                                    "[ATLAS][REQ:%s][FOLLOWUP_GENERATION] %.3fs correlation_id=%s status=FAILED error_type=%s",
+                                    request_id,
+                                    time.perf_counter() - t_fu,
+                                    correlation_id,
+                                    type(fu_exc).__name__,
+                                )
                         elapsed_ms = round((time.perf_counter() - response_started) * 1000)
                         result.setdefault("performance", {})["response_time_ms"] = elapsed_ms
                         check_cancelled()
@@ -1709,83 +1857,134 @@ async def chat_ask(payload: ChatInput, user: dict = Depends(_current_user)):
                                 DASHBOARDS.link_message(str(result["dashboard"]["dashboard_id"]), user_id, chat_id, msg_id)
                             except Exception:
                                 pass
+                        final_state = "completed"
                         send("answer", {"chat_id": chat_id, "message_id": msg_id,
                                         "answer": answer, "result": public_result(result)})
                     except CancelledGeneration:
+                        final_state = "cancelled"
                         send("cancelled", {})
                     except BudgetExceeded as exc:
-                        send("error", {"chat_id": chat_id, "message": str(exc), "code": exc.code,
-                                       "stage": exc.stage or request_budget.failure_stage,
-                                       "remaining_budget": request_budget.remaining if request_budget.timeout_seconds is not None else None})
-                    
+                        stage = exc.stage or request_budget.failure_stage or request_budget.current_stage
+                        safe_msg = sanitize_user_message(str(exc), SAFE_MESSAGES["ANALYSIS_TIMEOUT"])
+                        log_server_error(
+                            exc,
+                            correlation_id=correlation_id,
+                            category="timeout",
+                            code=exc.code,
+                            stage=stage,
+                            provider=ws.sql_provider,
+                            operation="chat_ask",
+                        )
+                        from agent.followup_suggestions import generate_recovery_follow_up_suggestions
+                        recovery = generate_recovery_follow_up_suggestions(payload.question, error_category="timeout")
+                        send("error", {
+                            "chat_id": chat_id,
+                            "message": safe_msg,
+                            "code": exc.code,
+                            "stage": stage,
+                            "correlation_id": correlation_id,
+                            "follow_up_suggestions": recovery,
+                            "remaining_budget": request_budget.remaining if request_budget.timeout_seconds is not None else None,
+                        })
                     except Exception as exc:
                         if cancel_event.is_set():
+                            final_state = "cancelled"
                             send("cancelled", {})
                         else:
-
-                            logger = logging.getLogger(__name__)
-                            error_type = type(exc).__name__
-                            error_id = uuid4().hex[:10]
-
-                            # Always record the error type and reference.
-                            # Do not expose raw SQL or credentials to the UI.
-                            logger.error(
-                                "Atlas AI request failed | id=%s | type=%s",
-                                error_id,
-                                error_type,
+                            stage = request_budget.current_stage or "analysis"
+                            sanitized = classify_exception(exc, correlation_id=correlation_id, stage=stage)
+                            log_server_error(
+                                exc,
+                                correlation_id=sanitized.correlation_id,
+                                category=sanitized.category,
+                                code=sanitized.code,
+                                stage=stage,
+                                provider=getattr(exc, "provider", None) or ws.sql_provider,
+                                operation="chat_ask",
                             )
-
-                            # Enable only for local debugging:
-                            # ATLAS_DEBUG_ERRORS=1
-                            # Tracebacks can contain SQL and data values.
-                            if os.getenv("ATLAS_DEBUG_ERRORS") == "1":
-                                logger.exception(
-                                    "Atlas AI diagnostic traceback | id=%s",
-                                    error_id,
-                                )
-
-                            if isinstance(exc, UnboundLocalError):
-                                explanation = (
-                                    "An internal query-processing error occurred."
-                                )
-                            elif isinstance(exc, (ValueError, KeyError)):
-                                explanation = (
-                                    "The query plan could not be validated "
-                                    "against the available data."
-                                )
-                            else:
-                                explanation = (
-                                    "The analysis failed during planning "
-                                    "or execution. Check the backend error log."
-                                )
-
-                            explanation += f" Reference: {error_id}"
-
+                            from agent.followup_suggestions import generate_recovery_follow_up_suggestions
+                            recovery = generate_recovery_follow_up_suggestions(payload.question, error_category=sanitized.category)
+                            err_result = {
+                                "rows": [],
+                                "columns": [],
+                                "row_count": 0,
+                                "follow_up_suggestions": recovery,
+                                "error": {"code": sanitized.code, "message": sanitized.message, "correlation_id": sanitized.correlation_id},
+                            }
                             CHATS.add_message(
                                 chat_id,
                                 "assistant",
-                                "⚠️ " + explanation,
+                                "⚠️ " + sanitized.message,
+                                result=err_result,
                             )
                             send(
                                 "error",
                                 {
                                     "chat_id": chat_id,
-                                    "message": explanation,
+                                    "message": sanitized.message,
+                                    "code": sanitized.code,
+                                    "correlation_id": sanitized.correlation_id,
+                                    "follow_up_suggestions": recovery,
+                                    "result": public_result(err_result),
                                 },
                             )
 
                     finally:
                         agent.activity_callback = None
         except CancelledGeneration:
+            final_state = "cancelled"
             send("cancelled", {})
         except BudgetExceeded as exc:
-            send("error", {"chat_id": payload.chat_id, "message": str(exc), "code": exc.code,
-                           "stage": exc.stage or request_budget.failure_stage,
-                           "remaining_budget": request_budget.remaining if request_budget.timeout_seconds is not None else None})
+            stage = exc.stage or request_budget.failure_stage or request_budget.current_stage
+            safe_msg = sanitize_user_message(str(exc), SAFE_MESSAGES["ANALYSIS_TIMEOUT"])
+            log_server_error(
+                exc,
+                correlation_id=correlation_id,
+                category="timeout",
+                code=exc.code,
+                stage=stage,
+                provider=ws.sql_provider,
+                operation="chat_ask",
+            )
+            from agent.followup_suggestions import generate_recovery_follow_up_suggestions
+            recovery = generate_recovery_follow_up_suggestions(payload.question, error_category="timeout")
+            send("error", {
+                "chat_id": payload.chat_id,
+                "message": safe_msg,
+                "code": exc.code,
+                "stage": stage,
+                "correlation_id": correlation_id,
+                "follow_up_suggestions": recovery,
+                "remaining_budget": request_budget.remaining if request_budget.timeout_seconds is not None else None,
+            })
         except Exception as exc:
-            logging.getLogger(__name__).error("chat_worker_failed error_type=%s", type(exc).__name__)
-            send("error", {"chat_id": payload.chat_id, "message": "The request could not complete.", "code": "REQUEST_FAILED"})
+            sanitized = classify_exception(exc, correlation_id=correlation_id, stage=request_budget.current_stage or "chat_worker")
+            log_server_error(
+                exc,
+                correlation_id=sanitized.correlation_id,
+                category=sanitized.category,
+                code=sanitized.code,
+                stage=request_budget.current_stage or "chat_worker",
+                provider=getattr(exc, "provider", None) or ws.sql_provider,
+                operation="chat_ask",
+            )
+            from agent.followup_suggestions import generate_recovery_follow_up_suggestions
+            recovery = generate_recovery_follow_up_suggestions(payload.question, error_category=sanitized.category)
+            send("error", {
+                "chat_id": payload.chat_id,
+                "message": sanitized.message,
+                "code": sanitized.code,
+                "correlation_id": sanitized.correlation_id,
+                "follow_up_suggestions": recovery,
+            })
         finally:
+            perf_log.info(
+                "[ATLAS][REQ:%s][RESPONSE_COMPLETION] %.3fs correlation_id=%s state=%s",
+                request_id,
+                time.perf_counter() - response_started,
+                correlation_id,
+                final_state,
+            )
             active_budget.reset(budget_token)
             with ws.active_lock:
                 ws.active_requests.pop(request_id, None)
@@ -1801,8 +2000,25 @@ async def chat_ask(payload: ChatInput, user: dict = Depends(_current_user)):
                 except asyncio.TimeoutError:
                     if request_budget.remaining <= 0:
                         cancel_event.set()
-                        data = json.dumps({"chat_id": payload.chat_id, "message": "The request deadline expired. Pending work was cancelled.",
-                                           "code": "ANALYSIS_DEADLINE", "stage": request_budget.failure_stage or request_budget.current_stage, "remaining_budget": 0})
+                        stage = request_budget.failure_stage or request_budget.current_stage
+                        log_server_error(
+                            None,
+                            correlation_id=correlation_id,
+                            category="timeout",
+                            code="ANALYSIS_DEADLINE",
+                            stage=stage,
+                            provider=ws.sql_provider,
+                            operation="chat_ask_stream_timeout",
+                            extra_detail="SSE stream deadline expired",
+                        )
+                        data = json.dumps({
+                            "chat_id": payload.chat_id,
+                            "message": SAFE_MESSAGES["ANALYSIS_TIMEOUT"],
+                            "code": "ANALYSIS_DEADLINE",
+                            "stage": stage,
+                            "correlation_id": correlation_id,
+                            "remaining_budget": 0,
+                        })
                         yield f"event: error\ndata: {data}\n\n"
                         break
                     yield ": heartbeat\n\n"
@@ -1821,7 +2037,11 @@ async def chat_ask(payload: ChatInput, user: dict = Depends(_current_user)):
             if not task.done():
                 cancel_event.set()
 
-    return StreamingResponse(events(), media_type="text/event-stream", headers={"X-Accel-Buffering": "no"})
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={"X-Accel-Buffering": "no", "X-Correlation-ID": correlation_id},
+    )
 
 
 @app.get("/api/results/{result_id}")
@@ -2121,8 +2341,9 @@ def dashboard_export(
     import io as _io
     from web_api.currency import converted_rows as _conv_rows, presentation_context as _pres_ctx
 
+    from config import ATLAS_DEFAULT_CURRENCY
     pref = DASHBOARDS.get_user_currency_preference(dashboard_id, user["id"])
-    target_curr = pref.get("display_currency") if converted else None
+    target_curr = (pref.get("display_currency") or ATLAS_DEFAULT_CURRENCY) if converted else None
     rate_date = pref.get("rate_date") if converted else None
 
     buf = _io.StringIO(newline="")

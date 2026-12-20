@@ -14,6 +14,7 @@ import re
 from typing import Any, Callable
 
 from config import ATLAS_DEFAULT_CURRENCY
+from web_api.error_handling import DEFAULT_USER_ERROR, SAFE_MESSAGES, sanitize_user_message
 
 _LOG = logging.getLogger("atlas.performance")
 
@@ -33,7 +34,7 @@ _QUALIFIED_MONETARY_VALUE = re.compile(
     re.I,
 )
 _MONETARY_SALES = re.compile(
-    r"^(?:total\s+sales?|net\s+sales?|gross\s+sales?|average\s+sales?|avg\s+sales?|sales?\s+revenue|sales?\s+amount|sales?\s+value|sales)$",
+    r"^(?:total\s+sales?|net\s+sales?|gross\s+sales?|average\s+sales?|avg\s+sales?|sales?\s+revenue|sales?\s+amount|sales?\s+value|sales)(?:\s+(?:inr|usd|eur|gbp|jpy|aed|aud|cad|sgd|chf))?$",
     re.I,
 )
 _FINANCIAL = re.compile(
@@ -1545,7 +1546,11 @@ def public_dashboard(dashboard: dict | None) -> dict | None:
             "currency_conversion": w.get("currency_conversion"),
             "limitations": list(w.get("limitations") or []),
             "status": str(w.get("status") or "ready"),
-            "error": w.get("error"),
+            "error": (
+                sanitize_user_message(w.get("error"), SAFE_MESSAGES["DATABASE_ERROR"])
+                if w.get("error") is not None
+                else None
+            ),
             "snapshot_expired": bool(w.get("snapshot_expired", False)),
             "affected_filter_ids": list(w.get("affected_filter_ids") or []),
             "updated_at": w.get("updated_at"),
@@ -1620,11 +1625,22 @@ def public_result(result: dict | None) -> dict | None:
         is_parameterized = False
         standalone_executable = False
         conversion_note = None
+    has_error = bool(result.get("error"))
+    safe_answer = (
+        sanitize_user_message(result.get("answer"), DEFAULT_USER_ERROR)
+        if has_error and result.get("answer") is not None
+        else result.get("answer")
+    )
+    safe_description = (
+        None
+        if has_error
+        else result.get("description")
+    )
     payload = {
         "rows": result.get("rows") or [],
         "columns": result.get("columns") or [],
-        "answer": result.get("answer"),
-        "description": result.get("description"),
+        "answer": safe_answer,
+        "description": safe_description,
         "row_count": result.get("row_count", len(result.get("rows") or [])),
         "truncated": bool(result.get("truncated")),
         "total_row_count": result.get("total_row_count", result.get("row_count", 0)),

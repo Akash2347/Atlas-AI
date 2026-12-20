@@ -26,7 +26,9 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { api, type Chat, type ModelSelection, type Overview, type User } from '../lib/api';
+import { toast } from 'sonner';
+import { type Chat, type ModelSelection, type Overview, type User } from '../lib/api';
+import { sanitizeErrorMessage } from '../lib/errorSanitizer';
 import { cn, initials } from '../lib/utils';
 import { Badge, Button } from './UI';
 import SchemaSidebar from './SchemaSidebar';
@@ -112,7 +114,6 @@ export default function Layout({
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
   const [modelBusy, setModelBusy] = useState(false);
-  const [openAIModels, setOpenAIModels] = useState<string[]>([]);
   const [sourceMenuOpen, setSourceMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -124,16 +125,12 @@ export default function Layout({
   const notifMenuRef = useRef<HTMLDivElement>(null);
   const profileMenuRef = useRef<HTMLDivElement>(null);
 
-  const selectedProvider = overview?.provider ?? 'nvidia';
-  const selectedModel = overview?.model ?? 'z-ai/glm-5.3';
+  const selectedProvider = overview?.provider ?? 'amd';
+  const selectedModel = overview?.model ?? overview?.available_models?.amd ?? 'DeepSeek-V4.1-Flash';
   const modelLabel =
-    selectedProvider === 'nvidia'
-      ? 'GLM-5.3'
-      : selectedProvider === 'amd'
-        ? selectedModel || 'AMD Token Lab'
-        : selectedProvider === 'openai'
-          ? selectedModel || 'OpenAI'
-          : 'Gemini 3.6 Flash';
+    selectedProvider === 'amd'
+      ? selectedModel || 'AMD Token Lab'
+      : selectedModel || 'Google Gemini';
 
   const connectedSources = overview?.sources ?? [];
   const activeSource = connectedSources.find(s => s.id === activeSourceId);
@@ -163,14 +160,6 @@ export default function Layout({
     };
   }, []);
 
-  useEffect(() => {
-    if (!modelOpen || !overview?.provider_status?.openai) return;
-    void api
-      .modelHealth('openai')
-      .then(result => setOpenAIModels(result.models ?? []))
-      .catch(() => setOpenAIModels([]));
-  }, [modelOpen, overview?.provider_status?.openai]);
-
   const chooseModel = async (selection: ModelSelection) => {
     if (
       (selection.provider === selectedProvider && selection.model === selectedModel) ||
@@ -182,6 +171,8 @@ export default function Layout({
     try {
       await onModelChange(selection);
       setModelOpen(false);
+    } catch (err) {
+      toast.error(sanitizeErrorMessage(err, 'ai_provider'));
     } finally {
       setModelBusy(false);
     }
@@ -195,35 +186,19 @@ export default function Layout({
     note: string;
   }> = [
     {
-      provider: 'nvidia',
-      model: overview?.available_models?.nvidia ?? 'z-ai/glm-5.3',
-      providerLabel: 'NVIDIA NIM',
-      label: 'GLM-5.3',
-      note: 'Primary SQL model',
+      provider: 'amd',
+      model: overview?.available_models?.amd ?? 'DeepSeek-V4.1-Flash',
+      providerLabel: 'AMD Token Lab',
+      label: overview?.available_models?.amd || 'DeepSeek-V4.1-Flash',
+      note: overview?.provider_status?.amd ? 'Configured' : 'Missing API key or model',
     },
     {
       provider: 'gemini',
-      model: overview?.available_models?.gemini ?? 'gemini-3.6-flash',
+      model: overview?.available_models?.gemini ?? '',
       providerLabel: 'Google Gemini',
-      label: 'Gemini 3.6 Flash',
-      note: 'Alternative provider',
+      label: overview?.available_models?.gemini || 'Model not configured',
+      note: overview?.provider_status?.gemini ? 'Configured' : 'Missing API key or model',
     },
-    {
-      provider: 'amd',
-      model: overview?.available_models?.amd ?? '',
-      providerLabel: 'AMD Token Lab',
-      label: overview?.available_models?.amd || 'Model not configured',
-      note: overview?.provider_status?.amd ? 'Configured' : 'Missing API key or model',
-    },
-    ...(openAIModels.length ? openAIModels : [overview?.available_models?.openai ?? ''])
-      .filter(Boolean)
-      .map(model => ({
-        provider: 'openai' as const,
-        model,
-        providerLabel: 'OpenAI',
-        label: model,
-        note: overview?.provider_status?.openai ? 'Configured' : 'Missing API key or model',
-      })),
   ];
 
   const navigate = (to: Page) => {

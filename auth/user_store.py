@@ -12,7 +12,7 @@ import sqlite3
 from argon2 import PasswordHasher, Type
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
 
-from config import DB_PATH, LLM_PROVIDER, NVIDIA_MODEL, SQL_PROVIDER_MODELS
+from config import AMD_MODEL, DB_PATH, LLM_PROVIDER, SQL_PROVIDER_MODELS, SUPPORTED_SQL_PROVIDERS
 from db.engine import DBIntegrityError, connect as db_connect, ensure_schema
 
 EMAIL_RE = re.compile(r"^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]{2,}$")
@@ -102,10 +102,10 @@ class UserStore:
             if connection.dialect_name == "sqlite":
                 columns = {row[1] for row in connection.execute("PRAGMA table_info(users)")}
                 if "sql_provider" not in columns:
-                    connection.execute("ALTER TABLE users ADD COLUMN sql_provider TEXT NOT NULL DEFAULT 'nvidia'")
+                    connection.execute("ALTER TABLE users ADD COLUMN sql_provider TEXT NOT NULL DEFAULT 'amd'")
                 if "sql_model" not in columns:
                     connection.execute("ALTER TABLE users ADD COLUMN sql_model TEXT")
-                    connection.execute("UPDATE users SET sql_model = ? WHERE sql_model IS NULL", (NVIDIA_MODEL,))
+                    connection.execute("UPDATE users SET sql_model = ? WHERE sql_model IS NULL", (AMD_MODEL,))
                 if "role" not in columns:
                     connection.execute("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'analyst'")
 
@@ -151,8 +151,8 @@ class UserStore:
                         hash_password(password),
                         role,
                         datetime.now().isoformat(),
-                        LLM_PROVIDER if LLM_PROVIDER in SQL_PROVIDER_MODELS else "nvidia",
-                        SQL_PROVIDER_MODELS.get(LLM_PROVIDER) or NVIDIA_MODEL,
+                        LLM_PROVIDER if LLM_PROVIDER in SUPPORTED_SQL_PROVIDERS else "amd",
+                        SQL_PROVIDER_MODELS.get(LLM_PROVIDER if LLM_PROVIDER in SUPPORTED_SQL_PROVIDERS else "amd") or AMD_MODEL,
                     ),
                 )
                 user_id = cursor.lastrowid
@@ -231,19 +231,40 @@ class UserStore:
     def sql_selection(self, user_id: int) -> dict:
         with self._connect() as connection:
             row = connection.execute("SELECT sql_provider, sql_model FROM users WHERE id = ?", (user_id,)).fetchone()
-        if not row:
-            raise AuthError("Please sign in again.")
-        return {"provider": row["sql_provider"], "model": row["sql_model"]}
+            if not row:
+                raise AuthError("Please sign in again.")
+            provider = str(row["sql_provider"] or "").strip().lower()
+            model = str(row["sql_model"] or "").strip()
+            if provider not in SUPPORTED_SQL_PROVIDERS:
+                # Migrate obsolete persisted provider selections (e.g. nvidia/openai) to configured default.
+                provider = LLM_PROVIDER if LLM_PROVIDER in SUPPORTED_SQL_PROVIDERS else "amd"
+                model = SQL_PROVIDER_MODELS.get(provider) or AMD_MODEL
+                connection.execute(
+                    "UPDATE users SET sql_provider = ?, sql_model = ? WHERE id = ?",
+                    (provider, model, user_id),
+                )
+            elif not model:
+                model = SQL_PROVIDER_MODELS.get(provider) or (AMD_MODEL if provider == "amd" else "")
+                if model:
+                    connection.execute(
+                        "UPDATE users SET sql_model = ? WHERE id = ?",
+                        (model, user_id),
+                    )
+        return {"provider": provider, "model": model}
 
     def set_sql_selection(self, user_id: int, provider: str, model: str) -> dict:
-        expected = SQL_PROVIDER_MODELS.get(provider)
-        if not expected or model != expected:
+        norm_provider = str(provider or "").strip().lower()
+        norm_model = str(model or "").strip()
+        if norm_provider not in SUPPORTED_SQL_PROVIDERS:
+            raise AuthError("Unsupported AI provider. Choose AMD Token Lab or Google Gemini.")
+        expected = SQL_PROVIDER_MODELS.get(norm_provider)
+        if not expected or norm_model != expected:
             raise AuthError("That AI model selection is not available.")
         with self._connect() as connection:
             updated = connection.execute(
                 "UPDATE users SET sql_provider = ?, sql_model = ? WHERE id = ?",
-                (provider, model, user_id),
+                (norm_provider, norm_model, user_id),
             ).rowcount
         if not updated:
             raise AuthError("Please sign in again.")
-        return {"provider": provider, "model": model}
+        return {"provider": norm_provider, "model": norm_model}

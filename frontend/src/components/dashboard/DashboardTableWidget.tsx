@@ -11,6 +11,15 @@ type Props = {
 export default function DashboardTableWidget({ widget, onDrilldown }: Props) {
   const rows = widget.display_rows ?? widget.rows ?? [];
   const columns = widget.columns?.length ? widget.columns : rows[0] ? Object.keys(rows[0]) : [];
+  const isConverted = Boolean(
+    widget.currency_conversion?.conversions &&
+      Object.values(widget.currency_conversion.conversions).some(
+        c => c.provider && c.provider !== 'identity',
+      ),
+  );
+  const conversionUnavailable = Boolean(
+    (widget.limitations ?? []).some(lim => /conversion|exchange rate/i.test(lim)),
+  );
   const [sort, setSort] = useState<{ key: string; desc: boolean } | null>(null);
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
@@ -76,7 +85,7 @@ export default function DashboardTableWidget({ widget, onDrilldown }: Props) {
                     onClick={() => toggleSort(col)}
                     className="inline-flex items-center gap-1 hover:text-[#172421] dark:hover:text-[#F2F4F5]"
                   >
-                    <span>{formatMetricLabel(col, widget.column_semantics?.[col])}</span>
+                    <span>{formatMetricLabel(col, widget.column_semantics?.[col], isConverted)}</span>
                     {sort?.key === col ? (
                       sort.desc ? <ArrowDown size={11} /> : <ArrowUp size={11} />
                     ) : (
@@ -126,6 +135,15 @@ export default function DashboardTableWidget({ widget, onDrilldown }: Props) {
           </tbody>
         </table>
       </div>
+
+      {conversionUnavailable && (
+        <div
+          role="status"
+          className="rounded-lg border border-[#EAD5A7] bg-[#FDF6E7] px-2.5 py-1.5 text-[11px] text-[#8E6420] dark:border-[#D6A85C]/35 dark:bg-[#D6A85C]/12 dark:text-[#EAD5A7]"
+        >
+          Exchange-rate conversion unavailable; original source currency values are displayed.
+        </div>
+      )}
 
       {totalPages > 1 && (
         <div className="flex items-center justify-between text-[11px] text-[#687873] dark:text-[#A3AAAD]">

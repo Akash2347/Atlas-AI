@@ -26,6 +26,7 @@ import type {
   KnowledgeOverview,
 } from '../lib/api';
 import { api } from '../lib/api';
+import { sanitizeErrorMessage } from '../lib/errorSanitizer';
 import { Badge, Button, Input, Loading } from './UI';
 
 type Props = {
@@ -141,7 +142,7 @@ export default function DatabaseConfigModal({
       const data = await api.databaseKnowledge(db.id);
       setKnowledge(data);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unable to load database knowledge');
+      toast.error(sanitizeErrorMessage(err, 'database'));
     } finally {
       setKnowledgeLoading(false);
     }
@@ -182,7 +183,7 @@ export default function DatabaseConfigModal({
       setTestResult({ ok: true, message: res.message || 'Connection verified.' });
       toast.success('Connection test succeeded');
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Connection test failed';
+      const msg = sanitizeErrorMessage(err, 'database_connection');
       setTestResult({ ok: false, message: msg });
       toast.error(msg);
     } finally {
@@ -209,13 +210,17 @@ export default function DatabaseConfigModal({
       if (res.target_changed) {
         toast.warning('Database target changed. Existing documentation has been marked for revalidation.');
       } else {
-        toast.success(res.warning || 'Database connection updated');
+        toast.success(
+          res.warning
+            ? sanitizeErrorMessage(res.warning, 'database_connection')
+            : 'Database connection updated',
+        );
       }
       setForm(prev => ({ ...prev, password: '' }));
       onSaved();
       await loadKnowledge();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not update database connection');
+      toast.error(sanitizeErrorMessage(err, 'database_connection'));
     } finally {
       setSaving(false);
     }
@@ -239,9 +244,9 @@ export default function DatabaseConfigModal({
       for (const file of list) {
         const res = await api.uploadKnowledgeDocument(db.id, file);
         if (res.rejected) {
-          const msg =
-            res.error ||
-            'This document does not match the connected database or does not contain enough verifiable schema information. Please upload the correct database documentation containing relevant table and column information.';
+          const msg = res.error
+            ? sanitizeErrorMessage(res.error, 'upload')
+            : 'This document does not match the connected database or does not contain enough verifiable schema information. Please upload the correct database documentation containing relevant table and column information.';
           setUploadAlert({ tone: 'error', message: msg });
           toast.error(msg);
         } else if (res.awaiting_confirmation) {
@@ -259,7 +264,7 @@ export default function DatabaseConfigModal({
       await loadKnowledge();
       onSaved();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Document upload failed';
+      const msg = sanitizeErrorMessage(err, 'upload');
       setUploadAlert({ tone: 'error', message: msg });
       toast.error(msg);
     } finally {
@@ -284,7 +289,10 @@ export default function DatabaseConfigModal({
     try {
       const res = await api.replaceKnowledgeDocument(db.id, replaceTarget.id, file);
       if (res.rejected) {
-        const msg = `${res.error || 'Replacement document did not match this database.'} Previous valid document and knowledge remain active.`;
+        const safeErr = res.error
+          ? sanitizeErrorMessage(res.error, 'upload')
+          : 'Replacement document did not match this database.';
+        const msg = `${safeErr} Previous valid document and knowledge remain active.`;
         setUploadAlert({ tone: 'error', message: msg });
         toast.error(msg);
       } else if (res.awaiting_confirmation) {
@@ -301,7 +309,7 @@ export default function DatabaseConfigModal({
       await loadKnowledge();
       onSaved();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Replacement failed; previous version retained.';
+      const msg = sanitizeErrorMessage(err, 'upload');
       setUploadAlert({ tone: 'error', message: msg });
       toast.error(msg);
     } finally {
@@ -321,7 +329,7 @@ export default function DatabaseConfigModal({
       await loadKnowledge();
       onSaved();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unable to confirm partial document');
+      toast.error(sanitizeErrorMessage(err, 'upload'));
     } finally {
       setBusyAction(null);
     }
@@ -340,7 +348,7 @@ export default function DatabaseConfigModal({
       await loadKnowledge();
       onSaved();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unable to discard document');
+      toast.error(sanitizeErrorMessage(err, 'upload'));
     } finally {
       setBusyAction(null);
     }
@@ -357,7 +365,7 @@ export default function DatabaseConfigModal({
       const detail = await api.knowledgeDocumentDetail(db.id, docId);
       setInspectDetail(detail);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to load document inspection details.';
+      const msg = sanitizeErrorMessage(err, 'database');
       setInspectError(msg);
       toast.error(msg);
     } finally {
@@ -381,7 +389,7 @@ export default function DatabaseConfigModal({
       await loadKnowledge();
       onSaved();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to remove source document.';
+      const msg = sanitizeErrorMessage(err, 'upload');
       setUploadAlert({ tone: 'error', message: msg });
       toast.error(msg);
     } finally {
@@ -405,7 +413,7 @@ export default function DatabaseConfigModal({
       await loadKnowledge();
       onSaved();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to delete learned knowledge.';
+      const msg = sanitizeErrorMessage(err, 'upload');
       setUploadAlert({ tone: 'error', message: msg });
       toast.error(msg);
     } finally {

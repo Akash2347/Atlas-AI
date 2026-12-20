@@ -20,6 +20,7 @@ DashboardIntentType = Literal[
     "dashboard_refresh",
     "dashboard_retrieve",
     "dashboard_explain",
+    "dashboard_analysis",
     "dashboard_discussion",
     "ordinary_chart_or_table",
     "ordinary_analysis",
@@ -27,13 +28,42 @@ DashboardIntentType = Literal[
 
 _DASHBOARD_NOUN = re.compile(r"\bdashboards?\b", re.I)
 
-# General educational / conceptual / definitional questions about dashboards.
+# General educational / conceptual / definitional questions strictly ABOUT the concept of BI dashboards.
+# Never match analytical questions like "What are the top contributors in <X> Dashboard?".
 _DISCUSSION_PATTERNS = (
-    re.compile(r"^\s*(?:what\s+(?:is|are)|define|meaning\s+of|explain\s+(?:what|how|why)|how\s+(?:do|does|should|can)\s+(?:a\s+|an\s+|bi\s+)?dashboards?\b)", re.I),
-    re.compile(r"^\s*(?:tell\s+me\s+about|describe|compare|difference\s+between|pros\s+and\s+cons\s+of|best\s+practices\s+for)\b.*\bdashboards?\b", re.I),
-    re.compile(r"\bhow\s+dashboards?\s+work\b", re.I),
+    re.compile(
+        r"^\s*(?:what\s+(?:is|are)\s+(?:a\s+|an\s+|the\s+)?(?:bi\s+|business\s+intelligence\s+|analytics?\s+)?dashboards?"
+        r"(?:\s+(?:used\s+for|good\s+for|in\s+bi|for))?\s*[.?!]*$|"
+        r"(?:define|meaning\s+of)\s+(?:a\s+|an\s+)?(?:bi\s+)?dashboards?\b|"
+        r"explain\s+(?:what\s+(?:a\s+|an\s+)?(?:bi\s+)?dashboards?\s+(?:is|are)|how\s+(?:a\s+|an\s+|bi\s+)?dashboards?\s+work)|"
+        r"how\s+(?:do|does|should|can)\s+(?:a\s+|an\s+|bi\s+)?dashboards?\s+(?:work|help|be\s+used)\b)",
+        re.I,
+    ),
+    re.compile(
+        r"^\s*(?:tell\s+me\s+about|describe|pros\s+and\s+cons\s+of|best\s+practices\s+for)\s+(?:a\s+|an\s+|bi\s+)?dashboards?\s*[.?!]*$",
+        re.I,
+    ),
+    re.compile(
+        r"^\s*(?:compare|difference\s+between)\s+(?:a\s+|an\s+)?(?:bi\s+)?dashboards?\s+(?:and|vs\.?|versus)\s+(?:a\s+|an\s+)?(?:reports?|charts?|tables?)\b",
+        re.I,
+    ),
+    re.compile(r"\bhow\s+(?:bi\s+)?dashboards?\s+work\b", re.I),
     re.compile(r"\bwhat\s+makes\s+(?:a\s+)?good\s+(?:bi\s+)?dashboard\b", re.I),
     re.compile(r"\bdashboard\s+vs\.?\s+(?:report|chart|table)\b", re.I),
+)
+
+# Analytical data questions that reference an existing dashboard (e.g. "What are the top contributors in <Dashboard>?").
+_DASHBOARD_ANALYTICAL_QUERY = re.compile(
+    r"\b(?:top|bottom|highest|lowest|largest|smallest|most|least|best|worst|contributors?|leaders?|"
+    r"breakdown|break\s+down|distribution|share|percentage|percent|total|sum|average|avg|count|how\s+many|how\s+much|"
+    r"compare|comparison|versus|vs\.?|rank|ranking|trend|over\s+time|by\s+\w+|which\s+\w+|what\s+(?:are|is)\s+the\s+(?:top|main|key|total|highest|lowest|largest|biggest))\b",
+    re.I,
+)
+
+# Extracts a named dashboard reference like "in Real Estate Sales & Cancellations Dashboard (USD)".
+_NAMED_DASHBOARD_REF = re.compile(
+    r"\b(?:in|from|on|of|for|about|within)\s+(?:the\s+|my\s+)?([A-Za-z0-9][A-Za-z0-9\s&/,\-()]{1,100}?\bdashboards?(?:\s*\([A-Za-z0-9\s\-]{1,16}\))?)",
+    re.I,
 )
 
 # Explicit verbs / frames indicating dashboard creation.
@@ -254,12 +284,80 @@ def _question_overlaps_dashboard_widgets(text: str, dash_ctx: dict[str, Any] | N
     return bool(overlap & {"sale", "revenue", "profit", "booking", "cost", "order", "ticket", "margin"})
 
 
+def _title_tokens(text: str) -> set[str]:
+    stop = {"the", "a", "an", "my", "this", "that", "dashboard", "dashboards", "bi", "in", "of", "for", "on", "and", "usd", "inr", "eur", "gbp", "aed"}
+    return {t for t in re.findall(r"[a-z0-9]+", (text or "").casefold()) if len(t) >= 2 and t not in stop}
+
+
+def resolve_referenced_dashboard(
+    question: str,
+    available_dashboards: list[dict[str, Any]] | None = None,
+    active_dashboard: dict[str, Any] | None = None,
+) -> tuple[dict[str, Any] | None, str | None]:
+    """Dynamically match a dashboard referenced by name in the user's question.
+
+    Returns (matched_dashboard, unresolved_reference_name). Never hardcodes dashboard names.
+    """
+    text = (question or "").strip()
+    candidates: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    for item in [active_dashboard, *(available_dashboards or [])]:
+        if isinstance(item, dict) and item.get("dashboard_id"):
+            did = str(item["dashboard_id"])
+            if did not in seen_ids:
+                seen_ids.add(did)
+                candidates.append(item)
+
+    if not text:
+        return None, None
+
+    q_norm = re.sub(r"\s+", " ", text.casefold())
+    best: dict[str, Any] | None = None
+    best_score = 0.0
+
+    for cand in candidates:
+        title = str(cand.get("title") or "").strip()
+        if not title:
+            continue
+        t_norm = re.sub(r"\s+", " ", title.casefold())
+        # Exact (case-insensitive) title containment (ignoring optional currency suffix like "(USD)")
+        t_base = re.sub(r"\s*\([a-z]{3}\)\s*$", "", t_norm).strip()
+        if t_norm in q_norm or (len(t_base) >= 5 and t_base in q_norm):
+            score = 1.0 + len(t_base) / 200.0
+            if score > best_score:
+                best_score = score
+                best = cand
+            continue
+        t_toks = _title_tokens(title)
+        q_toks = _title_tokens(text)
+        if t_toks and q_toks:
+            overlap = t_toks & q_toks
+            coverage = len(overlap) / len(t_toks)
+            if len(overlap) >= 2 and coverage >= 0.6:
+                if coverage > best_score:
+                    best_score = coverage
+                    best = cand
+
+    if best is not None:
+        return best, None
+
+    # Check if the user explicitly named a specific dashboard that does not match any stored dashboard
+    named_match = _NAMED_DASHBOARD_REF.search(text)
+    if named_match:
+        ref = named_match.group(1).strip(" ?.!,'\"")
+        if _title_tokens(ref):
+            return None, ref
+    return None, None
+
+
 @dataclass(frozen=True)
 class DashboardIntentResult:
     intent: DashboardIntentType
     confidence: float
     reason: str
     target_dashboard_id: str | None = None
+    target_dashboard_title: str | None = None
+    unresolved_dashboard_reference: str | None = None
     modification_action: str | None = None
     requested_chart_type: str | None = None
     requested_currency: str | None = None
@@ -281,12 +379,14 @@ def classify_dashboard_intent(
     history: list[dict] | None = None,
     *,
     active_dashboard: dict[str, Any] | None = None,
+    available_dashboards: list[dict[str, Any]] | None = None,
 ) -> DashboardIntentResult:
     """Strictly classify whether a user message targets the BI dashboard workflow.
 
-    Never invokes an LLM. Ordinary analytical questions, single chart/table
-    requests, and general discussion about dashboards always return non-dashboard
-    intents so the dashboard planner is never invoked for them.
+    Never invokes an LLM. Ordinary analytical questions, analytical questions about
+    an existing dashboard, single chart/table requests, and general discussion about
+    dashboards are cleanly distinguished so analytical questions never enter generic
+    conversational fallbacks.
     """
     text = (question or "").strip()
     if not text:
@@ -296,19 +396,24 @@ def classify_dashboard_intent(
             reason="empty_input",
         )
 
-    dash_ctx = active_dashboard or find_active_dashboard_in_history(history)
+    history_dash = find_active_dashboard_in_history(history)
+    matched_dash, unresolved_ref = resolve_referenced_dashboard(
+        text, available_dashboards=available_dashboards, active_dashboard=active_dashboard or history_dash
+    )
+    dash_ctx = matched_dash or active_dashboard or history_dash
     active_id = str(dash_ctx["dashboard_id"]) if isinstance(dash_ctx, dict) and dash_ctx.get("dashboard_id") else None
+    active_title = str(dash_ctx.get("title") or "") if isinstance(dash_ctx, dict) else None
     mentions_dashboard = bool(_DASHBOARD_NOUN.search(text))
 
-    # 1. General discussion / conceptual questions about dashboards must NEVER create one.
+    # 1. General discussion / conceptual questions strictly ABOUT dashboards must NEVER create one.
     if mentions_dashboard and any(pat.search(text) for pat in _DISCUSSION_PATTERNS):
-        # Guard against "Can you explain why this dashboard is declining?" when a dashboard exists.
         if active_id and _FOLLOWUP_EXPLAIN_DASHBOARD.search(text):
             return DashboardIntentResult(
                 intent="dashboard_explain",
                 confidence=0.92,
                 reason="explain_active_dashboard",
                 target_dashboard_id=active_id,
+                target_dashboard_title=active_title,
             )
         return DashboardIntentResult(
             intent="dashboard_discussion",
@@ -316,13 +421,62 @@ def classify_dashboard_intent(
             reason="conceptual_dashboard_discussion",
         )
 
-    # 2. Explicit or contextual request to explain/analyze the active dashboard or its widgets.
+    # 2. Explicit or contextual request to explain/analyze the active dashboard or its widgets
+    # (when referring to "this/the dashboard" rather than querying a separately named dashboard).
+    if active_id and matched_dash is None and _FOLLOWUP_EXPLAIN_DASHBOARD.search(text):
+        return DashboardIntentResult(
+            intent="dashboard_explain",
+            confidence=0.93,
+            reason="explain_active_dashboard_widget",
+            target_dashboard_id=active_id,
+            target_dashboard_title=active_title,
+        )
+
+    # 2b. Analytical data question referencing a named or active dashboard -> route to verified SQL analysis with dashboard context!
+    if mentions_dashboard and _DASHBOARD_ANALYTICAL_QUERY.search(text) and not any(pat.search(text) for pat in _CREATE_DASHBOARD_PATTERNS):
+        from web_api.currency import _extract_currency_from_text
+        paren_curr_match = re.search(r"\((INR|USD|EUR|GBP|AED|JPY|CAD|AUD|SGD|CHF)\)", text, re.I)
+        req_curr = _extract_currency_from_text(text) or (paren_curr_match.group(1).upper() if paren_curr_match else None)
+        if matched_dash is not None:
+            return DashboardIntentResult(
+                intent="dashboard_analysis",
+                confidence=0.95,
+                reason="analytical_query_on_named_dashboard",
+                target_dashboard_id=str(matched_dash["dashboard_id"]),
+                target_dashboard_title=str(matched_dash.get("title") or ""),
+                requested_currency=req_curr,
+            )
+        if unresolved_ref is not None:
+            return DashboardIntentResult(
+                intent="dashboard_analysis",
+                confidence=0.90,
+                reason="analytical_query_unresolved_dashboard_name",
+                unresolved_dashboard_reference=unresolved_ref,
+                requested_currency=req_curr,
+            )
+        if active_id:
+            return DashboardIntentResult(
+                intent="dashboard_analysis",
+                confidence=0.92,
+                reason="analytical_query_on_active_dashboard",
+                target_dashboard_id=active_id,
+                target_dashboard_title=active_title,
+                requested_currency=req_curr,
+            )
+        return DashboardIntentResult(
+            intent="ordinary_analysis",
+            confidence=0.88,
+            reason="analytical_query_mentioning_dashboard_without_target",
+            requested_currency=req_curr,
+        )
+
     if active_id and _FOLLOWUP_EXPLAIN_DASHBOARD.search(text):
         return DashboardIntentResult(
             intent="dashboard_explain",
             confidence=0.93,
             reason="explain_active_dashboard_widget",
             target_dashboard_id=active_id,
+            target_dashboard_title=active_title,
         )
     if (
         active_id

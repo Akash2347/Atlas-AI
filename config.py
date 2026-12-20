@@ -1,4 +1,4 @@
-"""Environment-driven configuration for the Gemini + local Qwen workflow."""
+"""Environment-driven configuration for the AMD Token Lab / Gemini + local Qwen workflow."""
 from __future__ import annotations
 
 import os
@@ -10,11 +10,8 @@ _ONTOLOGY_PROCESS_OVERRIDE = "ATLAS_FINANCIAL_ONTOLOGY_ENABLED" in os.environ
 load_dotenv(Path(__file__).resolve().parent / ".env")
 ATLAS_FINANCIAL_ONTOLOGY_CONFIG_SOURCE = "process_environment" if _ONTOLOGY_PROCESS_OVERRIDE else "project_dotenv" if "ATLAS_FINANCIAL_ONTOLOGY_ENABLED" in os.environ else "default"
 AUTO_AUTHORIZE_INFERRED = os.getenv("ATLAS_AUTO_AUTHORIZE_INFERRED", "false").strip().lower() in {"1", "true", "yes"}
-SQL_GENERATION_PROVIDER = os.getenv("SQL_GENERATION_PROVIDER", "nvidia").strip().lower()
-LLM_PROVIDER = SQL_GENERATION_PROVIDER
-OLLAMA_HOST = os.getenv("OLLAMA_HOST", "")
-OLLAMA_HTTP_HEADERS = os.getenv("OLLAMA_HTTP_HEADERS", "{}")
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
+SUPPORTED_SQL_PROVIDERS = ("amd", "gemini")
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "").strip()
 GEMINI_PRIMARY_MODEL = os.getenv("GEMINI_PRIMARY_MODEL", GEMINI_MODEL).strip()
 GEMINI_MODEL = GEMINI_PRIMARY_MODEL  # compatibility name used by status endpoints
@@ -27,23 +24,21 @@ GEMINI_RETRY_BASE_DELAY = max(0.0, float(os.getenv("GEMINI_RETRY_BASE_DELAY", "2
 GEMINI_RETRY_MAX_DELAY = max(GEMINI_RETRY_BASE_DELAY, float(os.getenv("GEMINI_RETRY_MAX_DELAY", "8")))
 GEMINI_MAX_TOTAL_ATTEMPTS = max(0, int(os.getenv("GEMINI_MAX_TOTAL_ATTEMPTS", "0")))
 GEMINI_TIMEOUT_SECONDS = max(1.0, float(os.getenv("GEMINI_TIMEOUT_SECONDS", "90")))
-NVIDIA_API_KEY = os.getenv("NVIDIA_API_KEY", "")
-NVIDIA_BASE_URL = os.getenv("NVIDIA_BASE_URL", "https://integrate.api.nvidia.com/v1").rstrip("/")
-NVIDIA_MODEL = os.getenv("NVIDIA_MODEL", "z-ai/glm-5.3").strip()
-NVIDIA_TIMEOUT_SECONDS = max(1.0, float(os.getenv("NVIDIA_TIMEOUT_SECONDS", "90")))
 AMD_API_KEY = os.getenv("AMD_API_KEY", "").strip()
 AMD_BASE_URL = os.getenv("AMD_BASE_URL", "https://api.tokenlab.amd.com/v1").rstrip("/")
-AMD_MODEL = os.getenv("AMD_MODEL", "").strip()
+AMD_MODEL = os.getenv("AMD_MODEL", "DeepSeek-V4.1-Flash").strip() or "DeepSeek-V4.1-Flash"
 AMD_TIMEOUT_SECONDS = max(1.0, float(os.getenv("AMD_TIMEOUT_SECONDS", "90")))
-OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "").strip()
-OPENAI_MODEL = os.getenv("OPENAI_MODEL", "").strip()
-OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
-OPENAI_TIMEOUT_SECONDS = max(1.0, float(os.getenv("OPENAI_TIMEOUT", "90")))
-OPENAI_MAX_OUTPUT_TOKENS = max(1, int(os.getenv("OPENAI_MAX_OUTPUT_TOKENS", "4096")))
-OPENAI_MAX_RETRIES = max(0, min(4, int(os.getenv("OPENAI_MAX_RETRIES", "2"))))
-OPENAI_ORGANIZATION = os.getenv("OPENAI_ORGANIZATION", "").strip()
-OPENAI_PROJECT = os.getenv("OPENAI_PROJECT", "").strip()
-SQL_PROVIDER_MODELS = {"nvidia": NVIDIA_MODEL, "gemini": GEMINI_MODEL, "amd": AMD_MODEL, "openai": OPENAI_MODEL}
+_RAW_SQL_PROVIDER = os.getenv("SQL_GENERATION_PROVIDER", "amd").strip().lower()
+SQL_GENERATION_PROVIDER = _RAW_SQL_PROVIDER if _RAW_SQL_PROVIDER in SUPPORTED_SQL_PROVIDERS else "amd"
+LLM_PROVIDER = SQL_GENERATION_PROVIDER
+OLLAMA_HOST = os.getenv("OLLAMA_HOST", "")
+OLLAMA_HTTP_HEADERS = os.getenv("OLLAMA_HTTP_HEADERS", "{}")
+SQL_PROVIDER_MODELS = {"amd": AMD_MODEL, "gemini": GEMINI_MODEL}
+
+
+def get_sql_provider_models() -> dict[str, str]:
+    """Return currently configured SQL provider models for supported providers only."""
+    return {"amd": SQL_PROVIDER_MODELS.get("amd", AMD_MODEL), "gemini": SQL_PROVIDER_MODELS.get("gemini", GEMINI_MODEL)}
 QWEN_MODEL = os.getenv("QWEN_MODEL", os.getenv("OLLAMA_SCHEMA_MODEL", ""))
 QWEN_TIMEOUT_SECONDS = max(1.0, float(os.getenv("QWEN_TIMEOUT_SECONDS", "120")))
 # Compatibility names for existing status consumers; the active SQL path is Gemini.

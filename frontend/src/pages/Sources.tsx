@@ -20,6 +20,7 @@ import {
 import { toast } from 'sonner';
 import type { Database as DatabaseData, DatabaseType, FilesInfo } from '../lib/api';
 import { api } from '../lib/api';
+import { sanitizeErrorMessage } from '../lib/errorSanitizer';
 import DatabaseConfigModal from '../components/DatabaseConfigModal';
 import { Badge, Button, Empty, Input, Loading, SectionHeading } from '../components/UI';
 
@@ -60,7 +61,7 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
       setFiles(fileInfo);
       setDbTypes(types);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unable to load sources');
+      toast.error(sanitizeErrorMessage(err, 'database'));
     } finally {
       setLoading(false);
     }
@@ -85,13 +86,17 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
         username: form.dialect === 'mssql' && form.authMode === 'windows' ? '' : form.username,
         password: form.dialect === 'mssql' && form.authMode === 'windows' ? '' : form.password,
       });
-      toast.success(result.warning || 'Database connection saved');
+      toast.success(
+        result.warning
+          ? sanitizeErrorMessage(result.warning, 'database_connection')
+          : 'Database connection saved',
+      );
       setForm(initialForm);
       setAddOpen(false);
       await refresh();
       onChanged();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not add database');
+      toast.error(sanitizeErrorMessage(err, 'database_connection'));
     } finally {
       setSaving(false);
     }
@@ -114,7 +119,7 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
       await refresh();
       onChanged();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unable to update connection');
+      toast.error(sanitizeErrorMessage(err, 'database_connection'));
     } finally {
       setBusyId(null);
     }
@@ -135,7 +140,7 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
       await refresh();
       onChanged();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Upload failed');
+      toast.error(sanitizeErrorMessage(err, 'upload'));
     } finally {
       setUploadBusy(false);
       if (picker.current) picker.current.value = '';
@@ -151,7 +156,7 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
       onChanged();
       toast.success('File removed');
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unable to remove file');
+      toast.error(sanitizeErrorMessage(err, 'upload'));
     } finally {
       setBusyId(null);
     }

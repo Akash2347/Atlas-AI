@@ -19,6 +19,7 @@ import {
   type DashboardWidget,
 } from '../../lib/api';
 import type { ChartType } from '../../lib/chartContract';
+import { sanitizeErrorMessage } from '../../lib/errorSanitizer';
 import { downloadCsv, human } from '../../lib/utils';
 import { formatExactValue, formatValue, inferSemantic } from '../../utils/format_number';
 import AddWidgetModal from './AddWidgetModal';
@@ -115,7 +116,7 @@ export default function DashboardCanvas({ initialDashboard }: Props) {
         toast.warning(lim);
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not switch currency.');
+      toast.error(sanitizeErrorMessage(err, 'dashboard'));
     } finally {
       setSwitchingCurrency(false);
     }
@@ -140,7 +141,7 @@ export default function DashboardCanvas({ initialDashboard }: Props) {
       setDashboard(saved);
     } catch (err) {
       setDashboard(prev);
-      toast.error(err instanceof Error ? err.message : 'Could not save dashboard changes.');
+      toast.error(sanitizeErrorMessage(err, 'dashboard'));
     }
   }
 
@@ -188,7 +189,7 @@ export default function DashboardCanvas({ initialDashboard }: Props) {
     } catch (err) {
       if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) return;
       if (seq !== filterSeqRef.current) return;
-      toast.error(err instanceof Error ? err.message : 'Could not update filtered widgets.');
+      toast.error(sanitizeErrorMessage(err, 'dashboard'));
     } finally {
       if (seq === filterSeqRef.current) {
         setRefreshingWidgets({});
@@ -240,7 +241,7 @@ export default function DashboardCanvas({ initialDashboard }: Props) {
       lastAppliedFingerprintRef.current = filterFingerprint(updated.filters ?? filters);
       toast.success('Dashboard refreshed');
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not refresh dashboard.');
+      toast.error(sanitizeErrorMessage(err, 'dashboard'));
     } finally {
       if (seq === filterSeqRef.current) setRefreshingAll(false);
     }
@@ -257,7 +258,7 @@ export default function DashboardCanvas({ initialDashboard }: Props) {
       if (updated.stale) return;
       setDashboard(updated);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not refresh widget.');
+      toast.error(sanitizeErrorMessage(err, 'dashboard'));
     } finally {
       setRefreshingWidgets(s => ({ ...s, [widgetId]: false }));
     }
@@ -271,7 +272,7 @@ export default function DashboardCanvas({ initialDashboard }: Props) {
       setShowAddModal(false);
       toast.success('Widget added to dashboard');
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not add widget.');
+      toast.error(sanitizeErrorMessage(err, 'dashboard'));
     } finally {
       setAddingWidget(false);
     }
@@ -345,7 +346,7 @@ export default function DashboardCanvas({ initialDashboard }: Props) {
       });
       setDrilldown(res);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Drill-down query failed.');
+      toast.error(sanitizeErrorMessage(err, 'dashboard'));
     } finally {
       setDrillLoading(false);
     }
@@ -357,7 +358,19 @@ export default function DashboardCanvas({ initialDashboard }: Props) {
 
   return (
     <section className={containerCls} data-testid="atlas-bi-dashboard" aria-label={dashboard.title}>
-      {/* Dashboard Header */}
+      {/* Currency Conversion Warning Banner (when live rates are unavailable) */}
+      {Boolean(activeRateMeta?.limitations?.length) && (
+        <div
+          role="status"
+          data-testid="dashboard-currency-warning"
+          className="mb-3 flex items-start gap-2 rounded-lg border border-[#EAD5A7] bg-[#FDF6E7] px-3 py-2 text-xs text-[#8E6420] dark:border-[#D6A85C]/35 dark:bg-[#D6A85C]/12 dark:text-[#EAD5A7]"
+        >
+          <AlertTriangle size={14} className="mt-0.5 shrink-0 text-[#A97928] dark:text-[#D6A85C]" />
+          <span>{activeRateMeta?.limitations?.[0]}</span>
+        </div>
+      )}
+
+      {/* Global Dashboard Actions */}
       <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">

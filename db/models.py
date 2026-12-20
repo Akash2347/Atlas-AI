@@ -25,7 +25,7 @@ users = Table(
     Column("password_hash", Text, nullable=False),
     Column("role", Text, nullable=False, server_default="analyst"),
     Column("created_at", Text, nullable=False),
-    Column("sql_provider", Text, nullable=False, server_default="nvidia"),
+    Column("sql_provider", Text, nullable=False, server_default="amd"),
     Column("sql_model", Text, nullable=True),
 )
 

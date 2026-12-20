@@ -12,6 +12,12 @@ import {
 import { toast } from 'sonner';
 import type { EmailAccount, Message, Overview, User } from '../lib/api';
 import { api, streamQuestion } from '../lib/api';
+import {
+  DEFAULT_RECOVERY_SUGGESTIONS,
+  normalizeFollowUpSuggestions,
+  sanitizeErrorMessage,
+  sanitizeStreamErrorPayload,
+} from '../lib/errorSanitizer';
 import { initials } from '../lib/utils';
 import { Badge, Button, ErrorNotice } from '../components/UI';
 import ChatComposer from '../components/ChatComposer';
@@ -78,6 +84,8 @@ export default function Chat({
   const activeServerRequestIdRef = useRef<string | null>(null);
   const requestIdRef = useRef(0);
   const adoptedChatIdRef = useRef<number | null>(null);
+  const lastUserQuestionRef = useRef<string>('');
+  const inFlightRef = useRef(false);
   const [composeId, setComposeId] = useState<number | null>(null);
   const [accounts, setAccounts] = useState<EmailAccount[]>([]);
   const bottom = useRef<HTMLDivElement>(null);
@@ -94,15 +102,17 @@ export default function Chat({
 
   const hasSources = (overview?.connected_databases ?? 0) + (overview?.loaded_sheets ?? 0) > 0;
   const lastMessage = messages.length > 0 ? messages[messages.length - 1] : null;
+  const normalizedLastSuggestions = normalizeFollowUpSuggestions(
+    lastMessage?.role === 'assistant' ? lastMessage.result?.follow_up_suggestions : undefined,
+  );
   const activeSuggestions =
-    !loading &&
-    !stopped &&
-    !error &&
-    lastMessage?.role === 'assistant' &&
-    !lastMessage.content.startsWith('⚠️') &&
-    Array.isArray(lastMessage.result?.follow_up_suggestions)
-      ? lastMessage.result.follow_up_suggestions.slice(0, 4)
-      : [];
+    loading || stopped
+      ? []
+      : normalizedLastSuggestions.length > 0
+        ? normalizedLastSuggestions
+        : error || (lastMessage?.role === 'assistant' && lastMessage.content.startsWith('⚠️'))
+          ? [...DEFAULT_RECOVERY_SUGGESTIONS]
+          : [];
 
   useEffect(() => {
     if (chatId !== null && adoptedChatIdRef.current === chatId) {
@@ -130,7 +140,7 @@ export default function Chat({
           if (active) setMessages(data.messages);
         })
         .catch(err => {
-          if (active) setError(String(err.message));
+          if (active) setError(sanitizeErrorMessage(err, 'chat'));
         });
     }
     return () => {
@@ -171,12 +181,17 @@ export default function Chat({
   }
 
   async function send(questionText: string) {
-    const question = questionText.trim();
-    if (!question || loading) return;
+    let question = questionText.trim();
+    if (!question || loading || inFlightRef.current) return;
+    if (/^should i retry this analysis\??$/i.test(question) && lastUserQuestionRef.current) {
+      question = lastUserQuestionRef.current;
+    }
     if (!hasSources) {
       toast.error('Connect a database or upload a file first.');
       return;
     }
+    inFlightRef.current = true;
+    lastUserQuestionRef.current = question;
     setError('');
     setStopped(false);
     setDashboardProgress(null);
@@ -227,13 +242,18 @@ export default function Chat({
             refreshChats();
           } else if (event.kind === 'error') {
             answered = true;
+            const sanitized = sanitizeStreamErrorPayload(event.data);
+            const mergedResult = {
+              ...(event.data.result ?? { rows: [], columns: [], row_count: 0, truncated: false }),
+              follow_up_suggestions: sanitized.followUpSuggestions,
+            };
             setMessages(old => [
               ...old,
               {
                 id: `error-${Date.now()}`,
                 role: 'assistant',
-                content: event.data.message,
-                result: event.data.result,
+                content: sanitized.message,
+                result: mergedResult,
               },
             ]);
             if (chatId === null && event.data.chat_id) {
@@ -250,13 +270,14 @@ export default function Chat({
         serverRequestId,
       );
       if (!answered && !controller.signal.aborted && requestId === requestIdRef.current) {
-        setError('The connection ended before an answer was returned.');
+        setError('Something went wrong while processing your request. Please try again.');
       }
     } catch (err) {
       if (!controller.signal.aborted && requestId === requestIdRef.current) {
-        setError(err instanceof Error ? err.message : 'Something went wrong.');
+        setError(sanitizeErrorMessage(err, 'stream'));
       }
     } finally {
+      inFlightRef.current = false;
       if (requestId === requestIdRef.current) {
         activeServerRequestIdRef.current = null;
         abortRef.current = null;
@@ -275,7 +296,7 @@ export default function Chat({
       setAccounts(result);
       setComposeId(messageId);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not load email accounts');
+      toast.error(sanitizeErrorMessage(err, 'email'));
     }
   }, []);
 
@@ -395,7 +416,7 @@ export default function Chat({
             key={chatId ?? 'new'}
             loading={loading}
             hasSources={hasSources}
-            model={overview?.model ?? 'GLM-5.3'}
+            model={overview?.model ?? 'DeepSeek-V4.1-Flash'}
             initialPrompt={initialPrompt}
             clearPrompt={clearPrompt}
             onSend={send}

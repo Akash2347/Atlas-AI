@@ -1051,6 +1051,49 @@ def _synthesize_candidates(
     return candidates
 
 
+DEFAULT_RECOVERY_SUGGESTIONS: tuple[str, ...] = (
+    "Should I retry this analysis?",
+    "Would you like to examine another metric?",
+    "Would you like to try a different date range?",
+)
+
+
+def generate_recovery_follow_up_suggestions(
+    question: str = "",
+    *,
+    error_category: str = "internal",
+    has_dashboard: bool = False,
+    max_suggestions: int = 3,
+) -> list[str]:
+    """Generate honest, recovery-oriented follow-up suggestions after a failed request.
+
+    Never fabricates analytical results or metrics that were not obtained.
+    """
+    suggestions: list[str] = []
+    q = (question or "").strip()
+    if q and len(q) <= 110:
+        suggestions.append("Should I retry this analysis?")
+    else:
+        suggestions.append("Should I retry this analysis?")
+
+    cat = (error_category or "").strip().lower()
+    if cat in {"ai_provider", "timeout"}:
+        suggestions.append("Would you like to try a simpler breakdown?")
+        suggestions.append("Summarize the tables and columns available in my data")
+    elif cat in {"database", "schema"}:
+        suggestions.append("Would you like to examine another metric?")
+        suggestions.append("Would you like to try a different date range?")
+    else:
+        suggestions.append("Would you like to examine another metric?")
+        suggestions.append("Would you like to try a different date range?")
+
+    if has_dashboard and len(suggestions) < max_suggestions:
+        suggestions.append("Refresh the active dashboard")
+
+    deduped = list(dict.fromkeys(s for s in suggestions if s))
+    return deduped[:max_suggestions]
+
+
 def generate_follow_up_suggestions(
     question: str,
     answer: str = "",

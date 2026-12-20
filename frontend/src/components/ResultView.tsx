@@ -40,16 +40,20 @@ import {
 } from 'recharts';
 import { toast } from 'sonner';
 import { api, type ResultData } from '../lib/api';
+import { sanitizeErrorMessage } from '../lib/errorSanitizer';
 import { compatibleCharts, type ChartType } from '../lib/chartContract';
+import {
+  buildSeriesColorMap,
+  getSeriesFillColor,
+  getSeriesLineColor,
+  getSeriesStrokeColor,
+} from '../lib/chartPalette';
 import { getPivotFields } from '../lib/pivot';
 import { useTheme } from '../lib/theme';
 import { cn, downloadCsv, human } from '../lib/utils';
 import { formatAxisCategory, formatExactValue, formatMetricLabel, formatValue, inferSemantic, type ColumnSemantic } from '../utils/format_number';
 import PivotView from './PivotView';
 import { Badge } from './UI';
-
-const LIGHT_COLORS = ['#0D9B78', '#2E7D6B', '#168B61', '#A97928', '#526B64', '#C45151'];
-const DARK_COLORS = ['#55BFA3', '#55B88A', '#8CC5B5', '#D6A85C', '#829A90', '#D97777'];
 
 const LIGHT_TOOLTIP_STYLE = {
   backgroundColor: '#FFFFFF',
@@ -110,16 +114,23 @@ export function ChartRenderer({
 }) {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
-  const palette = isDark ? DARK_COLORS : LIGHT_COLORS;
+  const themeMode: 'light' | 'dark' = isDark ? 'dark' : 'light';
   const tooltipStyle = isDark ? DARK_TOOLTIP_STYLE : LIGHT_TOOLTIP_STYLE;
   const tooltipTextStyle = { color: isDark ? '#F1F5F3' : '#172421' };
-  const tickStyle = { fill: isDark ? '#899791' : '#687873', fontSize: 11 };
+  const tickStyle = { fill: isDark ? '#A3AAAD' : '#52645F', fontSize: 11 };
   const gridStroke = isDark ? '#292F30' : '#E1E8E5';
   const axisStroke = isDark ? '#363E40' : '#CBD6D1';
-  const legendStyle = { fontSize: '12px', color: isDark ? '#CBD6D1' : '#687873' };
+  const legendStyle = { fontSize: '12px', color: isDark ? '#CBD6D1' : '#52645F', paddingTop: '8px' };
+  const hoverCursorStyle = { fill: isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(13, 155, 120, 0.06)' };
 
   const data = rows.slice(0, 2000);
   const metric = series[0];
+  const seriesColorMap = useMemo(() => buildSeriesColorMap(series), [series]);
+  const categoryKeys = useMemo(
+    () => data.map(r => formatAxisCategory(r?.[category], 80)),
+    [data, category],
+  );
+  const categoryColorMap = useMemo(() => buildSeriesColorMap(categoryKeys), [categoryKeys]);
   const maxCatLen = data.reduce((m, r) => Math.max(m, formatAxisCategory(r?.[category], 40).length), 0);
   const needsAngle = type !== 'horizontal_bar' && (data.length > 7 || maxCatLen > 12);
   const common = {
@@ -127,7 +138,7 @@ export function ChartRenderer({
       top: 12,
       right: 20,
       left: type === 'horizontal_bar' ? 8 : 12,
-      bottom: needsAngle ? 36 : 16,
+      bottom: needsAngle ? 44 : 20,
     },
   };
   const dimensions = { width, height };
@@ -174,9 +185,18 @@ export function ChartRenderer({
           stroke={isDark ? '#101213' : '#FFFFFF'}
           strokeWidth={2}
         >
-          {data.map((_, i) => (
-            <Cell key={i} fill={palette[i % palette.length]} />
-          ))}
+          {data.map((entry, i) => {
+            const catKey = formatAxisCategory(entry?.[category], 80);
+            const fill = getSeriesFillColor(catKey, categoryColorMap, i);
+            return (
+              <Cell
+                key={`${catKey}-${i}`}
+                fill={fill}
+                stroke={getSeriesStrokeColor(fill, themeMode) ?? (isDark ? '#101213' : '#FFFFFF')}
+                strokeWidth={1.5}
+              />
+            );
+          })}
         </Pie>
         <Tooltip
           contentStyle={tooltipStyle}
@@ -221,7 +241,11 @@ export function ChartRenderer({
           formatter={tooltip(semantics)}
         />
         <Legend wrapperStyle={legendStyle} formatter={legendFormatter} />
-        <Scatter name={`${human(series[0])} vs ${human(series[1])}`} data={data} fill={palette[0]} />
+        <Scatter
+          name={`${human(series[0])} vs ${human(series[1])}`}
+          data={data}
+          fill={getSeriesLineColor(series[0], seriesColorMap, themeMode, 0)}
+        />
       </ScatterChart>
     );
   }
@@ -240,19 +264,24 @@ export function ChartRenderer({
           formatter={tooltip(semantics)}
         />
         <Legend wrapperStyle={legendStyle} formatter={legendFormatter} />
-        {series.map((name, i) => (
-          <Area
-            key={name}
-            name={human(name)}
-            type="monotone"
-            dataKey={name}
-            stackId={type === 'stacked_area' ? 'a' : undefined}
-            stroke={palette[i % palette.length]}
-            strokeWidth={2}
-            fill={palette[i % palette.length]}
-            fillOpacity={isDark ? 0.24 : 0.18}
-          />
-        ))}
+        {series.map((name, i) => {
+          const stroke = getSeriesLineColor(name, seriesColorMap, themeMode, i);
+          const fill = getSeriesFillColor(name, seriesColorMap, i);
+          return (
+            <Area
+              key={name}
+              name={human(name)}
+              type="monotone"
+              dataKey={name}
+              stackId={type === 'stacked_area' ? 'a' : undefined}
+              stroke={stroke}
+              strokeWidth={2.2}
+              fill={fill}
+              fillOpacity={isDark ? 0.3 : 0.24}
+              activeDot={{ r: 5, strokeWidth: 2 }}
+            />
+          );
+        })}
       </AreaChart>
     );
   }
@@ -271,18 +300,21 @@ export function ChartRenderer({
           formatter={tooltip(semantics)}
         />
         <Legend wrapperStyle={legendStyle} formatter={legendFormatter} />
-        {series.map((name, i) => (
-          <Line
-            key={name}
-            name={human(name)}
-            type="monotone"
-            dataKey={name}
-            stroke={palette[i % palette.length]}
-            strokeWidth={2.2}
-            dot={data.length <= 24 ? { r: 3 } : false}
-            activeDot={{ r: 5 }}
-          />
-        ))}
+        {series.map((name, i) => {
+          const stroke = getSeriesLineColor(name, seriesColorMap, themeMode, i);
+          return (
+            <Line
+              key={name}
+              name={human(name)}
+              type="monotone"
+              dataKey={name}
+              stroke={stroke}
+              strokeWidth={2.4}
+              dot={data.length <= 24 ? { r: 3.2, fill: stroke } : false}
+              activeDot={{ r: 5.5, strokeWidth: 2 }}
+            />
+          );
+        })}
       </LineChart>
     );
   }
@@ -313,6 +345,7 @@ export function ChartRenderer({
         tickFormatter={type === 'horizontal_bar' ? v => formatAxisCategory(v, 18) : axis}
       />
       <Tooltip
+        cursor={hoverCursorStyle}
         contentStyle={tooltipStyle}
         itemStyle={tooltipTextStyle}
         labelStyle={tooltipTextStyle}
@@ -320,17 +353,39 @@ export function ChartRenderer({
         formatter={tooltip(semantics)}
       />
       <Legend wrapperStyle={legendStyle} formatter={legendFormatter} />
-      {series.map((name, i) => (
-        <Bar
-          key={name}
-          name={human(name)}
-          dataKey={name}
-          stackId={type === 'stacked_bar' ? 'a' : undefined}
-          fill={palette[i % palette.length]}
-          radius={type === 'stacked_bar' ? [0, 0, 0, 0] : type === 'horizontal_bar' ? [0, 4, 4, 0] : [4, 4, 0, 0]}
-          maxBarSize={48}
-        />
-      ))}
+      {series.map((name, i) => {
+        const seriesFill = getSeriesFillColor(name, seriesColorMap, i);
+        const seriesStroke = getSeriesStrokeColor(seriesFill, themeMode);
+        const usePerCategoryColors = series.length === 1 && type !== 'stacked_bar';
+        return (
+          <Bar
+            key={name}
+            name={human(name)}
+            dataKey={name}
+            stackId={type === 'stacked_bar' ? 'a' : undefined}
+            fill={seriesFill}
+            stroke={usePerCategoryColors ? undefined : seriesStroke}
+            strokeWidth={usePerCategoryColors ? 0 : seriesStroke ? 1 : 0}
+            radius={type === 'stacked_bar' ? [0, 0, 0, 0] : type === 'horizontal_bar' ? [0, 4, 4, 0] : [4, 4, 0, 0]}
+            maxBarSize={48}
+          >
+            {usePerCategoryColors &&
+              data.map((entry, idx) => {
+                const catKey = formatAxisCategory(entry?.[category], 80);
+                const cellFill = getSeriesFillColor(catKey, categoryColorMap, idx);
+                const cellStroke = getSeriesStrokeColor(cellFill, themeMode);
+                return (
+                  <Cell
+                    key={`${catKey}-${idx}`}
+                    fill={cellFill}
+                    stroke={cellStroke}
+                    strokeWidth={cellStroke ? 1 : 0}
+                  />
+                );
+              })}
+          </Bar>
+        );
+      })}
     </BarChart>
   );
 }
@@ -589,7 +644,7 @@ export default function ResultView({
         : undefined;
       setResult({ ...result, ...next, display_rows });
     } catch (e) {
-      setPageError(e instanceof Error ? e.message : 'Unable to load page.');
+      setPageError(sanitizeErrorMessage(e, 'database'));
     } finally {
       setPageLoading(false);
     }

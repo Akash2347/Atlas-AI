@@ -3,6 +3,7 @@ import { Mail, Paperclip, Send, X } from 'lucide-react';
 import { toast } from 'sonner';
 import type { EmailAccount } from '../lib/api';
 import { api } from '../lib/api';
+import { sanitizeErrorMessage } from '../lib/errorSanitizer';
 import { Button, Empty, Input } from './UI';
 
 export default function EmailCompose({
@@ -64,7 +65,7 @@ export default function EmailCompose({
       toast.success('Email report sent');
       close();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unable to send report');
+      toast.error(sanitizeErrorMessage(err, 'email'));
     } finally {
       setSending(false);
     }

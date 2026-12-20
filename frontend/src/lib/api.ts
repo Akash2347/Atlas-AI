@@ -1,3 +1,10 @@
+import {
+  AtlasApiError,
+  type ErrorContext,
+  sanitizeErrorMessage,
+  sanitizeStreamErrorPayload,
+} from './errorSanitizer.ts';
+
 export type User = { id: number; name: string; email: string };
 export type Chat = { id: number; title: string; created_at: string; updated_at: string };
 export type DashboardLayoutItem = { x: number; y: number; w: number; h: number };
@@ -129,7 +136,7 @@ export type ResultData = {
 } | null;
 export type Message = { id: number | string; role: 'user' | 'assistant'; content: string; result?: ResultData; created_at?: string };
 export type Source = { id: string; label: string; kind: string };
-export type ModelSelection = { provider: 'nvidia' | 'gemini' | 'amd' | 'openai'; model: string };
+export type ModelSelection = { provider: 'amd' | 'gemini'; model: string };
 export type Overview = {
   connected_databases: number; table_count: number; loaded_sheets: number; saved_chats: number;
   provider: ModelSelection['provider']; model: string; models: { sql: ModelSelection; schema: string }; available_models: Record<ModelSelection['provider'], string>; provider_status: Record<ModelSelection['provider'], boolean>; schema_status: Record<string, string>; sources: Source[];
@@ -317,19 +324,55 @@ export type SchemaWorkspaceLayout = {
 };
 export type EmailAccount = { id: number; email: string; smtp_host: string; smtp_port: number; is_default: boolean };
 
+function inferErrorContext(url: string): ErrorContext {
+  if (url.startsWith('/auth/')) return 'auth';
+  if (url.startsWith('/databases') && url.includes('/knowledge/documents')) return 'upload';
+  if (url.startsWith('/databases')) return 'database_connection';
+  if (url.startsWith('/files')) return 'upload';
+  if (url.startsWith('/schema')) return 'schema';
+  if (url.startsWith('/email')) return 'email';
+  if (url.startsWith('/dashboards')) return 'dashboard';
+  if (url.startsWith('/results')) return 'database';
+  if (url.startsWith('/model')) return 'ai_provider';
+  return 'default';
+}
+
 export async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
-  const response = await fetch(`/api${url}`, {
-    credentials: 'include',
-    headers: options.body instanceof FormData ? undefined : { 'Content-Type': 'application/json' },
-    ...options,
-  });
+  const context = inferErrorContext(url);
+  let response: Response;
+  try {
+    response = await fetch(`/api${url}`, {
+      credentials: 'include',
+      headers: options.body instanceof FormData ? undefined : { 'Content-Type': 'application/json' },
+      ...options,
+    });
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') throw err;
+    throw new AtlasApiError(sanitizeErrorMessage(err, 'network'), { code: 'NETWORK_ERROR' });
+  }
   if (!response.ok) {
-    let message = `Request failed (${response.status})`;
+    let rawMessage: unknown = '';
+    let code: string | undefined;
+    let correlationId: string | undefined = response.headers.get('X-Correlation-ID') ?? undefined;
     try {
       const content = await response.json();
-      message = String(content.detail ?? content.message ?? message);
-    } catch { /* plain-text error */ }
-    throw new Error(message);
+      rawMessage = content?.error?.message ?? content?.detail ?? content?.message ?? '';
+      if (typeof content?.error?.code === 'string') code = content.error.code;
+      if (typeof content?.error?.correlation_id === 'string') {
+        correlationId = content.error.correlation_id;
+      }
+    } catch {
+      /* plain-text or HTML error body — never expose raw body */
+    }
+    const safeMessage = sanitizeErrorMessage(rawMessage, context, {
+      status: response.status,
+      code,
+    });
+    throw new AtlasApiError(safeMessage, {
+      status: response.status,
+      code,
+      correlationId,
+    });
   }
   return (await response.json()) as T;
 }
@@ -488,7 +531,7 @@ export const api = {
 export type StreamEvent =
   | { kind: 'progress'; data: { component: string; phase: string; detail: string } }
   | { kind: 'answer'; data: { chat_id: number; message_id: number; answer: string; result: ResultData } }
-  | { kind: 'error'; data: { chat_id?: number; message: string; code?: string; stage?: string; remaining_budget?: number; result?: ResultData } }
+  | { kind: 'error'; data: { chat_id?: number; message: string; code?: string; stage?: string; correlation_id?: string; follow_up_suggestions?: string[]; remaining_budget?: number; result?: ResultData } }
   | { kind: 'cancelled'; data: Record<string, never> };
 
 export async function streamQuestion(
@@ -500,15 +543,34 @@ export async function streamQuestion(
   resumeId?: string,
   _legacyAnalysisMode?: 'strict' | 'exploratory',
 ): Promise<void> {
-  const response = await fetch('/api/chat/ask', {
-    method: 'POST', credentials: 'include', signal,
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ question, chat_id: chatId, request_id: requestId, resume_id: resumeId }),
-  });
+  let response: Response;
+  try {
+    response = await fetch('/api/chat/ask', {
+      method: 'POST', credentials: 'include', signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question, chat_id: chatId, request_id: requestId, resume_id: resumeId }),
+    });
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') throw err;
+    throw new AtlasApiError(sanitizeErrorMessage(err, 'network'), { code: 'NETWORK_ERROR' });
+  }
   if (!response.ok || !response.body) {
-    let reason = 'Unable to start the analysis.';
-    try { const data = await response.json(); reason = data.detail ?? reason; } catch { /* ignored */ }
-    throw new Error(reason);
+    let rawReason: unknown = '';
+    let code: string | undefined;
+    let correlationId: string | undefined = response.headers.get('X-Correlation-ID') ?? undefined;
+    try {
+      const data = await response.json();
+      rawReason = data?.error?.message ?? data?.detail ?? data?.message ?? '';
+      if (typeof data?.error?.code === 'string') code = data.error.code;
+      if (typeof data?.error?.correlation_id === 'string') {
+        correlationId = data.error.correlation_id;
+      }
+    } catch { /* ignored */ }
+    const safeReason = sanitizeErrorMessage(rawReason, 'stream', {
+      status: response.status,
+      code,
+    });
+    throw new AtlasApiError(safeReason, { status: response.status, code, correlationId });
   }
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
@@ -525,7 +587,44 @@ export async function streamQuestion(
         const event = block.match(/^event:\s*(.+)$/m)?.[1];
         const json = block.match(/^data:\s*(.*)$/m)?.[1];
         if (json && ['progress', 'answer', 'error', 'cancelled'].includes(event || '')) {
-          onEvent({ kind: event as StreamEvent['kind'], data: JSON.parse(json) } as StreamEvent);
+          let parsed: Record<string, unknown>;
+          try {
+            parsed = JSON.parse(json) as Record<string, unknown>;
+          } catch {
+            onEvent({
+              kind: 'error',
+              data: {
+                message: sanitizeErrorMessage('', 'stream'),
+                code: 'STREAM_PARSE_ERROR',
+              },
+            });
+            try { await reader.cancel(); } catch { /* ignored */ }
+            return;
+          }
+          if (event === 'error') {
+            const sanitized = sanitizeStreamErrorPayload({
+              message: parsed.message,
+              code: typeof parsed.code === 'string' ? parsed.code : undefined,
+              correlation_id: typeof parsed.correlation_id === 'string' ? parsed.correlation_id : undefined,
+              follow_up_suggestions:
+                parsed.follow_up_suggestions ??
+                (parsed.result && typeof parsed.result === 'object'
+                  ? (parsed.result as Record<string, unknown>).follow_up_suggestions
+                  : undefined),
+            });
+            onEvent({
+              kind: 'error',
+              data: {
+                ...parsed,
+                message: sanitized.message,
+                code: sanitized.code,
+                correlation_id: sanitized.correlationId,
+                follow_up_suggestions: sanitized.followUpSuggestions,
+              } as Extract<StreamEvent, { kind: 'error' }>['data'],
+            });
+          } else {
+            onEvent({ kind: event as StreamEvent['kind'], data: parsed } as StreamEvent);
+          }
           if (event !== 'progress') {
             // A terminal event settles analysis even if a proxy keeps SSE open.
             try { await reader.cancel(); } catch { /* terminal payload already delivered */ }

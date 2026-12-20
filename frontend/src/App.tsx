@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Component, type ReactNode, useCallback, useEffect, useState } from 'react';
 import { LoaderCircle } from 'lucide-react';
 import { Toaster, toast } from 'sonner';
 import type { Chat, ModelSelection, Overview, User } from './lib/api';
 import { api } from './lib/api';
+import { DEFAULT_ERROR_MESSAGE, sanitizeErrorMessage } from './lib/errorSanitizer';
 import { clearSessionThemeHint, ThemeProvider, useTheme } from './lib/theme';
 import type { Page } from './components/Layout';
 import Layout from './components/Layout';
@@ -18,6 +19,40 @@ import Settings from './pages/Settings';
 function ThemedToaster() {
   const { theme } = useTheme();
   return <Toaster richColors position="top-right" theme={theme} closeButton />;
+}
+
+class AppErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean }> {
+  state = { hasError: false };
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+  componentDidCatch() {
+    // Keep UI safe; never render raw exception messages or stack traces.
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[#F7F9F8] px-4 text-center dark:bg-[#0B0D0E]">
+          <div className="max-w-md rounded-2xl border border-[#E1E8E5] bg-white p-6 shadow-card dark:border-[#292F30] dark:bg-[#151819]">
+            <h1 className="font-display text-lg font-bold text-[#172421] dark:text-[#F2F4F5]">
+              Something went wrong
+            </h1>
+            <p className="mt-2 text-sm text-[#687873] dark:text-[#A3AAAD]">
+              {DEFAULT_ERROR_MESSAGE}
+            </p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="mt-4 inline-flex items-center justify-center rounded-lg bg-[#0D9B78] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0A8265]"
+            >
+              Reload Atlas AI
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
 }
 
 export default function App() {
@@ -116,7 +151,7 @@ export default function App() {
       await api.renameChat(id, title);
       await refreshChats();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unable to rename conversation.');
+      toast.error(sanitizeErrorMessage(err, 'default'));
     }
   };
 
@@ -134,7 +169,7 @@ export default function App() {
       void refreshChats();
       void refreshOverview();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unable to delete chat.');
+      toast.error(sanitizeErrorMessage(err, 'default'));
     }
   };
 
@@ -145,16 +180,18 @@ export default function App() {
 
   const changeModel = async (selection: ModelSelection) => {
     const saved = await api.setModel(selection);
+    const confirmed = await api.model().catch(() => saved);
     setOverview(current =>
       current
         ? {
             ...current,
-            provider: saved.provider,
-            model: saved.model,
-            models: { ...current.models, sql: saved },
+            provider: confirmed.provider,
+            model: confirmed.model,
+            models: { ...current.models, sql: confirmed },
           }
         : current,
     );
+    void refreshOverview();
   };
 
   const navigate = (next: Page) => {
@@ -169,7 +206,8 @@ export default function App() {
   };
 
   return (
-    <ThemeProvider userId={user?.id ?? null} initializing={initializing}>
+    <AppErrorBoundary>
+      <ThemeProvider userId={user?.id ?? null} initializing={initializing}>
       <ThemedToaster />
       {initializing ? (
         <div className="flex min-h-screen items-center justify-center gap-2.5 bg-[#F7F9F8] text-sm font-medium text-[#687873] dark:bg-[#0B0D0E] dark:text-[#A3AAAD]">
@@ -261,5 +299,6 @@ export default function App() {
         </Layout>
       )}
     </ThemeProvider>
+    </AppErrorBoundary>
   );
 }

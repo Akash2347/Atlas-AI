@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api, type ModelSelection, type Overview, type User } from '../lib/api';
+import { sanitizeErrorMessage } from '../lib/errorSanitizer';
 import { useTheme } from '../lib/theme';
 import { initials } from '../lib/utils';
 import { Badge, Button, SectionHeading } from '../components/UI';
@@ -29,18 +30,42 @@ export default function Settings({ user, overview, onModelChange, logout }: Prop
   const { theme, setTheme } = useTheme();
   const [tab, setTab] = useState<'models' | 'email' | 'account'>('models');
   const [busyProvider, setBusyProvider] = useState<string | null>(null);
-  const [openAIModels, setOpenAIModels] = useState<string[]>([]);
-
-  const selectedProvider = overview?.provider ?? 'nvidia';
-  const selectedModel = overview?.model ?? 'z-ai/glm-5.3';
+  const [confirmedSelection, setConfirmedSelection] = useState<ModelSelection | null>(null);
+  const [healthByProvider, setHealthByProvider] = useState<
+    Record<'amd' | 'gemini', { configured: boolean; reachable: boolean | null } | undefined>
+  >({ amd: undefined, gemini: undefined });
 
   useEffect(() => {
-    if (!overview?.provider_status?.openai) return;
+    let active = true;
     void api
-      .modelHealth('openai')
-      .then(res => setOpenAIModels(res.models ?? []))
-      .catch(() => setOpenAIModels([]));
-  }, [overview?.provider_status?.openai]);
+      .model()
+      .then(sel => {
+        if (active) setConfirmedSelection(sel);
+      })
+      .catch(() => undefined);
+    void Promise.allSettled([api.modelHealth('amd'), api.modelHealth('gemini')]).then(results => {
+      if (!active) return;
+      const next: Record<'amd' | 'gemini', { configured: boolean; reachable: boolean | null } | undefined> = {
+        amd: undefined,
+        gemini: undefined,
+      };
+      if (results[0].status === 'fulfilled') {
+        next.amd = { configured: results[0].value.configured, reachable: results[0].value.reachable };
+      }
+      if (results[1].status === 'fulfilled') {
+        next.gemini = { configured: results[1].value.configured, reachable: results[1].value.reachable };
+      }
+      setHealthByProvider(next);
+    });
+    return () => {
+      active = false;
+    };
+  }, [overview?.provider, overview?.model]);
+
+  const selectedProvider: ModelSelection['provider'] =
+    confirmedSelection?.provider ?? overview?.provider ?? 'amd';
+  const selectedModel =
+    confirmedSelection?.model ?? overview?.model ?? overview?.available_models?.amd ?? 'DeepSeek-V4.1-Flash';
 
   const providers: Array<{
     provider: ModelSelection['provider'];
@@ -48,48 +73,41 @@ export default function Settings({ user, overview, onModelChange, logout }: Prop
     model: string;
     description: string;
     configured: boolean;
+    reachable: boolean | null;
   }> = [
     {
-      provider: 'nvidia',
-      title: 'NVIDIA NIM (GLM-5.3)',
-      model: overview?.available_models?.nvidia || 'z-ai/glm-5.3',
-      description: 'High-accuracy SQL generation via configured NVIDIA NIM endpoint.',
-      configured: Boolean(overview?.provider_status?.nvidia),
+      provider: 'amd',
+      title: 'AMD Token Lab',
+      model: overview?.available_models?.amd || 'DeepSeek-V4.1-Flash',
+      description: 'High-throughput SQL generation via AMD Token Lab (DeepSeek-V4.1-Flash).',
+      configured: healthByProvider.amd?.configured ?? Boolean(overview?.provider_status?.amd),
+      reachable: healthByProvider.amd?.reachable ?? null,
     },
     {
       provider: 'gemini',
       title: 'Google Gemini',
-      model: overview?.available_models?.gemini || 'gemini-3.6-flash',
-      description: 'Fast analytical SQL generation with automatic fallback chain.',
-      configured: Boolean(overview?.provider_status?.gemini),
-    },
-    {
-      provider: 'amd',
-      title: 'AMD Token Lab',
-      model: overview?.available_models?.amd || '',
-      description: 'OpenAI-compatible AMD Token Lab inference gateway.',
-      configured: Boolean(overview?.provider_status?.amd),
-    },
-    {
-      provider: 'openai',
-      title: 'OpenAI',
-      model: openAIModels[0] || overview?.available_models?.openai || '',
-      description: 'Structured SQL generation with OpenAI models.',
-      configured: Boolean(overview?.provider_status?.openai),
+      model: overview?.available_models?.gemini || '',
+      description: 'Analytical SQL generation via your configured Google Gemini model.',
+      configured: healthByProvider.gemini?.configured ?? Boolean(overview?.provider_status?.gemini),
+      reachable: healthByProvider.gemini?.reachable ?? null,
     },
   ];
 
   async function selectProvider(provider: ModelSelection['provider'], model: string) {
     if (!model) {
-      toast.error('Configure this provider model in your server .env file first.');
+      toast.error('This provider model is not configured on the server.');
       return;
     }
     setBusyProvider(provider);
     try {
       await onModelChange({ provider, model });
-      toast.success(`Switched SQL model to ${provider.toUpperCase()} (${model})`);
+      const verified = await api.model().catch(() => ({ provider, model }));
+      setConfirmedSelection(verified);
+      toast.success(
+        `Switched SQL provider to ${verified.provider === 'amd' ? 'AMD Token Lab' : 'Google Gemini'} (${verified.model})`,
+      );
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unable to switch model');
+      toast.error(sanitizeErrorMessage(err, 'ai_provider'));
     } finally {
       setBusyProvider(null);
     }
@@ -160,8 +178,14 @@ export default function Settings({ user, overview, onModelChange, logout }: Prop
                           {item.model || 'Not configured'}
                         </div>
                       </div>
-                      <Badge tone={item.configured ? 'good' : 'neutral'}>
-                        {item.configured ? 'Configured' : 'Unconfigured'}
+                      <Badge tone={item.configured ? (item.reachable === false ? 'warn' : 'good') : 'neutral'}>
+                        {!item.configured
+                          ? 'Unconfigured'
+                          : item.reachable === true
+                            ? 'Connected'
+                            : item.reachable === false
+                              ? 'Configured · Unreachable'
+                              : 'Configured'}
                       </Badge>
                     </div>
                     <p className="mt-2.5 text-xs leading-5 text-[#687873] dark:text-[#C8CFD1]">

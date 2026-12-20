@@ -218,23 +218,23 @@ html.dark select:focus-visible {
   }
 
   .chart-workspace {
-    @apply bg-white p-4 sm:p-5 dark:bg-[#151819];
+    @apply min-w-0 max-w-full bg-white p-4 sm:p-5 dark:bg-[#151819];
   }
 
   .chart-toolbar {
-    @apply flex flex-wrap items-center justify-between gap-4 rounded-lg border border-[#E1E8E5] bg-[#F1F5F3] px-4 py-3 dark:border-[#292F30] dark:bg-[#101213];
+    @apply flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-lg border border-[#E1E8E5] bg-[#F1F5F3] px-4 py-3 dark:border-[#292F30] dark:bg-[#101213];
   }
 
   .chart-select {
-    @apply flex min-w-[160px] flex-col gap-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#687873] dark:text-[#A3AAAD];
+    @apply flex min-w-0 max-w-full flex-col gap-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#687873] sm:min-w-[160px] dark:text-[#A3AAAD];
   }
 
   .chart-select select {
-    @apply rounded-lg border border-[#CBD6D1] bg-white px-2.5 py-1.5 text-xs font-medium normal-case tracking-normal text-[#172421] dark:border-[#292F30] dark:bg-[#151819] dark:text-[#F2F4F5];
+    @apply max-w-full truncate rounded-lg border border-[#CBD6D1] bg-white px-2.5 py-1.5 text-xs font-medium normal-case tracking-normal text-[#172421] dark:border-[#292F30] dark:bg-[#151819] dark:text-[#F2F4F5];
   }
 
   .chart-canvas {
-    @apply mt-4 min-h-[280px] w-full rounded-xl border border-[#E1E8E5] bg-white p-3 sm:p-4 dark:border-[#292F30] dark:bg-[#101213];
+    @apply mt-4 min-h-[280px] w-full min-w-0 overflow-hidden rounded-xl border border-[#E1E8E5] bg-white p-3 sm:p-4 dark:border-[#292F30] dark:bg-[#101213];
     height: min(52vw, 380px);
   }
 

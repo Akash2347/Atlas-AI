@@ -5,7 +5,7 @@ export type FormatOptions = { compact?: boolean; exact?: boolean; precision?: nu
 
 const MONETARY = /\b(?:revenue|revenues|profit|profits|loss|losses|cost|costs|expense|expenses|expenditure|expenditures|spend|spending|price|prices|pricing|amount|amounts|income|earnings|turnover|budget|budgets|salary|salaries|wage|wages|fee|fees|tax|taxes|payout|payment|payments|balance|debt|loan|capital|investment|dividend|valuation|arpu|arr|mrr|gmv|ebitda|cogs|capex|opex|collection|collections|bsp|dues|outstanding|refund|refunds|commission|royalty|brokerage)\b/i;
 const QUALIFIED_VALUE = /\b(?:sale|sales|order|orders|booking|bookings|transaction|transactions|deal|deals|contract|contracts|project|projects|asset|assets|market|invoice|net|gross|total|estimated|average|avg|monetary|financial)\s+values?\b/i;
-const MONETARY_SALES = /^(?:total\s+sales?|net\s+sales?|gross\s+sales?|average\s+sales?|avg\s+sales?|sales?\s+revenue|sales?\s+amount|sales?\s+value|sales)$/i;
+const MONETARY_SALES = /^(?:total\s+sales?|net\s+sales?|gross\s+sales?|average\s+sales?|avg\s+sales?|sales?\s+revenue|sales?\s+amount|sales?\s+value|sales)(?:\s+(?:inr|usd|eur|gbp|jpy|aed|aud|cad|sgd|chf))?$/i;
 const PERCENT = /\b(?:percent|percentage|percentages|pct|margin|margins|yield|share|(?:growth|conversion|completion|churn|retention|bounce|discount|tax|interest|occupancy|utilization|win|success|error|failure|return|open|engagement|attrition|default)\s+rates?)\b/i;
 const RATIO = /\b(?:ratio|ratios|multiple|multiples)\b/i;
 const COUNT_HEAD = /\b(?:number\s+of|num\s+of|no\s+of|nbr\s+of|count\s+of|counts?|cnt|headcount|quantity|quantities|qty)\b/i;

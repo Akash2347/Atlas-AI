@@ -1,4 +1,4 @@
-"""Configurable NVIDIA/Gemini SQL + Qwen schema/result workflow.
+"""Configurable AMD Token Lab / Google Gemini SQL + local Qwen schema/result workflow.
 
 The models propose and explain.  Physical metadata, SQL verification and
 execution remain deterministic and local.
@@ -37,16 +37,13 @@ from config import (
     GEMINI_RETRY_BASE_DELAY,
     GEMINI_RETRY_MAX_DELAY,
     GEMINI_TIMEOUT_SECONDS,
-    NVIDIA_API_KEY,
-    NVIDIA_BASE_URL,
-    NVIDIA_MODEL,
-    NVIDIA_TIMEOUT_SECONDS,
     AMD_API_KEY,
     AMD_BASE_URL,
     AMD_MODEL,
     AMD_TIMEOUT_SECONDS,
     SQL_GENERATION_PROVIDER,
     SQL_PROVIDER_MODELS,
+    SUPPORTED_SQL_PROVIDERS,
     QWEN_MODEL,
     QWEN_TIMEOUT_SECONDS,
     OLLAMA_HOST,
@@ -54,14 +51,6 @@ from config import (
     OLLAMA_SCHEMA_MAX_TOKENS,
     OLLAMA_INTERPRETATION_MAX_TOKENS,
     OLLAMA_INTERPRETATION_NUM_CTX,
-    OPENAI_API_KEY,
-    OPENAI_BASE_URL,
-    OPENAI_MAX_OUTPUT_TOKENS,
-    OPENAI_MAX_RETRIES,
-    OPENAI_MODEL,
-    OPENAI_ORGANIZATION,
-    OPENAI_PROJECT,
-    OPENAI_TIMEOUT_SECONDS,
     SCHEMA_UNDERSTANDING_CACHE_PATH,
     SQL_GENERATION_SCHEMA_PATH,
     ATLAS_SQL_SEMANTIC_EVALUATION_ENABLED,
@@ -112,11 +101,14 @@ def _gateway_error(provider: str, model: str, exc: Exception, *, category: str,
                    retryable: bool, status_code: int | None = None,
                    provider_code: str | None = None, error_message: str | None = None,
                    redact: tuple[str, ...] = (), retry_after: float | None = None) -> ModelGatewayError:
+    from web_api.error_handling import redact_sensitive
+
     message = (error_message or str(exc)).replace("\n", " ")
     for secret in redact:
         if secret:
             message = message.replace(secret, "<redacted>")
-    LOG.exception(
+    message = redact_sensitive(message)
+    LOG.error(
         "MODEL_GATEWAY_FAILURE provider=%s model=%s category=%s status_code=%s "
         "provider_code=%s exception_type=%s error=%r",
         provider, model, category, status_code, provider_code, type(exc).__name__, message,
@@ -345,227 +337,18 @@ class GeminiClient:
                                 attempted_models=tuple(attempted_models)) from last_error
 
 
-class NVIDIAClient:
-    """OpenAI-compatible NVIDIA NIM client for SQL generation only."""
+def create_sql_provider(provider: str | None = None, model: str | None = None):
+    """Authoritative SQL-generation provider router (AMD Token Lab or Google Gemini only).
 
-    def __init__(self, *, api_key: str | None = None, base_url: str | None = None,
-                 model: str | None = None, timeout: float | None = None):
-        self.api_key = (api_key if api_key is not None else NVIDIA_API_KEY).strip()
-        self.base_url = (base_url if base_url is not None else NVIDIA_BASE_URL).rstrip("/")
-        self.model = (model if model is not None else NVIDIA_MODEL).strip()
-        self.timeout = timeout or NVIDIA_TIMEOUT_SECONDS
-
-    @staticmethod
-    def _content(message: dict) -> str:
-        content = message.get("content")
-        if isinstance(content, str):
-            return content.strip()
-        if isinstance(content, list):
-            return "".join(part.get("text", "") for part in content if isinstance(part, dict)).strip()
-        return ""
-
-    def generate_json(self, system: str, user: str) -> dict:
-        if not self.api_key or not self.model:
-            raise ModelGatewayError("NVIDIA is not configured; set NVIDIA_API_KEY and NVIDIA_MODEL",
-                                    provider="nvidia", model=self.model or "<unset>", category="configuration")
-        request_id = GeminiClient._request_id()
-        LOG.info("model_generation_started provider=nvidia model=%s request_id=%s", self.model, request_id)
-        started = time.perf_counter()
-        payload = {
-            "model": self.model,
-            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-            "temperature": 0.5,
-            "max_tokens": 4096,
-            "stream": False,
-        }
-        try:
-            response = _post_json(
-                f"{self.base_url}/chat/completions", payload,
-                {"Content-Type": "application/json", "Authorization": f"Bearer {self.api_key}"},
-                self.timeout, provider="nvidia", model=self.model, redact=(self.api_key,),
-            )
-            message = response["choices"][0]["message"]
-            if not isinstance(message, dict):
-                raise TypeError("NVIDIA returned an invalid assistant message")
-            content = self._content(message)
-            if not content:
-                # reasoning_content is deliberately not used as SQL input.
-                raise ValueError("NVIDIA returned empty assistant content")
-            result = _json_object(content)
-        except ModelGatewayError as exc:
-            # _post_json owns bounded transport retries; do not duplicate them in the SQL loop.
-            exc.retryable = False
-            LOG.warning("model_generation_failed provider=nvidia model=%s duration_s=%.3f request_id=%s",
-                        self.model, time.perf_counter() - started, request_id)
-            raise
-        except (KeyError, IndexError, TypeError, ValueError) as exc:
-            error = _gateway_error("nvidia", self.model, exc, category="malformed_response", retryable=False)
-            LOG.warning("model_generation_failed provider=nvidia model=%s duration_s=%.3f request_id=%s",
-                        self.model, time.perf_counter() - started, request_id)
-            raise error from exc
-        LOG.info("model_generation_succeeded provider=nvidia model=%s duration_s=%.3f request_id=%s",
-                 self.model, time.perf_counter() - started, request_id)
-        return result
-
-
-class OpenAIClient:
-    """OpenAI Responses API provider for Atlas's existing JSON provider contract."""
-
-    capabilities = {"chat": True, "system_messages": True, "streaming": False,
-                    "usage": True, "structured_output": True}
-
-    def __init__(self, *, api_key: str | None = None, base_url: str | None = None,
-                 model: str | None = None, timeout: float | None = None,
-                 max_output_tokens: int | None = None):
-        self.api_key = (api_key if api_key is not None else OPENAI_API_KEY).strip()
-        self.base_url = (base_url if base_url is not None else OPENAI_BASE_URL).rstrip("/")
-        self.model = (model if model is not None else OPENAI_MODEL).strip()
-        self.timeout = timeout or OPENAI_TIMEOUT_SECONDS
-        self.max_output_tokens = max_output_tokens or OPENAI_MAX_OUTPUT_TOKENS
-
-    def _headers(self) -> dict[str, str]:
-        headers = {"Content-Type": "application/json", "Authorization": f"Bearer {self.api_key}"}
-        if OPENAI_ORGANIZATION:
-            headers["OpenAI-Organization"] = OPENAI_ORGANIZATION
-        if OPENAI_PROJECT:
-            headers["OpenAI-Project"] = OPENAI_PROJECT
-        return headers
-
-    @staticmethod
-    def _json_instructions(system: str, response_schema: dict | None = None) -> str:
-        instruction = (
-            "Return exactly one valid JSON object and no markdown or explanatory text. "
-            "Use exactly the fields and value types required by the instructions; do not add dataset-specific fields."
-        )
-        if response_schema is not None:
-            instruction += " The object must also conform to this JSON Schema: " + json.dumps(
-                response_schema, separators=(",", ":"), ensure_ascii=False
-            )
-        return f"{system}\n\n{instruction}"
-
-    @staticmethod
-    def _format(response_schema: dict | None) -> dict:
-        if response_schema is None:
-            return {"type": "json_object"}
-        return {"type": "json_schema", "name": "atlas_response", "strict": True,
-                "schema": response_schema}
-
-    @staticmethod
-    def _validate_schema(value: dict, schema: dict) -> None:
-        if schema.get("type") not in (None, "object") or not isinstance(value, dict):
-            raise ValueError("OpenAI returned JSON that does not match the object schema")
-        properties = schema.get("properties", {})
-        for name in schema.get("required", []):
-            if name not in value:
-                raise ValueError(f"OpenAI JSON is missing required field: {name}")
-        types = {"object": dict, "array": list, "string": str, "boolean": bool,
-                 "number": (int, float), "integer": int}
-        for name, definition in properties.items():
-            if name in value and definition.get("type") in types and not isinstance(value[name], types[definition["type"]]):
-                raise ValueError(f"OpenAI JSON field has the wrong type: {name}")
-
-    @staticmethod
-    def _text(response: dict) -> str:
-        for item in response.get("output", []):
-            if not isinstance(item, dict):
-                continue
-            for part in item.get("content", []):
-                if not isinstance(part, dict):
-                    continue
-                if part.get("type") == "refusal":
-                    raise ModelGatewayError("OpenAI refused the request", provider="openai",
-                                            category="refusal", retryable=False)
-                text = part.get("text")
-                if part.get("type") in {"output_text", "text"} and isinstance(text, str):
-                    return text.strip()
-        direct = response.get("output_text")
-        if isinstance(direct, str) and direct.strip():
-            return direct.strip()
-        return ""
-
-    def _response_text(self, payload: dict) -> tuple[str, dict, dict]:
-        response, metadata = _post_json(
-            f"{self.base_url}/responses", payload, self._headers(), self.timeout,
-            provider="openai", model=self.model, max_retries=OPENAI_MAX_RETRIES,
-            redact=(self.api_key,), retry_jitter=True, return_metadata=True,
-        )
-        if response.get("status") == "incomplete":
-            raise ModelGatewayError("OpenAI returned an incomplete response", provider="openai",
-                                    model=self.model, category="incomplete_response", retryable=False)
-        if response.get("status") not in {None, "completed"}:
-            raise ModelGatewayError("OpenAI returned an unsuccessful response", provider="openai",
-                                    model=self.model, category="provider_response", retryable=False)
-        return self._text(response), metadata, response
-
-    def generate_json(self, system: str, user: str, *, response_schema: dict | None = None) -> dict:
-        if not self.api_key or not self.model:
-            raise ModelGatewayError("OpenAI is not configured; set OPENAI_API_KEY and OPENAI_MODEL",
-                                    provider="openai", model=self.model or "<unset>", category="configuration")
-        request_id = GeminiClient._request_id()
-        started = time.perf_counter()
-        payload = {"model": self.model, "instructions": self._json_instructions(system, response_schema), "input": user,
-                   "max_output_tokens": self.max_output_tokens,
-                   "text": {"format": self._format(response_schema)}}
-        LOG.info("model_generation_started provider=openai model=%s request_id=%s endpoint=responses",
-                 self.model, request_id)
-        try:
-            content, metadata, response = self._response_text(payload)
-            if not content:
-                raise ValueError("OpenAI returned empty output")
-            try:
-                result = _json_object(content)
-            except ModelGatewayError as exc:
-                raise _gateway_error("openai", self.model, exc, category="malformed_response", retryable=False) from exc
-            if response_schema is not None:
-                try:
-                    self._validate_schema(result, response_schema)
-                except ValueError as exc:
-                    raise _gateway_error("openai", self.model, exc, category="malformed_response", retryable=False) from exc
-            usage = response.get("usage") or {}
-            LOG.info("[ATLAS][REQ:%s][OPENAI_PROVIDER_USAGE] input_tokens=%s output_tokens=%s total_tokens=%s "
-                     "api_request_id=%s", request_id, usage.get("input_tokens", "unavailable"),
-                     usage.get("output_tokens", "unavailable"), usage.get("total_tokens", "unavailable"),
-                     metadata.get("headers", {}).get("x-request-id", response.get("id", "unavailable")))
-        except ModelGatewayError:
-            LOG.warning("model_generation_failed provider=openai model=%s duration_s=%.3f request_id=%s",
-                        self.model, time.perf_counter() - started, request_id)
-            raise
-        except (KeyError, IndexError, TypeError, ValueError) as exc:
-            error = _gateway_error("openai", self.model, exc, category="malformed_response", retryable=False)
-            LOG.warning("model_generation_failed provider=openai model=%s duration_s=%.3f request_id=%s",
-                        self.model, time.perf_counter() - started, request_id)
-            raise error from exc
-        _log_provider_call("openai", self.model, started, status="SUCCESS", prompt_chars=len(system) + len(user))
-        LOG.info("model_generation_succeeded provider=openai model=%s duration_s=%.3f request_id=%s",
-                 self.model, time.perf_counter() - started, request_id)
-        return result
-
-    def generate(self, system: str, user: str) -> str:
-        """Generate ordinary text without enabling OpenAI structured output."""
-        if not self.api_key or not self.model:
-            raise ModelGatewayError("OpenAI is not configured; set OPENAI_API_KEY and OPENAI_MODEL",
-                                    provider="openai", model=self.model or "<unset>", category="configuration")
-        content, _, _ = self._response_text({"model": self.model, "instructions": system, "input": user,
-                                             "max_output_tokens": self.max_output_tokens})
-        if not content:
-            raise ModelGatewayError("OpenAI returned empty output", provider="openai", model=self.model,
-                                    category="malformed_response", retryable=False)
-        return content
-
-    def discover_models(self) -> list[str]:
-        if not self.api_key:
-            raise ModelGatewayError("OpenAI is not configured; set OPENAI_API_KEY",
-                                    provider="openai", model=self.model or "<unset>", category="configuration")
-        response = _get_json(f"{self.base_url}/models", self._headers(), self.timeout,
-                             provider="openai", model=self.model, redact=(self.api_key,))
-        return sorted({item["id"] for item in response.get("data", [])
-                       if isinstance(item, dict) and isinstance(item.get("id"), str) and item["id"].strip()})
-
-    def check_connection(self) -> dict:
-        models = self.discover_models()
-        return {"configured": True, "reachable": True,
-                "model_available": self.model in models if models else None,
-                "models": models}
+    Never silently falls back to a different provider.
+    """
+    selected = (provider or SQL_GENERATION_PROVIDER or "amd").strip().lower()
+    if selected not in SUPPORTED_SQL_PROVIDERS:
+        raise ValueError(f"Unsupported SQL generation provider: {selected}")
+    selected_model = (model or SQL_PROVIDER_MODELS.get(selected, "")).strip() or None
+    if selected == "amd":
+        return AMDTokenLabClient(model=selected_model)
+    return GeminiClient(model=selected_model)
 
 
 class AMDTokenLabClient:
@@ -1230,7 +1013,7 @@ class DynamicSchemaBuilder:
 
 class GeminiSQLGenerator:
     def __init__(self, provider=None):
-        self.provider = provider or GeminiClient()
+        self.provider = provider if provider is not None else create_sql_provider(SQL_GENERATION_PROVIDER)
 
     def generate(
         self,
@@ -2294,7 +2077,7 @@ class ResultInterpreter:
 
 class AtlasPipeline:
     def __init__(self, sql_connectors: dict, excel_sources: dict, *, qwen=None, gemini=None,
-                 provider: str | None = None, model: str | None = None, nvidia=None, schema_understanding=None,
+                 provider: str | None = None, model: str | None = None, schema_understanding=None,
                  knowledge_store=None):
         self.sql_connectors = sql_connectors
         self.excel_sources = excel_sources
@@ -2302,19 +2085,10 @@ class AtlasPipeline:
         self.qwen = qwen or QwenClient()
         if gemini is not None:
             self.sql_provider = gemini
-            self.provider_name = "gemini"
-        elif nvidia is not None:
-            self.sql_provider = nvidia
-            self.provider_name = "nvidia"
+            self.provider_name = (provider or "gemini").strip().lower()
         else:
-            self.provider_name = (provider or SQL_GENERATION_PROVIDER).strip().lower()
-            selected_model = model or SQL_PROVIDER_MODELS.get(self.provider_name, "")
-            providers = {"nvidia": NVIDIAClient, "gemini": GeminiClient, "amd": AMDTokenLabClient,
-                         "openai": OpenAIClient}
-            try:
-                self.sql_provider = providers[self.provider_name](model=selected_model)
-            except KeyError as exc:
-                raise ValueError(f"Unsupported SQL generation provider: {self.provider_name}") from exc
+            self.provider_name = (provider or SQL_GENERATION_PROVIDER or "amd").strip().lower()
+            self.sql_provider = create_sql_provider(self.provider_name, model)
         self.schema_builder = DynamicSchemaBuilder(self.qwen)
         from agent.schema_understanding import SchemaUnderstanding
         self.schema_understanding = schema_understanding or SchemaUnderstanding(
@@ -2357,6 +2131,7 @@ class AtlasPipeline:
         conversation=None,
         sql_generation_schema: dict | None = None,
         schema_resolution_mode: str | None = None,
+        extra_context: dict | None = None,
     ):
         started = __import__("time").perf_counter()
         budget = active_budget.get()
@@ -2438,6 +2213,7 @@ class AtlasPipeline:
                         query = self.generator.generate(
                             question, sql_gen_snapshot, feedback, conversation,
                             repair_context=repair_context,
+                            extra_context=extra_context,
                             knowledge_context=knowledge_by_source,
                         )
                     else:

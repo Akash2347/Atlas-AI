@@ -12,6 +12,7 @@ from security.sql_reference_errors import SQLReferenceError
 from sqlalchemy.exc import DBAPIError
 from config import LLM_PROVIDER, QWEN_MODEL, SCHEMA_CONTEXT_TTL_SECONDS
 from metadata.schema_inspector import compact_schema, inspect_dataframe, inspect_sql_database_cached, invalidate_cached_sql_schema
+from web_api.error_handling import SAFE_MESSAGES, redact_sensitive, sanitize_user_message
 
 LOG = logging.getLogger("atlas.performance")
 
@@ -82,8 +83,11 @@ class DataAgent:
         )
         self.schema_understanding_status = dict(self.pipeline.schema_builder.last_status)
         self.schema_errors = {
-            source: self.pipeline.schema_builder.last_errors.get(
-                source, "Qwen interpretation unavailable; verified physical metadata is still available"
+            source: sanitize_user_message(
+                self.pipeline.schema_builder.last_errors.get(
+                    source, "AI interpretation unavailable; verified physical metadata is still available."
+                ),
+                SAFE_MESSAGES["SCHEMA_ERROR"],
             )
             for source, status in self.schema_understanding_status.items() if status != "ready"
         }
@@ -125,8 +129,14 @@ class DataAgent:
                     db_schema["parameter_style"] = getattr(connector, "parameter_style", "named")
                     schema["sql"]["databases"][source_id] = db_schema
                 except Exception as exc:
+                    LOG.warning(
+                        "schema_inspection_failed source_id=%s error_type=%s detail=%r",
+                        source_id,
+                        type(exc).__name__,
+                        redact_sensitive(str(exc))[:300],
+                    )
                     self.schema_understanding_status[source_id] = "inspection_error"
-                    self.schema_errors[source_id] = f"Could not inspect this database ({type(exc).__name__})."
+                    self.schema_errors[source_id] = "Could not inspect this database. Please check the connection and try again."
                     self._activity("schema", "failed", f"Could not inspect source {source_id}")
                     continue
                 self._activity("schema", "running", f"Discovered {len(db_schema.get('tables', {}))} objects")
@@ -169,14 +179,33 @@ class DataAgent:
         # Strict deterministic-first dashboard intent routing (zero LLM calls for ordinary queries).
         from config import ATLAS_DASHBOARD_ENABLED
         from agent.dashboard.intent import classify_dashboard_intent
+        req_id = str(options.get("request_id") or options.get("correlation_id") or "local")
         _t_intent = time.perf_counter()
         dashboard_intent = classify_dashboard_intent(
             question,
             history=history or [],
             active_dashboard=options.get("active_dashboard"),
+            available_dashboards=options.get("available_dashboards"),
         )
         _intent_ms = round((time.perf_counter() - _t_intent) * 1000, 2)
+        LOG.info(
+            "[ATLAS][REQ:%s][INTENT_CLASSIFICATION] %.3fs intent=%s confidence=%.2f reason=%s target_dashboard_id=%s unresolved_ref=%s",
+            req_id,
+            _intent_ms / 1000.0,
+            dashboard_intent.intent,
+            dashboard_intent.confidence,
+            dashboard_intent.reason,
+            dashboard_intent.target_dashboard_id,
+            dashboard_intent.unresolved_dashboard_reference,
+        )
+
         if dashboard_intent.intent == "dashboard_discussion":
+            LOG.info(
+                "[ATLAS][REQ:%s][INTENT_ROUTING] route=conversational_discussion intent=%s reason=%s",
+                req_id,
+                dashboard_intent.intent,
+                dashboard_intent.reason,
+            )
             from agent.schemas import ChatResponse
             discussion_answer = (
                 "A **BI dashboard** is an interactive visual workspace that brings together key performance indicators (KPIs), "
@@ -184,17 +213,152 @@ class DataAgent:
                 "Whenever you want me to generate one from your connected data, just ask explicitly — for example, "
                 "*\"Build a dashboard for this database\"* or *\"Create a monthly trend dashboard\"*."
             )
-            timing = {"dashboard_intent": dashboard_intent.intent, "model_calls": 0, "total_seconds": 0.0}
+            timing = {
+                "dashboard_intent": dashboard_intent.intent,
+                "route": "conversational_discussion",
+                "intent_ms": _intent_ms,
+                "model_calls": 0,
+                "total_seconds": 0.0,
+            }
             return ChatResponse(answer=discussion_answer), {
                 "rows": [],
                 "columns": [],
                 "row_count": 0,
                 "answer": discussion_answer,
                 "visualization": {"recommended": False},
+                "follow_up_suggestions": [
+                    "Build a dashboard for my connected data",
+                    "Summarize the tables and key metrics available in my data",
+                    "Show key counts and totals from my connected data",
+                ],
                 "performance": timing,
             }, timing
 
+        # Analytical question targeting an existing dashboard -> retrieve real dashboard context and route to verified SQL pipeline!
+        dashboard_extra_context: dict | None = None
+        resolved_dash_meta: dict | None = None
+        if dashboard_intent.intent == "dashboard_analysis":
+            _t_dctx = time.perf_counter()
+            dash_store = options.get("dashboard_store")
+            uid_int = int(auth) if str(auth).isdigit() else None
+            if dashboard_intent.target_dashboard_id and dash_store is not None and uid_int is not None:
+                try:
+                    full_dash = dash_store.get_dashboard(dashboard_intent.target_dashboard_id, uid_int)
+                    pref = dash_store.get_user_currency_preference(dashboard_intent.target_dashboard_id, uid_int)
+                    active_filters = [
+                        {
+                            "label": f.get("label"),
+                            "table": f.get("table"),
+                            "column": f.get("column"),
+                            "value": f.get("value"),
+                        }
+                        for f in (full_dash.get("filters") or [])
+                        if isinstance(f, dict) and f.get("value") not in (None, "", [])
+                    ]
+                    widget_summaries = [
+                        {
+                            "title": w.get("title"),
+                            "widget_type": w.get("widget_type"),
+                            "columns": (w.get("columns") or [])[:12],
+                            "question": w.get("question"),
+                        }
+                        for w in (full_dash.get("widgets") or [])
+                        if isinstance(w, dict)
+                    ]
+                    display_curr = dashboard_intent.requested_currency or pref.get("display_currency")
+                    resolved_dash_meta = {
+                        "dashboard_id": full_dash["dashboard_id"],
+                        "title": full_dash.get("title"),
+                        "source_ids": full_dash.get("source_ids") or [],
+                        "display_currency": display_curr,
+                        "active_filters": active_filters,
+                    }
+                    dashboard_extra_context = {
+                        "dashboard_context": {
+                            **resolved_dash_meta,
+                            "widgets": widget_summaries,
+                            "instruction": (
+                                "The user is asking an analytical question about this existing dashboard. "
+                                "Query its connected datasource (`source_ids`), honor any `active_filters`, "
+                                "and identify the relevant measures/dimensions from the verified schema to answer with real database figures."
+                            ),
+                        }
+                    }
+                except Exception as exc:
+                    LOG.warning(
+                        "[ATLAS][REQ:%s][DASHBOARD_CONTEXT_RETRIEVAL] status=failed dashboard_id=%s error_type=%s",
+                        req_id,
+                        dashboard_intent.target_dashboard_id,
+                        type(exc).__name__,
+                    )
+            _dctx_ms = round((time.perf_counter() - _t_dctx) * 1000, 2)
+            LOG.info(
+                "[ATLAS][REQ:%s][DASHBOARD_CONTEXT_RETRIEVAL] %.3fs found=%s dashboard_id=%s source_ids=%s filters=%d currency=%s",
+                req_id,
+                _dctx_ms / 1000.0,
+                resolved_dash_meta is not None,
+                resolved_dash_meta["dashboard_id"] if resolved_dash_meta else dashboard_intent.target_dashboard_id,
+                resolved_dash_meta["source_ids"] if resolved_dash_meta else [],
+                len(resolved_dash_meta["active_filters"]) if resolved_dash_meta else 0,
+                resolved_dash_meta["display_currency"] if resolved_dash_meta else None,
+            )
+
+            # If user explicitly named a dashboard that does not exist, ask a helpful clarification rather than fabricating or falling back to a generic explanation.
+            if resolved_dash_meta is None and dashboard_intent.unresolved_dashboard_reference:
+                from agent.schemas import ChatResponse
+                avail_titles = [
+                    str(d.get("title")).strip()
+                    for d in (options.get("available_dashboards") or [])
+                    if isinstance(d, dict) and d.get("title")
+                ][:5]
+                if avail_titles:
+                    choices = ", ".join(f'"{t}"' for t in avail_titles)
+                    clar_msg = (
+                        f"I couldn't find a saved dashboard matching **{dashboard_intent.unresolved_dashboard_reference}**. "
+                        f"Your available dashboards are: {choices}. Which dashboard or data metric would you like me to analyze?"
+                    )
+                    suggestions = [f"Analyze the top contributors in {t}" for t in avail_titles[:3]]
+                else:
+                    clar_msg = (
+                        f"I couldn't find a saved dashboard matching **{dashboard_intent.unresolved_dashboard_reference}**. "
+                        "Would you like me to run this analysis directly against your connected data sources, or build a new dashboard first?"
+                    )
+                    suggestions = [
+                        "Analyze the top contributors across my connected data",
+                        "Build a dashboard for my connected data",
+                        "Show the key metrics available in my data",
+                    ]
+                LOG.info(
+                    "[ATLAS][REQ:%s][INTENT_ROUTING] route=dashboard_clarification intent=%s unresolved_ref=%s",
+                    req_id,
+                    dashboard_intent.intent,
+                    dashboard_intent.unresolved_dashboard_reference,
+                )
+                timing = {
+                    "dashboard_intent": dashboard_intent.intent,
+                    "route": "dashboard_clarification",
+                    "intent_ms": _intent_ms,
+                    "model_calls": 0,
+                    "total_seconds": 0.0,
+                }
+                return ChatResponse(answer=clar_msg), {
+                    "rows": [],
+                    "columns": [],
+                    "row_count": 0,
+                    "answer": clar_msg,
+                    "clarification": {"id": req_id, "questions": [clar_msg]},
+                    "follow_up_suggestions": suggestions,
+                    "visualization": {"recommended": False},
+                    "performance": timing,
+                }, timing
+
         if ATLAS_DASHBOARD_ENABLED and dashboard_intent.requires_dashboard_pipeline:
+            LOG.info(
+                "[ATLAS][REQ:%s][INTENT_ROUTING] route=dashboard_pipeline intent=%s target_dashboard_id=%s",
+                req_id,
+                dashboard_intent.intent,
+                dashboard_intent.target_dashboard_id,
+            )
             # Explanation, retrieval, and display-currency switches reuse persisted dashboard & ResultStore data;
             # never trigger expensive schema discovery or Qwen schema enrichment for them!
             if (
@@ -232,6 +396,11 @@ class DataAgent:
             # If the dashboard explainer determined this question needs fresh database data not in any widget,
             # cleanly hand off to the normal verified Atlas SQL pipeline without inventing values!
             if result.get("_fallback_to_normal_pipeline"):
+                LOG.info(
+                    "[ATLAS][REQ:%s][INTENT_ROUTING] route=analytical_sql_pipeline intent=%s handoff_from=dashboard_explain",
+                    req_id,
+                    dashboard_intent.intent,
+                )
                 schema = self.build_schema_context(enrich=True)
                 self.pipeline.sql_connectors = self.sql_connectors
                 self.pipeline.excel_sources = self.excel_sources
@@ -248,6 +417,12 @@ class DataAgent:
             result.setdefault("performance", timing)
             return plan, result, timing
 
+        LOG.info(
+            "[ATLAS][REQ:%s][INTENT_ROUTING] route=analytical_sql_pipeline intent=%s dashboard_context=%s",
+            req_id,
+            dashboard_intent.intent,
+            resolved_dash_meta["dashboard_id"] if resolved_dash_meta else None,
+        )
         schema = self.build_schema_context(enrich=True)
         self.pipeline.sql_connectors = self.sql_connectors
         self.pipeline.excel_sources = self.excel_sources
@@ -258,7 +433,15 @@ class DataAgent:
             callback=self._activity, conversation=history or [],
             sql_generation_schema=self._sql_generation_schema,
             schema_resolution_mode=self.schema_resolution_mode,
+            extra_context=dashboard_extra_context,
         )
+        if resolved_dash_meta is not None and isinstance(result, dict):
+            result.setdefault("analysis_context", {})
+            if isinstance(result["analysis_context"], dict):
+                result["analysis_context"]["dashboard_id"] = resolved_dash_meta["dashboard_id"]
+                result["analysis_context"]["dashboard_title"] = resolved_dash_meta["title"]
+            if resolved_dash_meta.get("display_currency"):
+                result["requested_display_currency"] = resolved_dash_meta["display_currency"]
         feedback = json.dumps((result.get("error") or {}).get("feedback", []), default=str).casefold()
         if "physical schema changed" in feedback or "schema changed" in feedback:
             self._activity("schema", "running", "Physical schema changed; refreshing metadata before retry")

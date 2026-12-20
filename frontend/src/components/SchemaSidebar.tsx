@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { api, type Column, type SchemaRelationship, type SchemaResponse } from '../lib/api';
+import { sanitizeErrorMessage } from '../lib/errorSanitizer';
 import { cn } from '../lib/utils';
 
 type Props = {
@@ -73,7 +74,7 @@ export default function SchemaSidebar({
       }
       setExpandedSources(prev => ({ ...initialSources, ...prev }));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load schema');
+      setError(sanitizeErrorMessage(err, 'schema'));
     } finally {
       setLoading(false);
     }

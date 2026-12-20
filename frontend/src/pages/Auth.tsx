@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { User } from '../lib/api';
 import { api } from '../lib/api';
+import { sanitizeErrorMessage } from '../lib/errorSanitizer';
 import ThemeToggle from '../components/ThemeToggle';
 import { Button, ErrorNotice, Input } from '../components/UI';
 
@@ -42,7 +43,7 @@ export default function Auth({ onLogin }: Props) {
           : await api.signup(name, email, password);
       onLogin(response.user);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not sign in.');
+      setError(sanitizeErrorMessage(err, 'auth'));
     } finally {
       setBusy(false);
     }

@@ -875,15 +875,18 @@ class DashboardOrchestrator:
         )
         for w in dashboard_payload["widgets"]:
             w["affected_filter_ids"] = dep_map.get(str(w.get("id")), [])
-        # Apply explicit currency preference if the user created the dashboard in a specific currency (e.g. USD/EUR)
+        # Apply active display currency (explicit request or default ATLAS_DEFAULT_CURRENCY)
+        # so every widget (KPIs, charts, summary tables) is currency-consistent on initial render.
+        from config import ATLAS_DEFAULT_CURRENCY
         from web_api.currency import _extract_currency_from_text, requested_rate_date as _req_rate_date
         init_curr = _extract_currency_from_text(question)
         init_date = _req_rate_date(question)
+        effective_curr = init_curr or ATLAS_DEFAULT_CURRENCY
         if init_curr:
             self.store.set_user_currency_preference(persisted["dashboard_id"], user_id, init_curr, rate_date=init_date)
-            dashboard_payload = self.apply_dashboard_currency(
-                dashboard_payload, init_curr, rate_date=init_date, question=question
-            )
+        dashboard_payload = self.apply_dashboard_currency(
+            dashboard_payload, effective_curr, rate_date=init_date, question=question
+        )
         answer = _summarize_dashboard_answer(dashboard_payload["title"], dashboard_payload["widgets"], action="created")
         total_seconds = time.perf_counter() - started
         timing = {
@@ -1721,15 +1724,13 @@ class DashboardOrchestrator:
             pref = self.store.get_user_currency_preference(dashboard_record["dashboard_id"], user_id)
         except Exception:
             pref = {"display_currency": None, "rate_date": None}
-        if pref.get("display_currency"):
-            hydrated_payload = self.apply_dashboard_currency(
-                hydrated_payload,
-                pref["display_currency"],
-                rate_date=pref.get("rate_date"),
-            )
-        else:
-            from config import ATLAS_DEFAULT_CURRENCY
-            hydrated_payload["display_currency"] = ATLAS_DEFAULT_CURRENCY
+        from config import ATLAS_DEFAULT_CURRENCY
+        effective_curr = pref.get("display_currency") or ATLAS_DEFAULT_CURRENCY
+        hydrated_payload = self.apply_dashboard_currency(
+            hydrated_payload,
+            effective_curr,
+            rate_date=pref.get("rate_date"),
+        )
         return hydrated_payload
 
     def apply_dashboard_currency(
@@ -1822,7 +1823,28 @@ class DashboardOrchestrator:
                     conv.get("provider") != "identity"
                     for conv in (ctx.get("conversions") or {}).values()
                 )
-                item["display_rows"] = converted_rows(raw_rows, ctx, rates=active_rates) if has_non_identity else None
+                any_failed = any(
+                    bool(meta.get("conversion_failed"))
+                    for meta in (ctx.get("currency_columns") or {}).values()
+                )
+                if has_non_identity:
+                    conv_display = converted_rows(raw_rows, ctx, rates=active_rates)
+                    # If all financial columns converted cleanly and rows contain a currency-code
+                    # metadata column (e.g. currency='USD'), reflect the target display currency
+                    # in display_rows ONLY (raw rows remain untouched).
+                    if not any_failed and conv_display:
+                        curr_meta_cols = [
+                            c for c in cols
+                            if str(c).strip().lower() in {"currency", "currency_code", "curr_code", "iso_currency"}
+                        ]
+                        if curr_meta_cols:
+                            conv_display = [
+                                {**r, **{mc: target for mc in curr_meta_cols if r.get(mc) is not None}}
+                                for r in conv_display
+                            ]
+                    item["display_rows"] = conv_display
+                else:
+                    item["display_rows"] = None
                 for conv in (ctx.get("conversions") or {}).values():
                     if summary_meta is None or (summary_meta.get("provider") == "identity" and conv.get("provider") != "identity"):
                         summary_meta = {
@@ -2229,12 +2251,13 @@ class DashboardOrchestrator:
             pref = self.store.get_user_currency_preference(dashboard_id, user_id)
         except Exception:
             pref = {"display_currency": None, "rate_date": None}
-        if pref.get("display_currency"):
-            refreshed_payload = self.apply_dashboard_currency(
-                refreshed_payload,
-                pref["display_currency"],
-                rate_date=pref.get("rate_date"),
-            )
+        from config import ATLAS_DEFAULT_CURRENCY
+        effective_curr = pref.get("display_currency") or ATLAS_DEFAULT_CURRENCY
+        refreshed_payload = self.apply_dashboard_currency(
+            refreshed_payload,
+            effective_curr,
+            rate_date=pref.get("rate_date"),
+        )
         return refreshed_payload
 
     def add_widget_to_dashboard(
@@ -2340,19 +2363,42 @@ class DashboardOrchestrator:
             widget_type="table",
             result_store=self.result_store,
         )
+        drill_rows = res.get("display_rows") or res.get("rows") or []
+        drill_cols = res.get("columns") or []
+        drill_sem = resolve_widget_column_semantics(res)
+        try:
+            pref = self.store.get_user_currency_preference(dashboard_id, user_id)
+        except Exception:
+            pref = {"display_currency": None, "rate_date": None}
+        from config import ATLAS_DEFAULT_CURRENCY
+        from web_api.currency import RATES as DEFAULT_RATES, converted_rows as _conv_rows, presentation_context as _pres_ctx
+        target_curr = pref.get("display_currency") or ATLAS_DEFAULT_CURRENCY
+        if drill_rows and target_curr:
+            active_rates = self.rates or DEFAULT_RATES
+            ctx, _ = _pres_ctx(
+                {"rows": drill_rows, "columns": drill_cols, "sql": res.get("sql"), "dialect": res.get("dialect"), "column_semantics": drill_sem},
+                question=str(widget.get("question") or widget.get("title") or ""),
+                rates=active_rates,
+                target_currency=target_curr,
+                rate_date=pref.get("rate_date"),
+            )
+            if ctx:
+                drill_sem = ctx["column_semantics"]
+                if any(c.get("provider") != "identity" for c in (ctx.get("conversions") or {}).values()):
+                    drill_rows = _conv_rows(drill_rows, ctx, rates=active_rates)
         return {
             "widget_id": widget_id,
             "dimension_column": dimension_column,
             "dimension_value": dimension_value,
             "status": res.get("status", "ready"),
             "error": res.get("error"),
-            "rows": res.get("display_rows") or res.get("rows") or [],
-            "columns": res.get("columns") or [],
+            "rows": drill_rows,
+            "columns": drill_cols,
             "row_count": res.get("row_count", 0),
             "total_row_count": res.get("total_row_count", 0),
             "result_id": res.get("result_id"),
             "pagination": res.get("pagination"),
-            "column_semantics": resolve_widget_column_semantics(res),
+            "column_semantics": drill_sem,
         }
 
     # =========================================================
@@ -2486,7 +2532,7 @@ class DashboardOrchestrator:
                         "columns": [],
                         "row_count": 0,
                         "status": "error",
-                        "error": f"Widget execution failed ({type(exc).__name__}).",
+                        "error": "This visualization could not be generated right now.",
                     }
         return [item for item in ordered if item is not None]
 

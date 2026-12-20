@@ -54,8 +54,15 @@ export default function DashboardFilterBar({ filters, refreshing, onFilterChange
         setOpenMenuId(null);
       }
     }
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') setOpenMenuId(null);
+    }
     document.addEventListener('mousedown', onDocClick);
-    return () => document.removeEventListener('mousedown', onDocClick);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('keydown', onKeyDown);
+    };
   }, []);
 
   // Show only relevant filters (date ranges, or category filters with >=2 options or an active value).
@@ -183,7 +190,7 @@ export default function DashboardFilterBar({ filters, refreshing, onFilterChange
                   <ChevronDown size={11} className="text-[#899791]" />
                 </button>
                 {isOpen && (
-                  <div className="absolute left-0 top-full z-30 mt-1 max-h-56 w-52 overflow-y-auto rounded-lg border border-[#CBD6D1] bg-white p-1.5 shadow-lg dark:border-[#363E40] dark:bg-[#151819]">
+                  <div className="absolute left-0 top-full z-40 mt-1 max-h-56 min-w-[180px] max-w-[260px] overflow-y-auto rounded-lg border border-[#CBD6D1] bg-white p-1.5 shadow-xl dark:border-[#363E40] dark:bg-[#151819]">
                     {options.map(opt => {
                       const checked = selectedList.includes(opt);
                       return (

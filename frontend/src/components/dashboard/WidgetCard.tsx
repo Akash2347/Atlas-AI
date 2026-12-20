@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { ResponsiveContainer } from 'recharts';
 import type { DashboardWidget } from '../../lib/api';
+import { sanitizeErrorMessage } from '../../lib/errorSanitizer';
 import { compatibleCharts, type ChartType } from '../../lib/chartContract';
 import { downloadCsv, human } from '../../lib/utils';
 import { ChartRenderer, prepareChartData } from '../ResultView';
@@ -195,7 +196,9 @@ export default function WidgetCard({
             <span>{widget.status === 'unavailable' ? 'Data source unavailable' : 'Widget could not load'}</span>
           </div>
           <p className="text-[11px] leading-4 opacity-90">
-            {widget.error || 'This visualization could not be generated right now.'}
+            {widget.error
+              ? sanitizeErrorMessage(widget.error, 'dashboard')
+              : 'This visualization could not be generated right now.'}
           </p>
           <button
             type="button"
@@ -270,8 +273,8 @@ export default function WidgetCard({
   }
 
   const cardClass = inKpiStrip
-    ? 'relative flex flex-col overflow-hidden rounded-xl border border-[#E1E8E5] bg-white p-4 shadow-xs transition-all hover:border-[#B7E4D6] dark:border-[#292F30] dark:bg-[#101213] dark:hover:border-[#55BFA3]/60'
-    : `${colSpanClass(currentWidth)} flex flex-col rounded-xl border border-[#E1E8E5] bg-white p-4 shadow-xs transition-all hover:border-[#CBD6D1] dark:border-[#292F30] dark:bg-[#101213] dark:hover:border-[#363E40]`;
+    ? 'relative min-w-0 flex flex-col rounded-xl border border-[#E1E8E5] bg-white p-4 shadow-xs transition-all hover:border-[#B7E4D6] dark:border-[#292F30] dark:bg-[#101213] dark:hover:border-[#55BFA3]/60'
+    : `${colSpanClass(currentWidth)} relative min-w-0 flex flex-col rounded-xl border border-[#E1E8E5] bg-white p-4 shadow-xs transition-all hover:border-[#CBD6D1] dark:border-[#292F30] dark:bg-[#101213] dark:hover:border-[#363E40]`;
 
   return (
     <>
@@ -285,21 +288,21 @@ export default function WidgetCard({
         className={cardClass}
       >
         {inKpiStrip && (
-          <div className="absolute inset-x-0 top-0 h-0.5 bg-[#0D9B78] dark:bg-[#55BFA3]" />
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-0.5 rounded-t-xl bg-[#0D9B78] dark:bg-[#55BFA3]" />
         )}
 
         {/* Header */}
-        <div className="mb-2.5 flex items-start justify-between gap-2">
-          <div className="flex min-w-0 items-start gap-1.5">
+        <div className="mb-2.5 flex min-w-0 flex-wrap items-start justify-between gap-2">
+          <div className="flex min-w-[120px] flex-1 items-start gap-1.5">
             {canEdit && (
               <span
-                className="mt-0.5 cursor-grab text-[#899791] hover:text-[#687873] dark:hover:text-[#C8CFD1]"
+                className="mt-0.5 shrink-0 cursor-grab text-[#899791] hover:text-[#687873] dark:hover:text-[#C8CFD1]"
                 title="Drag to reorder widget"
               >
                 <GripVertical size={14} />
               </span>
             )}
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <h4
                 className={
                   inKpiStrip
@@ -319,7 +322,7 @@ export default function WidgetCard({
           </div>
 
           {/* Widget Toolbar */}
-          <div className="flex shrink-0 items-center gap-0.5">
+          <div className="flex max-w-full flex-wrap items-center justify-end gap-0.5">
             {refreshing && rows.length > 0 && (
               <span
                 data-testid={`widget-updating-${widget.id}`}
@@ -335,7 +338,7 @@ export default function WidgetCard({
                 title="Switch chart type"
                 value={activeChartType}
                 onChange={e => onChartTypeChange(e.target.value as ChartType)}
-                className="mr-0.5 rounded-md border border-[#E1E8E5] bg-[#F7F9F8] px-1.5 py-0.5 text-[11px] text-[#3B4D48] focus:border-[#0D9B78] focus:outline-none dark:border-[#292F30] dark:bg-[#151819] dark:text-[#C8CFD1]"
+                className="mr-0.5 max-w-[145px] truncate rounded-md border border-[#E1E8E5] bg-[#F7F9F8] px-1.5 py-0.5 text-[11px] text-[#3B4D48] focus:border-[#0D9B78] focus:outline-none dark:border-[#292F30] dark:bg-[#151819] dark:text-[#C8CFD1]"
               >
                 {allowedCharts.map(c => (
                   <option key={c.type} value={c.type}>
@@ -461,18 +464,18 @@ export default function WidgetCard({
                 <X size={12} />
               </button>
             </div>
-            <div className="grid gap-2 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <input
                 type="text"
                 value={draftTitle}
                 onChange={e => setDraftTitle(e.target.value)}
                 placeholder="Widget title"
-                className="rounded border border-[#CBD6D1] bg-white px-2 py-1 text-xs dark:border-[#363E40] dark:bg-[#0B0D0E] dark:text-[#F2F4F5]"
+                className="w-full min-w-0 rounded border border-[#CBD6D1] bg-white px-2 py-1 text-xs dark:border-[#363E40] dark:bg-[#0B0D0E] dark:text-[#F2F4F5]"
               />
               <select
                 value={draftType}
                 onChange={e => setDraftType(e.target.value as DashboardWidget['widget_type'])}
-                className="rounded border border-[#CBD6D1] bg-white px-2 py-1 text-xs dark:border-[#363E40] dark:bg-[#0B0D0E] dark:text-[#F2F4F5]"
+                className="w-full min-w-0 rounded border border-[#CBD6D1] bg-white px-2 py-1 text-xs dark:border-[#363E40] dark:bg-[#0B0D0E] dark:text-[#F2F4F5]"
               >
                 <option value="kpi">KPI Card</option>
                 {rows.length >= 2 && <option value="chart">Chart</option>}

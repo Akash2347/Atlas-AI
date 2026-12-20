@@ -19,6 +19,7 @@ import {
 import { toast } from 'sonner';
 import type { Column, SchemaRelationship, SchemaResponse } from '../lib/api';
 import { api } from '../lib/api';
+import { sanitizeErrorMessage } from '../lib/errorSanitizer';
 import PlainView from '../components/PlainView';
 import ProcessingIndicator from '../components/ProcessingIndicator';
 import { Badge, Button, Empty, Loading, SectionHeading } from '../components/UI';
@@ -115,7 +116,7 @@ export default function Schema({ onPlainViewChange }: SchemaProps = {}) {
     } catch (err) {
       if (!mountedRef.current) return;
       setStatusState('error');
-      toast.error(err instanceof Error ? err.message : 'Unable to inspect schema');
+      toast.error(sanitizeErrorMessage(err, 'schema'));
     } finally {
       loadingRef.current = false;
       if (mountedRef.current) {
@@ -228,7 +229,7 @@ export default function Schema({ onPlainViewChange }: SchemaProps = {}) {
                   {schema.schema.sql[sourceId]?.label || sourceId}: Schema inspection warning
                 </div>
                 <p className="mt-1 leading-5">
-                  {message.replace(/\b(?:qwen|ollama)\b/gi, 'AI')}
+                  {sanitizeErrorMessage(message.replace(/\b(?:qwen|ollama)\b/gi, 'AI'), 'schema')}
                 </p>
                 <p className="mt-1 text-[#A97928] dark:text-[#D6A85C]">
                   Verified metadata from accessible sources remains available. Check the service and

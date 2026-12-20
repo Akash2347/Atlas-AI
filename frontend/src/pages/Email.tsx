@@ -13,6 +13,7 @@ import {
 import { toast } from 'sonner';
 import type { EmailAccount } from '../lib/api';
 import { api } from '../lib/api';
+import { sanitizeErrorMessage } from '../lib/errorSanitizer';
 import { Badge, Button, Empty, Input, Loading, SectionHeading } from '../components/UI';
 
 export default function Email({ embedded = false }: { embedded?: boolean } = {}) {
@@ -29,7 +30,7 @@ export default function Email({ embedded = false }: { embedded?: boolean } = {})
     try {
       setAccounts(await api.emailAccounts());
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unable to load accounts');
+      toast.error(sanitizeErrorMessage(err, 'email'));
     } finally {
       setBusy(false);
     }
@@ -57,7 +58,7 @@ export default function Email({ embedded = false }: { embedded?: boolean } = {})
       setPort('');
       await load();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not save account');
+      toast.error(sanitizeErrorMessage(err, 'email'));
     } finally {
       setSaving(false);
     }
@@ -70,7 +71,7 @@ export default function Email({ embedded = false }: { embedded?: boolean } = {})
       await load();
       toast.success('Email account removed');
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unable to remove account');
+      toast.error(sanitizeErrorMessage(err, 'email'));
     }
   }
 
@@ -80,7 +81,7 @@ export default function Email({ embedded = false }: { embedded?: boolean } = {})
       await load();
       toast.success('Default sender updated');
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unable to update sender');
+      toast.error(sanitizeErrorMessage(err, 'email'));
     }
   }
 
