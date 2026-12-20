@@ -472,17 +472,30 @@ class Workspace:
     # endpoints (overview, data sources, files) must NOT wait on it, otherwise
     # switching tabs during a long query would freeze those pages.
     lock: threading.RLock = field(default_factory=threading.RLock)
-    # STATE lock: guards connectors/sheets/agent pointer. Held only briefly.
+    # STATE lock: guards connectors/sheets/agent pointer and cached schema snapshot. Held only briefly.
     state_lock: threading.RLock = field(default_factory=threading.RLock)
-    # Separate lock: stopping must never wait for the running SQL/model worker.
+    # Dedicated SCHEMA lock: decouples schema discovery/refresh from running chat queries (ws.lock)
+    # and prevents overlapping schema refreshes.
+    schema_lock: threading.RLock = field(default_factory=threading.RLock)
+    cached_schema: dict | None = None
+    schema_dirty: bool = True
+    # Separate lock: stopping and status checks must never wait for the running SQL/model worker.
     active_lock: threading.Lock = field(default_factory=threading.Lock)
     active_requests: dict[str, threading.Event] = field(default_factory=dict)
+    active_jobs: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     schema_progress: dict = field(default_factory=lambda: {
         "status": "idle",
         "component": "",
         "detail": "Waiting to inspect schema",
     })
+
+
+def _invalidate_schema_cache(ws: Workspace) -> None:
+    """Mark cached schema snapshot dirty when datasources genuinely change."""
+    with ws.state_lock:
+        ws.cached_schema = None
+        ws.schema_dirty = True
 
 
 _workspaces: dict[int, Workspace] = {}
@@ -872,6 +885,8 @@ def database_add(payload: DatabaseInput, user: dict = Depends(_current_user)):
     with ws.state_lock:
         ws.connectors[row["id"]] = connector
         ws.agent = None
+        ws.cached_schema = None
+        ws.schema_dirty = True
     KNOWLEDGE.record_audit(
         user["id"], "connection_created", "connected",
         datasource_id=row["id"], details={"dialect": payload.dialect, "label": payload.label},
@@ -959,6 +974,8 @@ def database_update(connection_id: str, payload: DatabaseUpdateInput, user: dict
         if connected_ok and tested_connector is not None:
             ws.connectors[connection_id] = tested_connector
         ws.agent = None
+        ws.cached_schema = None
+        ws.schema_dirty = True
 
     KNOWLEDGE.record_audit(
         user["id"], "connection_edited", "connected" if connected_ok else "saved_disconnected",
@@ -988,6 +1005,8 @@ def database_connect(connection_id: str, user: dict = Depends(_current_user)):
     with ws.state_lock:
         ws.connectors[connection_id] = connector
         ws.agent = None
+        ws.cached_schema = None
+        ws.schema_dirty = True
     KNOWLEDGE.record_audit(user["id"], "datasource_connected", "success", datasource_id=connection_id)
     return {"ok": True}
 
@@ -1002,6 +1021,8 @@ def database_disconnect(connection_id: str, user: dict = Depends(_current_user))
         if old_connector and hasattr(old_connector, "close"):
             old_connector.close()
         ws.agent = None
+        ws.cached_schema = None
+        ws.schema_dirty = True
     KNOWLEDGE.record_audit(user["id"], "datasource_disconnected", "success", datasource_id=connection_id)
     return {"ok": True}
 
@@ -1019,6 +1040,8 @@ def database_delete(connection_id: str, user: dict = Depends(_current_user)):
         if old_connector and hasattr(old_connector, "close"):
             old_connector.close()
         ws.agent = None
+        ws.cached_schema = None
+        ws.schema_dirty = True
     KNOWLEDGE.record_audit(user["id"], "connection_deleted", "success", datasource_id=connection_id)
     return {"ok": True}
 
@@ -1399,6 +1422,8 @@ async def file_upload(file: UploadFile = File(...), user: dict = Depends(_curren
         _restore_sheets(ws, user["id"])
         ws.sheets.update(sheets)
         ws.agent = None
+        ws.cached_schema = None
+        ws.schema_dirty = True
     return {"filename": path.name, "sheets": list(sheets)}
 
 
@@ -1416,6 +1441,8 @@ def file_delete(filename: str, user: dict = Depends(_current_user)):
         ws.sheets = {}
         _restore_sheets(ws, user["id"])
         ws.agent = None
+        ws.cached_schema = None
+        ws.schema_dirty = True
     return {"ok": True}
 
 
@@ -1513,16 +1540,48 @@ async def schema_get(
 ):
     ws = workspace(user["id"])
 
-    ws.schema_progress = {
-        "status": "running",
-        "component": "schema",
-        "detail": "Starting schema inspection...",
-    }
+    # Fast path: serve cached schema snapshot without acquiring ws.lock or
+    # resetting schema_progress, so Schema Explorer never blocks or reloads
+    # while a chat query is executing.
+    if not refresh:
+        with ws.state_lock:
+            if ws.cached_schema is not None and not ws.schema_dirty:
+                return ws.cached_schema
 
     def run():
-        with ws.lock:
+        # Serialize only against other schema operations (never against ws.lock / chat queries).
+        with ws.schema_lock:
+            if not refresh:
+                with ws.state_lock:
+                    if ws.cached_schema is not None and not ws.schema_dirty:
+                        return ws.cached_schema
+
+            ws.schema_progress = {
+                "status": "running",
+                "component": "schema",
+                "detail": "Starting schema inspection...",
+            }
+
             _restore_sheets(ws, user["id"])
-            agent = agent_for(ws)
+            with ws.active_lock:
+                chat_running = bool(ws.active_requests)
+
+            # When a chat query is actively running, inspect schema via an isolated
+            # DataAgent snapshot so we never mutate or contend with the running chat
+            # agent's activity_callback or execution state.
+            if chat_running:
+                selection = _sync_workspace_provider(ws)
+                with ws.state_lock:
+                    schema_agent = DataAgent(
+                        sql_connectors=dict(ws.connectors),
+                        excel_sources=dict(ws.sheets),
+                        llm_provider=selection["provider"],
+                        sql_model=selection["model"],
+                        authorization_context=ws.authorization_context,
+                        knowledge_store=KNOWLEDGE,
+                    )
+            else:
+                schema_agent = agent_for(ws)
 
             def on_progress(component, phase, detail):
                 ws.schema_progress = {
@@ -1532,24 +1591,28 @@ async def schema_get(
                     "detail": detail,
                 }
 
-            agent.activity_callback = on_progress
+            schema_agent.activity_callback = on_progress
 
             try:
                 schema = (
-                    agent.refresh_schema()
+                    schema_agent.refresh_schema()
                     if refresh
-                    else agent.build_schema_context()
+                    else schema_agent.build_schema_context()
                 )
 
                 safe_schema_errors = {
                     str(source_id): sanitize_user_message(err_msg, SAFE_MESSAGES["SCHEMA_ERROR"])
-                    for source_id, err_msg in (agent.schema_errors or {}).items()
+                    for source_id, err_msg in (schema_agent.schema_errors or {}).items()
                 }
                 result = {
                     "schema": public_schema(schema),
-                    "status": agent.schema_understanding_status,
+                    "status": dict(schema_agent.schema_understanding_status or {}),
                     "errors": safe_schema_errors,
                 }
+
+                with ws.state_lock:
+                    ws.cached_schema = result
+                    ws.schema_dirty = False
 
                 ws.schema_progress = {
                     "status": "completed",
@@ -1568,7 +1631,7 @@ async def schema_get(
                 raise
 
             finally:
-                agent.activity_callback = None
+                schema_agent.activity_callback = None
 
     return await asyncio.to_thread(run)
 
@@ -1624,12 +1687,35 @@ def schema_layout_put(
     )
     return saved
 
+@app.get("/api/chat/status")
+def chat_status(
+    request_id: str | None = Query(default=None),
+    chat_id: int | None = Query(default=None),
+    user: dict = Depends(_current_user),
+):
+    """Inspect active or recently completed chat query jobs without re-executing."""
+    ws = workspace(user["id"])
+    with ws.active_lock:
+        if request_id:
+            job = ws.active_jobs.get(str(request_id))
+            return {"job": dict(job) if job else None}
+        jobs = [dict(j) for j in ws.active_jobs.values()]
+    if chat_id is not None:
+        jobs = [j for j in jobs if j.get("chat_id") == chat_id]
+    active = [j for j in jobs if j.get("status") == "running"]
+    return {"active": active, "jobs": jobs[-10:]}
+
+
 @app.post("/api/chat/stop")
 def chat_stop(payload: StopInput, user: dict = Depends(_current_user)):
     """Stop only the requesting user's matching active chat request."""
     ws = workspace(user["id"])
     with ws.active_lock:
         event = ws.active_requests.get(str(payload.request_id))
+        job = ws.active_jobs.get(str(payload.request_id))
+        if event is not None and job is not None and job.get("status") == "running":
+            job["status"] = "cancelling"
+            job["updated_at"] = time.time()
     if event is not None:
         event.set()
     return {"ok": True, "stopped": event is not None}
@@ -1640,6 +1726,8 @@ async def chat_ask(payload: ChatInput, request: Request, user: dict = Depends(_c
     """SSE events: progress, answer, error. The model and SQL always run locally.
 
     A stream closes after the answer. The React client reads it incrementally.
+    Ordinary client disconnects (e.g. page navigation) do NOT cancel the running
+    analysis; only explicit POST /api/chat/stop or server deadline expiry cancels it.
     """
     response_started = time.perf_counter()
     correlation_id = getattr(request.state, "correlation_id", None) or new_correlation_id("req")
@@ -1653,12 +1741,53 @@ async def chat_ask(payload: ChatInput, request: Request, user: dict = Depends(_c
     cancel_event = threading.Event()
     request_budget = ExecutionBudget.configured()
     request_budget.request_id = request_id
+    now_ts = time.time()
     with ws.active_lock:
         if request_id in ws.active_requests:
             raise HTTPException(409, "This request is already running.")
         ws.active_requests[request_id] = cancel_event
+        ws.active_jobs[request_id] = {
+            "request_id": request_id,
+            "chat_id": payload.chat_id,
+            "status": "running",
+            "started_at": now_ts,
+            "updated_at": now_ts,
+            "progress": None,
+            "message_id": None,
+        }
+        # Keep recent job history bounded
+        if len(ws.active_jobs) > 25:
+            completed_keys = [
+                k for k, v in ws.active_jobs.items()
+                if k != request_id and v.get("status") != "running"
+            ]
+            for old_key in completed_keys[: max(0, len(ws.active_jobs) - 25)]:
+                ws.active_jobs.pop(old_key, None)
+
+    def _update_job(**fields: Any) -> None:
+        with ws.active_lock:
+            job = ws.active_jobs.get(request_id)
+            if job is not None:
+                job.update(fields)
+                job["updated_at"] = time.time()
 
     def send(event: str, data: dict):
+        if event == "progress":
+            if data.get("component") == "dashboard" and data.get("detail"):
+                _update_job(progress=str(data["detail"]))
+        elif event == "answer":
+            _update_job(
+                status="completed",
+                chat_id=data.get("chat_id"),
+                message_id=data.get("message_id"),
+            )
+        elif event == "error":
+            _update_job(
+                status="error",
+                chat_id=data.get("chat_id"),
+            )
+        elif event == "cancelled":
+            _update_job(status="cancelled")
         if event == "answer":
             with request_budget.stage("result_serialization"):
                 encoded = json.dumps(data, default=str)
@@ -1695,6 +1824,7 @@ async def chat_ask(payload: ChatInput, request: Request, user: dict = Depends(_c
                         return
                     t_ctx = time.perf_counter()
                     chat_id = payload.chat_id or CHATS.create_chat(payload.question[:80], user_id)
+                    _update_job(chat_id=chat_id)
                     if payload.chat_id is not None:
                         current = CHATS.get_messages(chat_id, user_id)
                         history = [{"role": m["role"], "content": m["content"],
@@ -2032,10 +2162,11 @@ async def chat_ask(payload: ChatInput, request: Request, user: dict = Depends(_c
             if task.done():
                 await task
         finally:
-            # Browser navigation/AbortController disconnects the stream.
-            # Signal the worker even if no explicit /api/chat/stop arrived.
-            if not task.done():
-                cancel_event.set()
+            # Do NOT set cancel_event on ordinary SSE disconnect (tab switch,
+            # navigation, or transient client drop). Let the background worker
+            # finish and persist its answer to CHATS. Cancellation happens ONLY
+            # via explicit POST /api/chat/stop or ExecutionBudget deadline expiry.
+            pass
 
     return StreamingResponse(
         events(),

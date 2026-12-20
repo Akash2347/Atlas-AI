@@ -377,20 +377,20 @@ export default function DashboardCanvas({ initialDashboard }: Props) {
             <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-[#0D9B78] text-white dark:bg-[#55BFA3]">
               <LayoutDashboard size={14} />
             </span>
-            <h3 className="truncate font-display text-base font-bold text-[#172421] dark:text-[#F2F4F5]">
+            <h3 className="truncate font-display text-base font-semibold text-[#172421] dark:text-[#F1F3F2]">
               {dashboard.title}
             </h3>
-            <span className="rounded-full border border-[#D1EFE5] bg-[#E2F5EF] px-2 py-0.5 text-[10px] font-semibold text-[#0D9B78] dark:border-[#55BFA3]/30 dark:bg-[#55BFA3]/15 dark:text-[#55BFA3]">
+            <span className="rounded-md border border-[#B7E4D6] bg-[#E6F5F0] px-2 py-0.5 font-mono text-[11px] font-medium text-[#0D9B78] dark:border-[#28453E] dark:bg-[#192B27] dark:text-[#55BFA3]">
               v{dashboard.version}
             </span>
-            <span className="text-[11px] text-[#687873] dark:text-[#A3AAAD]">
+            <span className="font-mono text-[11px] tabular-nums text-[#687873] dark:text-[#9AA3A0]">
               {dashboard.widgets.length} widget{dashboard.widgets.length === 1 ? '' : 's'}
             </span>
             {isConverted && activeRateMeta?.rate && (
               <span
                 data-testid="dashboard-currency-rate-badge"
                 title={`Exchange rate source: ${activeRateMeta.provider ?? 'FX service'}${activeRateMeta.effective_date ? ` (${activeRateMeta.effective_date})` : ''}. Original database values remain unchanged.`}
-                className="rounded-full border border-[#B7E4D6] bg-[#E6F6EF] px-2 py-0.5 text-[10px] font-semibold text-[#127250] dark:border-[#55B88A]/35 dark:bg-[#55B88A]/15 dark:text-[#55B88A]"
+                className="rounded-md border border-[#B7E4D6] bg-[#E6F6EF] px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums text-[#127250] dark:border-[#55B88A]/30 dark:bg-[#55B88A]/12 dark:text-[#55B88A]"
               >
                 {activeCurrency} · 1 {activeRateMeta.source_currency ?? 'INR'} = {Number(activeRateMeta.rate).toFixed(4)} {activeCurrency}
                 {activeRateMeta.effective_date ? ` (${activeRateMeta.effective_date})` : ''}
@@ -398,25 +398,25 @@ export default function DashboardCanvas({ initialDashboard }: Props) {
             )}
           </div>
           {dashboard.description && (
-            <p className="mt-1 text-xs text-[#687873] dark:text-[#A3AAAD]">{dashboard.description}</p>
+            <p className="mt-1 text-xs text-[#687873] dark:text-[#9AA3A0]">{dashboard.description}</p>
           )}
         </div>
 
         {/* Global Dashboard Actions */}
         <div className="flex flex-wrap items-center gap-1.5">
           {hasMonetaryWidgets && (
-            <label className="inline-flex items-center gap-1 rounded-lg border border-[#E1E8E5] bg-white px-2 py-1 text-xs font-semibold text-[#3B4D48] dark:border-[#292F30] dark:bg-[#151819] dark:text-[#C8CFD1]" title="Display currency (original database values remain unchanged)">
-              <span className="text-[10px] uppercase tracking-wider text-[#687873] dark:text-[#A3AAAD]">Currency</span>
+            <label className="inline-flex items-center gap-1.5 rounded-lg border border-[#E1E8E5] bg-white px-2.5 py-1 text-xs font-medium text-[#687873] dark:border-[#292F30] dark:bg-[#151819] dark:text-[#9AA3A0]" title="Display currency (original database values remain unchanged)">
+              <span className="text-[11px]">Currency</span>
               <select
                 aria-label="Display currency"
                 data-testid="dashboard-currency-select"
                 value={activeCurrency}
                 disabled={switchingCurrency}
                 onChange={e => void handleCurrencyChange(e.target.value)}
-                className="cursor-pointer bg-transparent text-xs font-semibold text-[#172421] focus:outline-none disabled:opacity-50 dark:text-[#F2F4F5]"
+                className="cursor-pointer bg-transparent text-xs font-semibold text-[#172421] focus:outline-none disabled:opacity-50 dark:text-[#F1F3F2]"
               >
                 {['INR', 'USD', 'EUR', 'GBP', 'AED', 'JPY', 'CAD', 'AUD'].map(code => (
-                  <option key={code} value={code} className="bg-white text-[#172421] dark:bg-[#151819] dark:text-[#F2F4F5]">
+                  <option key={code} value={code} className="bg-white text-[#172421] dark:bg-[#151819] dark:text-[#F1F3F2]">
                     {code}
                   </option>
                 ))}
@@ -427,37 +427,37 @@ export default function DashboardCanvas({ initialDashboard }: Props) {
             <button
               type="button"
               onClick={() => setShowAddModal(true)}
-              className="inline-flex items-center gap-1 rounded-lg border border-[#B7E4D6] bg-[#E2F5EF] px-2.5 py-1.5 text-xs font-semibold text-[#0D9B78] transition-colors hover:bg-[#D1EFE5] dark:border-[#55BFA3]/35 dark:bg-[#55BFA3]/15 dark:text-[#55BFA3]"
+              className="inline-flex items-center gap-1 rounded-lg border border-[#B7E4D6] bg-[#E6F5F0] px-2.5 py-1.5 text-xs font-medium text-[#0D9B78] transition-colors hover:bg-[#D1EFE5] dark:border-[#28453E] dark:bg-[#192B27] dark:text-[#55BFA3] dark:hover:bg-[#192B27]/80"
             >
-              <Plus size={13} />
-              Add Widget
+              <Plus size={13} strokeWidth={1.5} />
+              Add widget
             </button>
           )}
           <button
             type="button"
             disabled={refreshingAll}
             onClick={() => void handleRefreshAll()}
-            className="inline-flex items-center gap-1 rounded-lg border border-[#E1E8E5] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#3B4D48] transition-colors hover:bg-[#F1F5F3] disabled:opacity-50 dark:border-[#292F30] dark:bg-[#151819] dark:text-[#C8CFD1]"
+            className="inline-flex items-center gap-1 rounded-lg border border-[#E1E8E5] bg-white px-2.5 py-1.5 text-xs font-medium text-[#172421] transition-colors hover:bg-[#F1F5F3] disabled:opacity-50 dark:border-[#292F30] dark:bg-[#151819] dark:text-[#F1F3F2] dark:hover:bg-[#1B1F20]"
           >
-            <RefreshCw size={12} className={refreshingAll ? 'animate-spin' : ''} />
+            <RefreshCw size={12} strokeWidth={1.5} className={refreshingAll ? 'animate-spin' : ''} />
             {refreshingAll ? 'Refreshing...' : 'Refresh'}
           </button>
           <a
             href={`/api/dashboards/${encodeURIComponent(dashboard.dashboard_id)}/export${isConverted ? '?converted=true' : ''}`}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 rounded-lg border border-[#E1E8E5] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#3B4D48] transition-colors hover:bg-[#F1F5F3] dark:border-[#292F30] dark:bg-[#151819] dark:text-[#C8CFD1]"
+            className="inline-flex items-center gap-1 rounded-lg border border-[#E1E8E5] bg-white px-2.5 py-1.5 text-xs font-medium text-[#172421] transition-colors hover:bg-[#F1F5F3] dark:border-[#292F30] dark:bg-[#151819] dark:text-[#F1F3F2] dark:hover:bg-[#1B1F20]"
           >
-            <Download size={12} />
+            <Download size={12} strokeWidth={1.5} />
             {isConverted ? `Export (${activeCurrency})` : 'Export'}
           </a>
           <button
             type="button"
             onClick={() => setFullscreen(f => !f)}
             title={fullscreen ? 'Exit fullscreen' : 'Expand dashboard'}
-            className="rounded-lg border border-[#E1E8E5] bg-white p-1.5 text-[#687873] hover:bg-[#F1F5F3] dark:border-[#292F30] dark:bg-[#151819] dark:text-[#C8CFD1]"
+            className="rounded-lg border border-[#E1E8E5] bg-white p-1.5 text-[#687873] transition-colors hover:bg-[#F1F5F3] hover:text-[#172421] dark:border-[#292F30] dark:bg-[#151819] dark:text-[#9AA3A0] dark:hover:bg-[#1B1F20] dark:hover:text-[#F1F3F2]"
           >
-            {fullscreen ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+            {fullscreen ? <Minimize2 size={13} strokeWidth={1.5} /> : <Maximize2 size={13} strokeWidth={1.5} />}
           </button>
         </div>
       </div>

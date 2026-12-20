@@ -123,7 +123,7 @@ export default function DashboardFilterBar({ filters, refreshing, onFilterChange
     <div
       ref={barRef}
       data-testid="dashboard-filter-bar"
-      className="flex flex-col gap-2 rounded-xl border border-[#E1E8E5] bg-[#F7F9F8] px-3 py-2.5 text-xs dark:border-[#292F30] dark:bg-[#0B0D0E]/75"
+      className="flex flex-col gap-2 rounded-lg border border-[#E1E8E5] bg-[#F7F9F8] px-3 py-2.5 text-xs dark:border-[#292F30] dark:bg-[#101213]"
     >
       <div className="flex flex-wrap items-center gap-2">
         <span className="inline-flex items-center gap-1.5 font-semibold text-[#687873] dark:text-[#A3AAAD]">
@@ -179,8 +179,8 @@ export default function DashboardFilterBar({ filters, refreshing, onFilterChange
                   aria-expanded={isOpen}
                   className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors ${
                     selectedList.length > 0
-                      ? 'border-[#B7E4D6] bg-[#E2F5EF] text-[#0A8265] dark:border-[#55BFA3]/50 dark:bg-[#55BFA3]/15 dark:text-[#55BFA3]'
-                      : 'border-[#E1E8E5] bg-white text-[#3B4D48] hover:border-[#B7E4D6] dark:border-[#292F30] dark:bg-[#151819] dark:text-[#C8CFD1]'
+                      ? 'border-[#B7E4D6] bg-[#E6F5F0] text-[#0A8265] dark:border-[#28453E] dark:bg-[#192B27] dark:text-[#55BFA3]'
+                      : 'border-[#E1E8E5] bg-white text-[#172421] hover:border-[#CBD6D1] dark:border-[#292F30] dark:bg-[#151819] dark:text-[#F1F3F2] dark:hover:border-[#363E40]'
                   }`}
                 >
                   <span>{f.label}:</span>
@@ -190,7 +190,7 @@ export default function DashboardFilterBar({ filters, refreshing, onFilterChange
                   <ChevronDown size={11} className="text-[#899791]" />
                 </button>
                 {isOpen && (
-                  <div className="absolute left-0 top-full z-40 mt-1 max-h-56 min-w-[180px] max-w-[260px] overflow-y-auto rounded-lg border border-[#CBD6D1] bg-white p-1.5 shadow-xl dark:border-[#363E40] dark:bg-[#151819]">
+                  <div className="absolute left-0 top-full z-40 mt-1 max-h-56 min-w-[180px] max-w-[260px] overflow-y-auto rounded-lg border border-[#E1E8E5] bg-white p-1.5 shadow-float dark:border-[#292F30] dark:bg-[#151819] dark:shadow-[0_12px_28px_rgba(0,0,0,0.55)]">
                     {options.map(opt => {
                       const checked = selectedList.includes(opt);
                       return (

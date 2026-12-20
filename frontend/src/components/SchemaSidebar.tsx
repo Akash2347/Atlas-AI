@@ -196,14 +196,14 @@ export default function SchemaSidebar({
       {/* Header */}
       <div className="flex h-14 shrink-0 items-center justify-between border-b border-[#E1E8E5] px-4 dark:border-[#292F30]">
         <div className="flex min-w-0 items-center gap-2">
-          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[#E2F5EF] text-[#0D9B78] dark:bg-[#55BFA3]/15 dark:text-[#55BFA3]">
-            <BookOpenText size={15} />
+          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[#E1E8E5] bg-[#F1F5F3] text-[#687873] dark:border-[#292F30] dark:bg-[#1B1F20] dark:text-[#9AA3A0]">
+            <BookOpenText size={14} strokeWidth={1.5} />
           </div>
           <div className="min-w-0">
-            <h2 className="truncate text-xs font-bold text-[#172421] dark:text-[#F2F4F5]">
-              Schema Explorer
+            <h2 className="truncate text-xs font-semibold text-[#172421] dark:text-[#F1F3F2]">
+              Schema explorer
             </h2>
-            <p className="truncate text-[10px] text-[#687873] dark:text-[#A3AAAD]">
+            <p className="truncate font-mono text-[10px] tabular-nums text-[#687873] dark:text-[#9AA3A0]">
               {sources.length} {sources.length === 1 ? 'source' : 'sources'} · {totalTables}{' '}
               {totalTables === 1 ? 'table' : 'tables'}
             </p>

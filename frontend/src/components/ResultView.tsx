@@ -57,19 +57,19 @@ import { Badge } from './UI';
 
 const LIGHT_TOOLTIP_STYLE = {
   backgroundColor: '#FFFFFF',
-  borderColor: '#E1E8E5',
-  borderRadius: '10px',
-  color: '#172421',
-  boxShadow: '0 8px 24px rgba(16, 20, 19, 0.08)',
+  borderColor: '#D8E2DD',
+  borderRadius: '8px',
+  color: '#111D1A',
+  boxShadow: '0 8px 24px rgba(15, 28, 24, 0.08)',
   fontSize: '12px',
 };
 
 const DARK_TOOLTIP_STYLE = {
   backgroundColor: '#151819',
   borderColor: '#292F30',
-  borderRadius: '10px',
-  color: '#F2F4F5',
-  boxShadow: '0 10px 28px rgba(0, 0, 0, 0.5)',
+  borderRadius: '8px',
+  color: '#F1F3F2',
+  boxShadow: '0 8px 24px rgba(0, 0, 0, 0.45)',
   fontSize: '12px',
 };
 
@@ -116,21 +116,24 @@ export function ChartRenderer({
   const isDark = theme === 'dark';
   const themeMode: 'light' | 'dark' = isDark ? 'dark' : 'light';
   const tooltipStyle = isDark ? DARK_TOOLTIP_STYLE : LIGHT_TOOLTIP_STYLE;
-  const tooltipTextStyle = { color: isDark ? '#F1F5F3' : '#172421' };
-  const tickStyle = { fill: isDark ? '#A3AAAD' : '#52645F', fontSize: 11 };
-  const gridStroke = isDark ? '#292F30' : '#E1E8E5';
-  const axisStroke = isDark ? '#363E40' : '#CBD6D1';
-  const legendStyle = { fontSize: '12px', color: isDark ? '#CBD6D1' : '#52645F', paddingTop: '8px' };
-  const hoverCursorStyle = { fill: isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(13, 155, 120, 0.06)' };
+  const tooltipTextStyle = { color: isDark ? '#F1F3F2' : '#111D1A' };
+  const tickStyle = { fill: isDark ? '#9AA3A0' : '#334155', fontSize: 11 };
+  const gridStroke = isDark ? '#292F30' : '#D8E2DD';
+  const axisStroke = isDark ? '#363E40' : '#94A3B8';
+  const legendStyle = { fontSize: '12px', color: isDark ? '#9AA3A0' : '#1E293B', paddingTop: '8px' };
+  const hoverCursorStyle = { fill: isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(13, 148, 136, 0.08)' };
 
   const data = rows.slice(0, 2000);
   const metric = series[0];
-  const seriesColorMap = useMemo(() => buildSeriesColorMap(series), [series]);
+  const seriesColorMap = useMemo(() => buildSeriesColorMap(series, themeMode), [series, themeMode]);
   const categoryKeys = useMemo(
     () => data.map(r => formatAxisCategory(r?.[category], 80)),
     [data, category],
   );
-  const categoryColorMap = useMemo(() => buildSeriesColorMap(categoryKeys), [categoryKeys]);
+  const categoryColorMap = useMemo(
+    () => buildSeriesColorMap(categoryKeys, themeMode),
+    [categoryKeys, themeMode],
+  );
   const maxCatLen = data.reduce((m, r) => Math.max(m, formatAxisCategory(r?.[category], 40).length), 0);
   const needsAngle = type !== 'horizontal_bar' && (data.length > 7 || maxCatLen > 12);
   const common = {
@@ -187,7 +190,7 @@ export function ChartRenderer({
         >
           {data.map((entry, i) => {
             const catKey = formatAxisCategory(entry?.[category], 80);
-            const fill = getSeriesFillColor(catKey, categoryColorMap, i);
+            const fill = getSeriesFillColor(catKey, categoryColorMap, i, themeMode);
             return (
               <Cell
                 key={`${catKey}-${i}`}
@@ -266,7 +269,7 @@ export function ChartRenderer({
         <Legend wrapperStyle={legendStyle} formatter={legendFormatter} />
         {series.map((name, i) => {
           const stroke = getSeriesLineColor(name, seriesColorMap, themeMode, i);
-          const fill = getSeriesFillColor(name, seriesColorMap, i);
+          const fill = getSeriesFillColor(name, seriesColorMap, i, themeMode);
           return (
             <Area
               key={name}
@@ -275,10 +278,10 @@ export function ChartRenderer({
               dataKey={name}
               stackId={type === 'stacked_area' ? 'a' : undefined}
               stroke={stroke}
-              strokeWidth={2.2}
+              strokeWidth={isDark ? 2.2 : 2.5}
               fill={fill}
-              fillOpacity={isDark ? 0.3 : 0.24}
-              activeDot={{ r: 5, strokeWidth: 2 }}
+              fillOpacity={isDark ? 0.3 : 0.26}
+              activeDot={{ r: 5, strokeWidth: 2, stroke: isDark ? '#101213' : '#FFFFFF' }}
             />
           );
         })}
@@ -309,9 +312,9 @@ export function ChartRenderer({
               type="monotone"
               dataKey={name}
               stroke={stroke}
-              strokeWidth={2.4}
-              dot={data.length <= 24 ? { r: 3.2, fill: stroke } : false}
-              activeDot={{ r: 5.5, strokeWidth: 2 }}
+              strokeWidth={isDark ? 2.4 : 2.6}
+              dot={data.length <= 24 ? { r: 3.5, fill: stroke, stroke: isDark ? '#101213' : '#FFFFFF', strokeWidth: 1 } : false}
+              activeDot={{ r: 5.5, strokeWidth: 2, stroke: isDark ? '#101213' : '#FFFFFF' }}
             />
           );
         })}
@@ -354,7 +357,7 @@ export function ChartRenderer({
       />
       <Legend wrapperStyle={legendStyle} formatter={legendFormatter} />
       {series.map((name, i) => {
-        const seriesFill = getSeriesFillColor(name, seriesColorMap, i);
+        const seriesFill = getSeriesFillColor(name, seriesColorMap, i, themeMode);
         const seriesStroke = getSeriesStrokeColor(seriesFill, themeMode);
         const usePerCategoryColors = series.length === 1 && type !== 'stacked_bar';
         return (
@@ -372,7 +375,7 @@ export function ChartRenderer({
             {usePerCategoryColors &&
               data.map((entry, idx) => {
                 const catKey = formatAxisCategory(entry?.[category], 80);
-                const cellFill = getSeriesFillColor(catKey, categoryColorMap, idx);
+                const cellFill = getSeriesFillColor(catKey, categoryColorMap, idx, themeMode);
                 const cellStroke = getSeriesStrokeColor(cellFill, themeMode);
                 return (
                   <Cell
@@ -714,14 +717,14 @@ export default function ResultView({
           </span>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-              <p className="truncate text-xs font-bold text-[#172421] dark:text-[#F2F4F5] sm:text-sm">
-                Query Results
+              <p className="truncate text-xs font-semibold text-[#172421] dark:text-[#F1F3F2] sm:text-[13px]">
+                Query results
               </p>
-              <span className="rounded-full border border-[#E1E8E5] bg-white px-2 py-0.5 text-[11px] font-semibold tabular-nums text-[#687873] dark:border-[#292F30] dark:bg-[#151819] dark:text-[#C8CFD1]">
+              <span className="rounded-md border border-[#E1E8E5] bg-white px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums text-[#687873] dark:border-[#292F30] dark:bg-[#151819] dark:text-[#9AA3A0]">
                 {totalRowCount.toLocaleString('en-IN')} {totalRowCount === 1 ? 'row' : 'rows'}
               </span>
               {columns.length > 0 && (
-                <span className="hidden text-[11px] text-[#899791] dark:text-[#737B7E] sm:inline">
+                <span className="hidden font-mono text-[11px] tabular-nums text-[#899791] dark:text-[#6E7875] sm:inline">
                   · {columns.length} {columns.length === 1 ? 'column' : 'columns'}
                 </span>
               )}
@@ -861,18 +864,18 @@ export default function ResultView({
               <>
                 <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs font-bold text-[#172421] dark:text-[#F2F4F5]">
-                      Executed SQL Statement
+                    <span className="text-xs font-semibold text-[#172421] dark:text-[#F1F3F2]">
+                      Executed SQL statement
                     </span>
                     <Badge tone="accent">{dialectLabel}</Badge>
                     <Badge tone={isStandaloneExecutable ? 'good' : 'warn'}>
                       {isStandaloneExecutable
                         ? isParameterizedSql
-                          ? 'Standalone Executable (Parameters Inlined)'
-                          : 'Standalone Executable'
-                        : 'Parameterized Query'}
+                          ? 'Standalone executable (parameters inlined)'
+                          : 'Standalone executable'
+                        : 'Parameterized query'}
                     </Badge>
-                    <Badge tone="neutral">Read-Only</Badge>
+                    <Badge tone="neutral">Read-only</Badge>
                   </div>
                   <button
                     type="button"
@@ -899,7 +902,7 @@ export default function ResultView({
                   </div>
                 )}
 
-                <pre className="max-h-[420px] select-all overflow-auto whitespace-pre-wrap break-words rounded-xl border border-[#E1E8E5] bg-[#F7F9F8] p-4 font-mono text-xs leading-6 text-[#172421] dark:border-[#292F30] dark:bg-[#101213] dark:text-[#C8CFD1]">
+                <pre className="max-h-[420px] select-all overflow-auto whitespace-pre-wrap break-words rounded-xl border border-[#D8E2DD] bg-[#F4F7F6] p-4 font-mono text-xs leading-6 text-[#111D1A] dark:border-[#292F30] dark:bg-[#101213] dark:text-[#C8CFD1]">
                   <code>{displayedSql}</code>
                 </pre>
 
@@ -940,7 +943,7 @@ export default function ResultView({
         ) : view === 'table' ? (
           <div className={cn('overflow-auto', fullscreen ? 'h-full' : 'max-h-[420px]')}>
             <table className="w-full border-collapse text-left text-xs">
-              <thead className="sticky top-0 z-10 border-b border-[#E1E8E5] bg-[#F7F9F8] dark:border-[#292F30] dark:bg-[#101213]">
+              <thead className="sticky top-0 z-10 border-b border-[#D8E2DD] bg-[#F4F7F6] dark:border-[#292F30] dark:bg-[#101213]">
                 <tr>
                   {columns.map(col => {
                     const isNumeric = numericColumnSet.has(col);
@@ -950,7 +953,7 @@ export default function ResultView({
                         key={col}
                         scope="col"
                         className={cn(
-                          'whitespace-nowrap px-4 py-2.5 font-semibold text-[#687873] dark:text-[#C8CFD1]',
+                          'whitespace-nowrap px-4 py-2.5 font-semibold text-[#485A55] dark:text-[#C8CFD1]',
                           isNumeric ? 'text-right' : 'text-left',
                         )}
                       >
@@ -982,12 +985,12 @@ export default function ResultView({
                   })}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#F1F5F3] bg-white dark:divide-[#292F30]/70 dark:bg-[#151819]">
+              <tbody className="divide-y divide-[#E4ECE8] bg-white dark:divide-[#292F30]/70 dark:bg-[#151819]">
                 {visibleRows.length === 0 ? (
                   <tr>
                     <td
                       colSpan={Math.max(1, columns.length)}
-                      className="px-4 py-8 text-center text-xs text-[#687873] dark:text-[#A3AAAD]"
+                      className="px-4 py-8 text-center text-xs text-[#485A55] dark:text-[#A3AAAD]"
                     >
                       No rows match the current filter.
                     </td>
@@ -996,7 +999,7 @@ export default function ResultView({
                   visibleRows.map((row, i) => (
                     <tr
                       key={i}
-                      className="transition-colors hover:bg-[#F7F9F8] dark:hover:bg-[#1B1F20]/70"
+                      className="transition-colors hover:bg-[#F4F7F6] dark:hover:bg-[#1B1F20]/70"
                     >
                       {columns.map(col => {
                         const isNumeric = numericColumnSet.has(col);
@@ -1004,7 +1007,7 @@ export default function ResultView({
                           <td
                             key={col}
                             className={cn(
-                              'whitespace-nowrap px-4 py-2.5 text-[#172421] dark:text-[#C8CFD1]',
+                              'whitespace-nowrap px-4 py-2.5 text-[#111D1A] dark:text-[#C8CFD1]',
                               isNumeric ? 'text-right font-medium tabular-nums' : 'text-left',
                             )}
                           >

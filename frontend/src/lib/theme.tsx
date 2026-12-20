@@ -15,11 +15,11 @@ type ThemeContextValue = {
   hasExplicitPreference: boolean;
   setTheme: (next: ThemeMode) => void;
   toggleTheme: () => void;
+  resetToSystemTheme: () => void;
 };
 
-const USER_THEME_PREFIX = 'atlas.theme.user.';
-const ACTIVE_SESSION_KEY = 'atlas.theme.active_session';
-const GUEST_THEME_KEY = 'atlas.theme.guest';
+/** Single canonical storage key shared across login, registration, and all authenticated pages. */
+export const THEME_STORAGE_KEY = 'atlas.theme.preference';
 
 function getSystemTheme(): ThemeMode {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
@@ -28,9 +28,9 @@ function getSystemTheme(): ThemeMode {
   return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
 
-function readStoredTheme(key: string): ThemeMode | null {
+function readStoredPreference(): ThemeMode | null {
   try {
-    const raw = window.localStorage.getItem(key);
+    const raw = window.localStorage.getItem(THEME_STORAGE_KEY);
     if (raw === 'light' || raw === 'dark') return raw;
   } catch {
     /* localStorage unavailable */
@@ -38,71 +38,65 @@ function readStoredTheme(key: string): ThemeMode | null {
   return null;
 }
 
-function readActiveSessionHint(): { userId: number | null; theme: ThemeMode } | null {
-  try {
-    const raw = window.localStorage.getItem(ACTIVE_SESSION_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as { userId?: unknown; theme?: unknown };
-    if (parsed && (parsed.theme === 'light' || parsed.theme === 'dark')) {
-      return {
-        userId: typeof parsed.userId === 'number' ? parsed.userId : null,
-        theme: parsed.theme,
-      };
-    }
-  } catch {
-    /* ignore malformed session hint */
+let themeTransitionTimer: number | null = null;
+
+function prefersReducedMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false;
   }
-  return null;
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-function writeActiveSessionHint(userId: number | null, theme: ThemeMode | null) {
-  try {
-    if (userId === null || theme === null) {
-      window.localStorage.removeItem(ACTIVE_SESSION_KEY);
-    } else {
-      window.localStorage.setItem(ACTIVE_SESSION_KEY, JSON.stringify({ userId, theme }));
-    }
-  } catch {
-    /* ignore storage quota/privacy errors */
-  }
-}
-
-export function applyDocumentTheme(theme: ThemeMode) {
+export function applyDocumentTheme(theme: ThemeMode, animate = false) {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
+  const isChanging = root.classList.contains('dark') !== (theme === 'dark');
+  const shouldAnimate = animate && isChanging && !prefersReducedMotion();
+
+  if (shouldAnimate) {
+    if (themeTransitionTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(themeTransitionTimer);
+      themeTransitionTimer = null;
+    }
+    root.classList.add('theme-transitioning');
+  }
+
   root.classList.toggle('dark', theme === 'dark');
   root.style.colorScheme = theme;
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) {
-    meta.setAttribute('content', theme === 'dark' ? '#0B0D0E' : '#F7F9F8');
+    meta.setAttribute('content', theme === 'dark' ? '#0B0D0E' : '#F4F7F6');
+  }
+
+  if (shouldAnimate && typeof window !== 'undefined') {
+    themeTransitionTimer = window.setTimeout(() => {
+      root.classList.remove('theme-transitioning');
+      themeTransitionTimer = null;
+    }, 260);
   }
 }
 
-export function clearSessionThemeHint() {
-  if (typeof window === 'undefined') return;
-  writeActiveSessionHint(null, null);
-}
-
-export function resolveInitialTheme(userId: number | null | undefined): {
+/**
+ * Resolves the initial theme from the single unified preference key, falling back
+ * automatically to the browser/OS `prefers-color-scheme` when no manual override exists.
+ */
+export function resolveInitialTheme(): {
   theme: ThemeMode;
   explicit: boolean;
 } {
   if (typeof window === 'undefined') {
     return { theme: 'light', explicit: false };
   }
-  if (typeof userId === 'number') {
-    const userPref = readStoredTheme(`${USER_THEME_PREFIX}${userId}`);
-    if (userPref) return { theme: userPref, explicit: true };
-    return { theme: getSystemTheme(), explicit: false };
+  const saved = readStoredPreference();
+  if (saved) {
+    return { theme: saved, explicit: true };
   }
-  // While auth session is initializing (undefined), honor active session hint to prevent flash
-  if (userId === undefined) {
-    const hint = readActiveSessionHint();
-    if (hint) return { theme: hint.theme, explicit: true };
-  }
-  const guestPref = readStoredTheme(GUEST_THEME_KEY);
-  if (guestPref) return { theme: guestPref, explicit: true };
   return { theme: getSystemTheme(), explicit: false };
+}
+
+/** Retained as a no-op for backward compatibility; theme is unified across auth transitions. */
+export function clearSessionThemeHint() {
+  /* Intentionally empty: user's chosen theme persists across sign-in and sign-out. */
 }
 
 const defaultContext: ThemeContextValue = {
@@ -110,45 +104,36 @@ const defaultContext: ThemeContextValue = {
   hasExplicitPreference: false,
   setTheme: () => {},
   toggleTheme: () => {},
+  resetToSystemTheme: () => {},
 };
 
 const ThemeContext = createContext<ThemeContextValue>(defaultContext);
 
 export function ThemeProvider({
-  userId,
-  initializing = false,
   children,
 }: {
-  userId: number | null;
+  /** @deprecated Theme is unified across login and authenticated views. */
+  userId?: number | null;
+  /** @deprecated Theme is resolved immediately without waiting for auth. */
   initializing?: boolean;
   children: ReactNode;
 }) {
-  const effectiveScope = initializing ? undefined : userId;
   const [state, setState] = useState<{ theme: ThemeMode; explicit: boolean }>(() =>
-    resolveInitialTheme(effectiveScope),
+    resolveInitialTheme(),
   );
 
-  // Sync when authenticated user changes (multi-user isolation) or initialization finishes
+  // Keep <html> class and color-scheme synchronized with React state (no animation on initial mount)
   useEffect(() => {
-    if (initializing) return;
-    const resolved = resolveInitialTheme(userId);
-    setState(resolved);
-    applyDocumentTheme(resolved.theme);
-    if (typeof userId === 'number') {
-      writeActiveSessionHint(userId, resolved.explicit ? resolved.theme : null);
-    } else {
-      writeActiveSessionHint(null, null);
-    }
-  }, [userId, initializing]);
-
-  // Apply theme to <html> whenever it changes
-  useEffect(() => {
-    applyDocumentTheme(state.theme);
+    applyDocumentTheme(state.theme, false);
   }, [state.theme]);
 
-  // Track OS prefers-color-scheme changes when the current user has not set an explicit preference
+  // Follow browser/OS prefers-color-scheme live whenever no manual override is saved
   useEffect(() => {
-    if (state.explicit || typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    if (
+      state.explicit ||
+      typeof window === 'undefined' ||
+      typeof window.matchMedia !== 'function'
+    ) {
       return;
     }
     const media = window.matchMedia('(prefers-color-scheme: dark)');
@@ -159,27 +144,45 @@ export function ThemeProvider({
     return () => media.removeEventListener('change', onChange);
   }, [state.explicit]);
 
-  const setTheme = useCallback(
-    (next: ThemeMode) => {
-      setState({ theme: next, explicit: true });
-      applyDocumentTheme(next);
-      try {
-        if (typeof userId === 'number') {
-          window.localStorage.setItem(`${USER_THEME_PREFIX}${userId}`, next);
-          writeActiveSessionHint(userId, next);
-        } else {
-          window.localStorage.setItem(GUEST_THEME_KEY, next);
-        }
-      } catch {
-        /* ignore storage write error */
+  // Sync theme across multiple open tabs of Atlas AI
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== THEME_STORAGE_KEY) return;
+      if (event.newValue === 'light' || event.newValue === 'dark') {
+        setState({ theme: event.newValue, explicit: true });
+      } else {
+        setState({ theme: getSystemTheme(), explicit: false });
       }
-    },
-    [userId],
-  );
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
+  const setTheme = useCallback((next: ThemeMode) => {
+    setState({ theme: next, explicit: true });
+    applyDocumentTheme(next, true);
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, next);
+    } catch {
+      /* ignore storage write error */
+    }
+  }, []);
 
   const toggleTheme = useCallback(() => {
     setTheme(state.theme === 'dark' ? 'light' : 'dark');
   }, [state.theme, setTheme]);
+
+  const resetToSystemTheme = useCallback(() => {
+    try {
+      window.localStorage.removeItem(THEME_STORAGE_KEY);
+    } catch {
+      /* ignore storage error */
+    }
+    const system = getSystemTheme();
+    setState({ theme: system, explicit: false });
+    applyDocumentTheme(system, true);
+  }, []);
 
   const value = useMemo<ThemeContextValue>(
     () => ({
@@ -187,8 +190,9 @@ export function ThemeProvider({
       hasExplicitPreference: state.explicit,
       setTheme,
       toggleTheme,
+      resetToSystemTheme,
     }),
-    [state.theme, state.explicit, setTheme, toggleTheme],
+    [state.theme, state.explicit, setTheme, toggleTheme, resetToSystemTheme],
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;

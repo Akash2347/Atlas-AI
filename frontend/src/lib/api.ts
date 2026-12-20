@@ -497,6 +497,16 @@ export const api = {
   stopGeneration: (requestId: string) => request<{ ok: boolean; stopped: boolean }>(
     '/chat/stop', { method: 'POST', body: JSON.stringify({ request_id: requestId }) }
   ),
+  chatStatus: (params?: { requestId?: string; chatId?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.requestId) qs.set('request_id', params.requestId);
+    if (params?.chatId !== undefined) qs.set('chat_id', String(params.chatId));
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request<{
+      job?: { request_id: string; chat_id: number | null; status: string; progress?: string | null; message_id?: number | null } | null;
+      active?: Array<{ request_id: string; chat_id: number | null; status: string; progress?: string | null }>;
+    }>(`/chat/status${suffix}`);
+  },
   resultPage: (id: string, page: number, pageSize: number) => request<NonNullable<ResultData>>(`/results/${encodeURIComponent(id)}?page=${page}&page_size=${pageSize}`),
   schema: (refresh = false) => request<SchemaResponse>(`/schema${refresh ? '?refresh=true' : ''}`),
   schemaLayout: (scopeKey: string) => request<SchemaWorkspaceLayout>(`/schema/layout?scope_key=${encodeURIComponent(scopeKey)}`),

@@ -273,8 +273,8 @@ export default function WidgetCard({
   }
 
   const cardClass = inKpiStrip
-    ? 'relative min-w-0 flex flex-col rounded-xl border border-[#E1E8E5] bg-white p-4 shadow-xs transition-all hover:border-[#B7E4D6] dark:border-[#292F30] dark:bg-[#101213] dark:hover:border-[#55BFA3]/60'
-    : `${colSpanClass(currentWidth)} relative min-w-0 flex flex-col rounded-xl border border-[#E1E8E5] bg-white p-4 shadow-xs transition-all hover:border-[#CBD6D1] dark:border-[#292F30] dark:bg-[#101213] dark:hover:border-[#363E40]`;
+    ? 'relative min-w-0 flex flex-col rounded-xl border border-[#E1E8E5] bg-white p-4 transition-colors duration-150 hover:border-[#CBD6D1] dark:border-[#292F30] dark:bg-[#151819] dark:hover:border-[#363E40]'
+    : `${colSpanClass(currentWidth)} relative min-w-0 flex flex-col rounded-xl border border-[#E1E8E5] bg-white p-4 transition-colors duration-150 hover:border-[#CBD6D1] dark:border-[#292F30] dark:bg-[#151819] dark:hover:border-[#363E40]`;
 
   return (
     <>
@@ -306,15 +306,15 @@ export default function WidgetCard({
               <h4
                 className={
                   inKpiStrip
-                    ? 'truncate text-[11px] font-semibold uppercase tracking-[0.04em] text-[#687873] dark:text-[#A3AAAD]'
-                    : 'truncate text-xs font-bold text-[#172421] dark:text-[#F2F4F5]'
+                    ? 'truncate text-xs font-medium text-[#687873] dark:text-[#9AA3A0]'
+                    : 'truncate text-[13px] font-semibold text-[#172421] dark:text-[#F1F3F2]'
                 }
                 title={displayTitle}
               >
                 {displayTitle}
               </h4>
               {widget.description && !inKpiStrip && (
-                <p className="mt-0.5 line-clamp-1 text-[11px] text-[#687873] dark:text-[#A3AAAD]">
+                <p className="mt-0.5 line-clamp-1 text-xs text-[#687873] dark:text-[#9AA3A0]">
                   {widget.description}
                 </p>
               )}

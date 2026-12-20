@@ -165,57 +165,36 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
   return (
     <div className="space-y-8">
       <SectionHeading
-        eyebrow="CONNECTIONS"
-        title="Data Sources"
+        title="Data sources"
         description="Connect SQL databases and upload Excel or CSV workbooks. Credentials remain encrypted on your local server."
         action={
           <div className="flex items-center gap-2">
             <Button variant="ghost" onClick={() => void refresh()} title="Refresh sources">
-              <RefreshCw size={15} />
+              <RefreshCw size={15} strokeWidth={1.5} />
               Refresh
             </Button>
             <Button onClick={() => setAddOpen(true)}>
-              <Plus size={15} />
-              Add Database
+              <Plus size={15} strokeWidth={2} />
+              Add database
             </Button>
           </div>
         }
       />
 
-      {/* Summary KPI Row */}
+      {/* Compact Summary Strip */}
       <div className="grid gap-4 sm:grid-cols-3">
         {[
-          {
-            label: 'Saved Databases',
-            value: dbs.length,
-            Icon: Database,
-            tint: 'border-[#B7E4D6] bg-[#E2F5EF] text-[#0D9B78] dark:border-[#55BFA3]/35 dark:bg-[#55BFA3]/15 dark:text-[#55BFA3]',
-          },
-          {
-            label: 'Active Connections',
-            value: dbs.filter(x => x.connected).length,
-            Icon: Link2,
-            tint: 'border-[#B7E4D6] bg-[#E6F6EF] text-[#168B61] dark:border-[#55B88A]/35 dark:bg-[#55B88A]/14 dark:text-[#55B88A]',
-          },
-          {
-            label: 'Loaded Sheets',
-            value: files.sheets.length,
-            Icon: FileSpreadsheet,
-            tint: 'border-[#B7E4D6] bg-[#E2F5EF] text-[#0D9B78] dark:border-[#55BFA3]/35 dark:bg-[#55BFA3]/14 dark:text-[#55BFA3]',
-          },
+          { label: 'Saved databases', value: dbs.length },
+          { label: 'Active connections', value: dbs.filter(x => x.connected).length },
+          { label: 'Loaded sheets', value: files.sheets.length },
         ].map(item => (
-          <div className="card flex items-center justify-between gap-4 p-5" key={item.label}>
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.05em] text-[#687873] dark:text-[#A3AAAD]">
-                {item.label}
-              </p>
-              <p className="mt-1.5 font-display text-2xl font-bold tabular-nums text-[#172421] dark:text-[#F2F4F5]">
-                {item.value}
-              </p>
-            </div>
-            <div className={`flex h-10 w-10 items-center justify-center rounded-xl border ${item.tint}`}>
-              <item.Icon size={19} />
-            </div>
+          <div className="card px-5 py-4" key={item.label}>
+            <p className="text-xs font-medium text-[#687873] dark:text-[#9AA3A0]">
+              {item.label}
+            </p>
+            <p className="mt-2 font-display text-2xl font-semibold leading-none tracking-[-0.02em] tabular-nums text-[#172421] dark:text-[#F1F3F2]">
+              {item.value}
+            </p>
           </div>
         ))}
       </div>
@@ -223,12 +202,12 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
       {/* SQL Database Connections */}
       <section className="space-y-4">
         <div>
-          <h2 className="font-display text-lg font-bold text-[#172421] dark:text-[#F2F4F5]">
-            SQL Database Connections
+          <h2 className="font-display text-base font-semibold text-[#172421] dark:text-[#F1F3F2]">
+            SQL database connections
           </h2>
-          <p className="mt-0.5 text-xs text-[#687873] dark:text-[#A3AAAD]">
+          <p className="mt-0.5 text-xs text-[#687873] dark:text-[#9AA3A0]">
             Connect saved SQL databases to make their schemas and tables available in Chats and
-            Schema Explorer.
+            Schema explorer.
           </p>
         </div>
 
@@ -252,15 +231,15 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
                 <div>
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex min-w-0 items-center gap-3">
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#B7E4D6] bg-[#E2F5EF] text-[#0D9B78] dark:border-[#55BFA3]/35 dark:bg-[#55BFA3]/15 dark:text-[#55BFA3]">
-                        <Database size={18} />
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#E1E8E5] bg-[#F7F9F8] text-[#687873] dark:border-[#292F30] dark:bg-[#101213] dark:text-[#9AA3A0]">
+                        <Database size={16} strokeWidth={1.5} />
                       </div>
                       <div className="min-w-0">
-                        <div className="truncate font-display text-sm font-bold text-[#172421] dark:text-[#F2F4F5]">
+                        <div className="truncate font-display text-sm font-semibold text-[#172421] dark:text-[#F1F3F2]">
                           {db.label}
                         </div>
-                        <p className="mt-0.5 truncate text-xs text-[#687873] dark:text-[#A3AAAD]">
-                          {db.database} · <span className="uppercase">{db.dialect}</span>
+                        <p className="mt-0.5 truncate font-mono text-[11px] text-[#687873] dark:text-[#9AA3A0]">
+                          {db.database} · {db.dialect}
                           {db.host ? ` · ${db.host}:${db.port}` : ''}
                         </p>
                       </div>
@@ -360,11 +339,11 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
       {/* Spreadsheet Files */}
       <section className="space-y-4">
         <div>
-          <h2 className="font-display text-lg font-bold text-[#172421] dark:text-[#F2F4F5]">
-            Excel & CSV Workbooks
+          <h2 className="font-display text-base font-semibold text-[#172421] dark:text-[#F1F3F2]">
+            Excel and CSV workbooks
           </h2>
-          <p className="mt-0.5 text-xs text-[#687873] dark:text-[#A3AAAD]">
-            Upload spreadsheets (`.xlsx`, `.xls`, `.csv`) to analyze alongside your SQL databases.
+          <p className="mt-0.5 text-xs text-[#687873] dark:text-[#9AA3A0]">
+            Upload spreadsheets (.xlsx, .xls, .csv) to analyze alongside your SQL databases.
           </p>
         </div>
 
@@ -387,25 +366,25 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
               e.preventDefault();
               if (e.dataTransfer.files) void upload(e.dataTransfer.files);
             }}
-            className="flex w-full flex-col items-center rounded-xl border-2 border-dashed border-[#CBD6D1] bg-[#F7F9F8] px-6 py-8 text-center transition-colors hover:border-[#0D9B78] hover:bg-[#E2F5EF]/40 disabled:opacity-60 dark:border-[#363E40] dark:bg-[#101213] dark:hover:border-[#55BFA3] dark:hover:bg-[#1B1F20]/50"
+            className="flex w-full flex-col items-center rounded-lg border border-dashed border-[#CBD6D1] bg-[#F7F9F8] px-6 py-7 text-center transition-colors duration-150 hover:border-[#0D9B78] hover:bg-[#E6F5F0]/40 disabled:opacity-60 dark:border-[#292F30] dark:bg-[#101213] dark:hover:border-[#55BFA3] dark:hover:bg-[#1B1F20]/50"
           >
-            <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-xl border border-[#B7E4D6] bg-[#E2F5EF] text-[#0D9B78] dark:border-[#55BFA3]/35 dark:bg-[#55BFA3]/15 dark:text-[#55BFA3]">
+            <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-lg border border-[#E1E8E5] bg-white text-[#687873] dark:border-[#292F30] dark:bg-[#151819] dark:text-[#9AA3A0]">
               {uploadBusy ? (
-                <LoaderCircle size={22} className="animate-spin" />
+                <LoaderCircle size={18} strokeWidth={1.5} className="animate-spin text-[#0D9B78] dark:text-[#55BFA3]" />
               ) : (
-                <CloudUpload size={22} />
+                <CloudUpload size={18} strokeWidth={1.5} />
               )}
             </div>
-            <div className="text-sm font-bold text-[#172421] dark:text-[#F2F4F5]">
+            <div className="text-[13px] font-semibold text-[#172421] dark:text-[#F1F3F2]">
               {uploadBusy
                 ? 'Uploading and indexing sheets…'
-                : 'Click to upload or drag & drop files here'}
+                : 'Click to upload or drag and drop files here'}
             </div>
-            <p className="mt-1 text-xs text-[#687873] dark:text-[#A3AAAD]">
-              Supports `.xlsx`, `.xls`, and `.csv` · Up to 15 MB per file
+            <p className="mt-1 text-xs text-[#687873] dark:text-[#9AA3A0]">
+              Supports .xlsx, .xls, and .csv · Up to 15 MB per file
             </p>
             <span className="btn-ghost mt-4 !py-1.5 !text-xs">
-              <Upload size={14} /> Choose Files
+              <Upload size={14} strokeWidth={1.5} /> Choose files
             </span>
           </button>
 
@@ -477,10 +456,10 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
           >
             <div className="flex items-start justify-between border-b border-[#E1E8E5] bg-[#F7F9F8] px-6 py-4 dark:border-[#292F30] dark:bg-[#101213]">
               <div>
-                <h2 className="font-display text-lg font-bold text-[#172421] dark:text-[#F2F4F5]">
-                  Add Database Connection
+                <h2 className="font-display text-base font-semibold text-[#172421] dark:text-[#F1F3F2]">
+                  Add database connection
                 </h2>
-                <p className="mt-0.5 text-xs text-[#687873] dark:text-[#A3AAAD]">
+                <p className="mt-0.5 text-xs text-[#687873] dark:text-[#9AA3A0]">
                   Credentials are encrypted and stored locally on your server.
                 </p>
               </div>
@@ -490,7 +469,7 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
                 onClick={() => setAddOpen(false)}
                 aria-label="Close"
               >
-                <X size={18} />
+                <X size={16} strokeWidth={1.5} />
               </button>
             </div>
 

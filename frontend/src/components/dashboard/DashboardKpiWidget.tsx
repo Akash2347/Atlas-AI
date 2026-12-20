@@ -144,18 +144,18 @@ export default function DashboardKpiWidget({ widget }: { widget: DashboardWidget
         <div className="min-w-0 flex-1">
           <div
             title={hoverTitle}
-            className="truncate font-display text-2xl font-bold tracking-tight text-[#172421] tabular-nums dark:text-[#F2F4F5] sm:text-[26px]"
+            className="truncate font-display text-2xl font-semibold tracking-[-0.02em] text-[#172421] tabular-nums dark:text-[#F1F3F2] sm:text-[26px]"
           >
             {primary.formatted}
           </div>
           {contextLabel && (
-            <div className="mt-0.5 truncate text-xs font-medium text-[#687873] dark:text-[#A3AAAD]">
+            <div className="mt-0.5 truncate text-xs text-[#687873] dark:text-[#9AA3A0]">
               {contextLabel}
             </div>
           )}
         </div>
-        <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border ${cls}`}>
-          <Icon size={16} />
+        <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${cls}`}>
+          <Icon size={15} strokeWidth={1.5} />
         </div>
       </div>
 

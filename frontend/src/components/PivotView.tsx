@@ -78,7 +78,7 @@ export default function PivotView({ result, fullscreen = false }: PivotViewProps
   }
 
   const controlClass =
-    'w-full min-w-0 rounded-lg border border-[#CBD6D1] bg-white px-2.5 py-1.5 text-xs font-medium text-[#172421] outline-none transition-colors focus:border-[#0D9B78] focus:ring-2 focus:ring-[#0D9B78]/15 dark:border-[#363E40] dark:bg-[#151819] dark:text-[#F2F4F5] dark:focus:border-[#55BFA3] dark:focus:ring-[#55BFA3]/20';
+    'w-full min-w-0 rounded-lg border border-[#CBD6D1] bg-white px-2.5 py-1.5 text-xs font-medium text-[#172421] outline-none transition-colors focus:border-[#0D9B78] focus:ring-2 focus:ring-[#0D9B78]/15 dark:border-[#292F30] dark:bg-[#151819] dark:text-[#F1F3F2] dark:focus:border-[#55BFA3] dark:focus:ring-[#55BFA3]/20';
 
   return (
     <div className="bg-white dark:bg-[#151819]">
@@ -226,7 +226,7 @@ export default function PivotView({ result, fullscreen = false }: PivotViewProps
                 {showRowTotals && (
                   <th
                     scope="col"
-                    className="whitespace-nowrap border-b border-[#B7E4D6] bg-[#E2F5EF] px-4 py-2.5 font-bold text-[#0A8265] dark:border-[#55BFA3]/35 dark:bg-[#1B1F20] dark:text-[#55BFA3]"
+                    className="whitespace-nowrap border-b border-[#B7E4D6] bg-[#E6F5F0] px-4 py-2.5 font-semibold text-[#0A8265] dark:border-[#28453E] dark:bg-[#192B27] dark:text-[#55BFA3]"
                   >
                     Total
                   </th>
@@ -254,17 +254,17 @@ export default function PivotView({ result, fullscreen = false }: PivotViewProps
                     </td>
                   ))}
                   {showRowTotals && (
-                    <td className="whitespace-nowrap bg-[#E2F5EF]/60 px-4 py-2.5 font-semibold tabular-nums text-[#0A8265] dark:bg-[#55BFA3]/12 dark:text-[#55BFA3]">
+                    <td className="whitespace-nowrap bg-[#E6F5F0]/60 px-4 py-2.5 font-semibold tabular-nums text-[#0A8265] dark:bg-[#192B27]/70 dark:text-[#55BFA3]">
                       {cellText(pivot.rowTotals[i])}
                     </td>
                   )}
                 </tr>
               ))}
               {showColumnTotals && (
-                <tr className="border-t-2 border-[#CBD6D1] bg-[#E2F5EF]/70 font-bold dark:border-[#363E40] dark:bg-[#1B1F20]">
+                <tr className="border-t border-[#CBD6D1] bg-[#E6F5F0]/70 font-semibold dark:border-[#363E40] dark:bg-[#1B1F20]">
                   <th
                     scope="row"
-                    className="sticky left-0 bg-[#E2F5EF] px-4 py-2.5 text-left text-[#0A8265] dark:bg-[#1B1F20] dark:text-[#55BFA3]"
+                    className="sticky left-0 bg-[#E6F5F0] px-4 py-2.5 text-left text-[#0A8265] dark:bg-[#1B1F20] dark:text-[#55BFA3]"
                   >
                     Total
                   </th>
@@ -277,7 +277,7 @@ export default function PivotView({ result, fullscreen = false }: PivotViewProps
                     </td>
                   ))}
                   {showRowTotals && (
-                    <td className="whitespace-nowrap bg-[#D1EFE5] px-4 py-2.5 tabular-nums text-[#0A8265] dark:bg-[#55BFA3]/25 dark:text-[#F2F4F5]">
+                    <td className="whitespace-nowrap bg-[#D1EFE5] px-4 py-2.5 tabular-nums text-[#0A8265] dark:bg-[#192B27] dark:text-[#F1F3F2]">
                       {cellText(pivot.grandTotal)}
                     </td>
                   )}

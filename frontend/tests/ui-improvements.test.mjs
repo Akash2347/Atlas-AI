@@ -70,7 +70,7 @@ test('ThemeToggle renders accessible Sun and Moon controls and respects ThemePro
   assert.match(lightHtml, /aria-pressed="true"/);
 });
 
-test('Multi-user theme persistence isolates preferences per user ID and supports system fallback', () => {
+test('Unified theme system follows browser prefers-color-scheme by default and persists manual override across login/app', () => {
   const store = new Map();
   let systemDark = false;
   globalThis.window = {
@@ -87,26 +87,34 @@ test('Multi-user theme persistence isolates preferences per user ID and supports
   };
 
   try {
-    // Default when user 1 has no preference and OS is light
-    assert.deepEqual(resolveInitialTheme(1), { theme: 'light', explicit: false });
+    // 1. Browser set to light mode -> defaults to light
+    assert.deepEqual(resolveInitialTheme(), { theme: 'light', explicit: false });
 
-    // System dark fallback when user has no saved preference
+    // 2. Browser set to dark mode -> defaults to dark
     systemDark = true;
-    assert.deepEqual(resolveInitialTheme(1), { theme: 'dark', explicit: false });
+    assert.deepEqual(resolveInitialTheme(), { theme: 'dark', explicit: false });
 
-    // User 1 explicitly saves dark, OS returns to light
-    store.set('atlas.theme.user.1', 'dark');
-    store.set('atlas.theme.active_session', JSON.stringify({ userId: 1, theme: 'dark' }));
-    systemDark = false;
-    assert.deepEqual(resolveInitialTheme(1), { theme: 'dark', explicit: true });
-
-    // User 2 has NOT selected dark mode -> isolated from User 1!
-    assert.deepEqual(resolveInitialTheme(2), { theme: 'light', explicit: false });
-
-    // Logout clears active session flash hint without erasing User 1's saved preference
+    // 3. User manually saves light mode -> overrides OS dark mode and stays consistent across auth transitions
+    store.set('atlas.theme.preference', 'light');
+    assert.deepEqual(resolveInitialTheme(), { theme: 'light', explicit: true });
     clearSessionThemeHint();
-    assert.equal(store.has('atlas.theme.active_session'), false);
-    assert.deepEqual(resolveInitialTheme(1), { theme: 'dark', explicit: true });
+    assert.deepEqual(resolveInitialTheme(), { theme: 'light', explicit: true });
+
+    // 4. User manually saves dark mode while OS is light -> persists across visits
+    systemDark = false;
+    store.set('atlas.theme.preference', 'dark');
+    assert.deepEqual(resolveInitialTheme(), { theme: 'dark', explicit: true });
+
+    // 5. Verify index.html pre-paint script reads the exact same single storage key
+    const indexHtml = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+    assert.match(indexHtml, /atlas\.theme\.preference/);
+    assert.doesNotMatch(indexHtml, /atlas\.theme\.guest|atlas\.theme\.active_session/);
+
+    // 6. Verify synchronized 240ms theme transition and prefers-reduced-motion guard
+    const css = readFileSync(new URL('../src/index.css', import.meta.url), 'utf8');
+    assert.match(css, /html\.theme-transitioning/);
+    assert.match(css, /240ms/);
+    assert.match(css, /prefers-reduced-motion:\s*reduce/);
   } finally {
     delete globalThis.window;
   }

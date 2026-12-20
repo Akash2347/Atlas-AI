@@ -4,14 +4,15 @@ import { Toaster, toast } from 'sonner';
 import type { Chat, ModelSelection, Overview, User } from './lib/api';
 import { api } from './lib/api';
 import { DEFAULT_ERROR_MESSAGE, sanitizeErrorMessage } from './lib/errorSanitizer';
-import { clearSessionThemeHint, ThemeProvider, useTheme } from './lib/theme';
+import { chatRuntime } from './lib/chatRuntime';
+import { ThemeProvider, useTheme } from './lib/theme';
 import type { Page } from './components/Layout';
 import Layout from './components/Layout';
 import Auth from './pages/Auth';
 import Home from './pages/Overview';
 import ChatPage from './pages/Chat';
 import Sources from './pages/Sources';
-import Schema from './pages/Schema';
+import Schema, { clearSchemaClientCache } from './pages/Schema';
 import Email from './pages/Email';
 import History from './pages/History';
 import Settings from './pages/Settings';
@@ -33,17 +34,17 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, { hasError: bo
     if (this.state.hasError) {
       return (
         <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[#F7F9F8] px-4 text-center dark:bg-[#0B0D0E]">
-          <div className="max-w-md rounded-2xl border border-[#E1E8E5] bg-white p-6 shadow-card dark:border-[#292F30] dark:bg-[#151819]">
-            <h1 className="font-display text-lg font-bold text-[#172421] dark:text-[#F2F4F5]">
+          <div className="max-w-md rounded-xl border border-[#E1E8E5] bg-white p-6 shadow-xs dark:border-[#292F30] dark:bg-[#151819] dark:shadow-none">
+            <h1 className="font-display text-lg font-semibold text-[#172421] dark:text-[#F1F3F2]">
               Something went wrong
             </h1>
-            <p className="mt-2 text-sm text-[#687873] dark:text-[#A3AAAD]">
+            <p className="mt-2 text-[13px] text-[#687873] dark:text-[#9AA3A0]">
               {DEFAULT_ERROR_MESSAGE}
             </p>
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="mt-4 inline-flex items-center justify-center rounded-lg bg-[#0D9B78] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0A8265]"
+              className="btn-primary mt-4"
             >
               Reload Atlas AI
             </button>
@@ -67,7 +68,6 @@ export default function App() {
   const [chatId, setChatId] = useState<number | null>(null);
   const [sourceRevision, setSourceRevision] = useState(0);
   const [activeSourceId, setActiveSourceId] = useState<string>('all');
-  const [schemaSidebarOpen, setSchemaSidebarOpen] = useState<boolean>(true);
   const [plainViewActive, setPlainViewActive] = useState(false);
   const [initialPrompt, setInitialPrompt] = useState<string | undefined>();
 
@@ -121,7 +121,8 @@ export default function App() {
     } catch {
       /* local logout is still allowed */
     }
-    clearSessionThemeHint();
+    chatRuntime.resetOnLogout();
+    clearSchemaClientCache();
     setChatGenerating(false);
     setUser(null);
     setChatId(null);
@@ -131,8 +132,8 @@ export default function App() {
   };
 
   const newChat = () => {
-    setChatSession(x => x + 1);
-    setChatGenerating(false);
+    // Do not cancel an in-flight background query when starting a fresh view.
+    chatRuntime.clearSettledJob();
     setChatId(null);
     setInitialPrompt(undefined);
     setPage('chat');
@@ -200,18 +201,13 @@ export default function App() {
     if (next === 'overview') void refreshOverview();
   };
 
-  const launchPrompt = (prompt: string) => {
-    setInitialPrompt(prompt);
-    setPage('chat');
-  };
-
   return (
     <AppErrorBoundary>
-      <ThemeProvider userId={user?.id ?? null} initializing={initializing}>
+      <ThemeProvider>
       <ThemedToaster />
       {initializing ? (
-        <div className="flex min-h-screen items-center justify-center gap-2.5 bg-[#F7F9F8] text-sm font-medium text-[#687873] dark:bg-[#0B0D0E] dark:text-[#A3AAAD]">
-          <LoaderCircle className="animate-spin text-[#0D9B78] dark:text-[#55BFA3]" size={18} />
+        <div className="flex min-h-screen items-center justify-center gap-2.5 bg-[#F7F9F8] text-[13px] font-medium text-[#687873] dark:bg-[#0B0D0E] dark:text-[#9AA3A0]">
+          <LoaderCircle className="animate-spin text-[#0D9B78] dark:text-[#55BFA3]" size={16} strokeWidth={1.5} />
           Opening Atlas AI workspace…
         </div>
       ) : !user ? (
@@ -235,10 +231,6 @@ export default function App() {
           setMobile={setMobileMenu}
           activeSourceId={activeSourceId}
           setActiveSourceId={setActiveSourceId}
-          sourceRevision={sourceRevision}
-          schemaSidebarOpen={schemaSidebarOpen}
-          setSchemaSidebarOpen={setSchemaSidebarOpen}
-          onQuickPrompt={launchPrompt}
           hideShell={page === 'schema' && plainViewActive}
         >
           {page === 'overview' && (
@@ -259,6 +251,9 @@ export default function App() {
               onGenerationStateChange={setChatGenerating}
               user={user}
               overview={overview}
+              activeSourceId={activeSourceId}
+              setActiveSourceId={setActiveSourceId}
+              onModelChange={changeModel}
               onChatCreated={onChatCreated}
               refreshChats={() => {
                 void refreshChats();
@@ -272,19 +267,15 @@ export default function App() {
           {page === 'sources' && (
             <Sources onChanged={onSourceChange} refreshTrigger={sourceRevision} />
           )}
-          {page === 'schema' && <Schema onPlainViewChange={setPlainViewActive} />}
+          {page === 'schema' && (
+            <Schema sourceRevision={sourceRevision} onPlainViewChange={setPlainViewActive} />
+          )}
           {page === 'history' && (
             <History
               chats={chats}
               openChat={openChat}
               deleteChat={deleteChat}
               newChat={newChat}
-              onReask={prompt => {
-                setChatSession(x => x + 1);
-                setChatId(null);
-                setInitialPrompt(prompt);
-                setPage('chat');
-              }}
             />
           )}
           {page === 'settings' && (

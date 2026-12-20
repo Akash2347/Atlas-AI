@@ -116,17 +116,16 @@ export default function Settings({ user, overview, onModelChange, logout }: Prop
   return (
     <div className="space-y-6">
       <SectionHeading
-        eyebrow="CONFIGURATION"
         title="Settings"
-        description="Manage AI model routing, interface appearance, outgoing email report accounts, and your workspace profile."
+        description="Manage SQL generation providers, outgoing email report accounts, interface appearance, and workspace profile."
       />
 
       {/* Tabs */}
       <div className="flex gap-1 border-b border-[#E1E8E5] dark:border-[#292F30]">
         {[
-          { id: 'models' as const, label: 'AI Models & Routing', Icon: Cpu },
-          { id: 'email' as const, label: 'Email Reports (SMTP)', Icon: Mail },
-          { id: 'account' as const, label: 'Account & Appearance', Icon: UserIcon },
+          { id: 'models' as const, label: 'AI models and routing', Icon: Cpu },
+          { id: 'email' as const, label: 'Email reports (SMTP)', Icon: Mail },
+          { id: 'account' as const, label: 'Account and appearance', Icon: UserIcon },
         ].map(({ id, label, Icon }) => (
           <button
             key={id}
@@ -134,26 +133,26 @@ export default function Settings({ user, overview, onModelChange, logout }: Prop
             onClick={() => setTab(id)}
             className={`result-tab ${tab === id ? 'active' : ''}`}
           >
-            <Icon size={14} />
+            <Icon size={15} strokeWidth={1.5} />
             {label}
           </button>
         ))}
       </div>
 
       {tab === 'models' && (
-        <div className="space-y-6">
+        <div className="space-y-5">
           <div className="card p-5">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E1E8E5] pb-4 dark:border-[#292F30]">
               <div>
-                <h2 className="font-display text-base font-bold text-[#172421] dark:text-[#F2F4F5]">
-                  SQL Generation Provider
+                <h2 className="font-display text-[15px] font-semibold text-[#172421] dark:text-[#F1F3F2]">
+                  SQL generation provider
                 </h2>
-                <p className="mt-1 text-xs text-[#687873] dark:text-[#A3AAAD]">
-                  Choose which configured model generates verified read-only SQL queries.
+                <p className="mt-1 text-xs text-[#687873] dark:text-[#9AA3A0]">
+                  Choose which configured provider generates verified read-only SQL queries.
                 </p>
               </div>
               <Badge tone="accent">
-                <Zap size={12} /> Active: {selectedProvider.toUpperCase()} · {selectedModel}
+                <Zap size={12} strokeWidth={1.5} /> Active: {selectedProvider === 'amd' ? 'AMD Token Lab' : 'Google Gemini'} · {selectedModel}
               </Badge>
             </div>
 
@@ -163,18 +162,18 @@ export default function Settings({ user, overview, onModelChange, logout }: Prop
                 return (
                   <div
                     key={item.provider}
-                    className={`rounded-xl border p-4 transition-colors ${
+                    className={`rounded-lg border p-4 transition-colors duration-150 ${
                       isSelected
-                        ? 'border-[#0D9B78] bg-[#E2F5EF]/60 dark:border-[#55BFA3] dark:bg-[#55BFA3]/12'
-                        : 'border-[#E1E8E5] bg-white hover:border-[#CBD6D1] dark:border-[#292F30] dark:bg-[#101213] dark:hover:border-[#363E40]'
+                        ? 'border-[#0D9B78] bg-[#E6F5F0]/60 dark:border-[#55BFA3] dark:bg-[#192B27]/60'
+                        : 'border-[#E1E8E5] bg-[#F7F9F8] hover:border-[#CBD6D1] dark:border-[#292F30] dark:bg-[#101213] dark:hover:border-[#363E40]'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <div className="text-sm font-bold text-[#172421] dark:text-[#F2F4F5]">
+                        <div className="text-sm font-semibold text-[#172421] dark:text-[#F1F3F2]">
                           {item.title}
                         </div>
-                        <div className="mt-0.5 font-mono text-[11px] text-[#687873] dark:text-[#A3AAAD]">
+                        <div className="mt-0.5 font-mono text-[11px] text-[#687873] dark:text-[#9AA3A0]">
                           {item.model || 'Not configured'}
                         </div>
                       </div>
@@ -188,13 +187,13 @@ export default function Settings({ user, overview, onModelChange, logout }: Prop
                               : 'Configured'}
                       </Badge>
                     </div>
-                    <p className="mt-2.5 text-xs leading-5 text-[#687873] dark:text-[#C8CFD1]">
+                    <p className="mt-2.5 text-xs leading-5 text-[#687873] dark:text-[#9AA3A0]">
                       {item.description}
                     </p>
                     <div className="mt-4 flex items-center justify-end">
                       {isSelected ? (
-                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#0D9B78] dark:text-[#55BFA3]">
-                          <Check size={14} /> Selected
+                        <span className="inline-flex items-center gap-1 text-xs font-medium text-[#0D9B78] dark:text-[#55BFA3]">
+                          <Check size={14} strokeWidth={2} /> Active provider
                         </span>
                       ) : (
                         <Button
@@ -204,7 +203,7 @@ export default function Settings({ user, overview, onModelChange, logout }: Prop
                           busy={busyProvider === item.provider}
                           onClick={() => void selectProvider(item.provider, item.model)}
                         >
-                          Use Provider
+                          Use provider
                         </Button>
                       )}
                     </div>
@@ -216,17 +215,17 @@ export default function Settings({ user, overview, onModelChange, logout }: Prop
 
           <div className="card p-5">
             <div className="flex items-start gap-3">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#E6F6EF] text-[#168B61] dark:bg-[#55B88A]/14 dark:text-[#55B88A]">
-                <ShieldCheck size={18} />
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#E1E8E5] bg-[#F7F9F8] text-[#168B61] dark:border-[#292F30] dark:bg-[#101213] dark:text-[#55B88A]">
+                <ShieldCheck size={16} strokeWidth={1.5} />
               </div>
               <div>
-                <h3 className="text-sm font-bold text-[#172421] dark:text-[#F2F4F5]">
-                  Local Schema & Result Interpretation
+                <h3 className="text-sm font-semibold text-[#172421] dark:text-[#F1F3F2]">
+                  Local schema and result interpretation
                 </h3>
-                <p className="mt-1 text-xs leading-5 text-[#687873] dark:text-[#A3AAAD]">
+                <p className="mt-1 text-xs leading-5 text-[#687873] dark:text-[#9AA3A0]">
                   Schema enrichment and natural-language result interpretation run through your
                   configured local model (
-                  <code className="rounded bg-[#F1F5F3] px-1.5 py-0.5 font-mono text-[11px] text-[#172421] dark:bg-[#101213] dark:text-[#F2F4F5]">
+                  <code className="rounded border border-[#E1E8E5] bg-[#F1F5F3] px-1.5 py-0.5 font-mono text-[11px] text-[#172421] dark:border-[#292F30] dark:bg-[#101213] dark:text-[#F1F3F2]">
                     {overview?.models?.schema || 'Local Model'}
                   </code>
                   ). Every generated SQL statement passes deterministic read-only and schema
@@ -243,77 +242,78 @@ export default function Settings({ user, overview, onModelChange, logout }: Prop
       {tab === 'account' && (
         <div className="grid gap-5 lg:grid-cols-2">
           <div className="card p-5">
-            <h2 className="font-display text-base font-bold text-[#172421] dark:text-[#F2F4F5]">
-              Workspace Profile
+            <h2 className="font-display text-[15px] font-semibold text-[#172421] dark:text-[#F1F3F2]">
+              Workspace profile
             </h2>
             <div className="mt-4 flex items-center gap-3.5">
-              <div className="flex h-12 w-12 items-center justify-center rounded-full border border-[#B7E4D6] bg-[#E2F5EF] text-sm font-bold text-[#0D9B78] dark:border-[#55BFA3]/35 dark:bg-[#55BFA3]/15 dark:text-[#55BFA3]">
+              <div className="flex h-11 w-11 items-center justify-center rounded-lg border border-[#E1E8E5] bg-[#F1F5F3] text-sm font-semibold text-[#172421] dark:border-[#292F30] dark:bg-[#1B1F20] dark:text-[#F1F3F2]">
                 {initials(user.name)}
               </div>
               <div>
-                <div className="text-sm font-bold text-[#172421] dark:text-[#F2F4F5]">
+                <div className="text-sm font-semibold text-[#172421] dark:text-[#F1F3F2]">
                   {user.name}
                 </div>
-                <div className="text-xs text-[#687873] dark:text-[#A3AAAD]">{user.email}</div>
+                <div className="text-xs text-[#687873] dark:text-[#9AA3A0]">{user.email}</div>
               </div>
             </div>
 
             {/* Per-User Appearance Preference */}
             <div className="mt-5 border-t border-[#E1E8E5] pt-4 dark:border-[#292F30]">
-              <div className="text-xs font-semibold text-[#3B4D48] dark:text-[#C8CFD1]">
-                Interface Theme
+              <div className="text-xs font-medium text-[#172421] dark:text-[#F1F3F2]">
+                Interface theme
               </div>
-              <p className="mt-0.5 text-[11px] text-[#687873] dark:text-[#A3AAAD]">
-                Saved for your account on this device.
+              <p className="mt-0.5 text-xs text-[#687873] dark:text-[#9AA3A0]">
+                Follows your browser preference by default, or saves your selection across the app.
               </p>
-              <div className="mt-2.5 grid grid-cols-2 gap-2">
+              <div className="mt-3 grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() => setTheme('light')}
                   aria-pressed={theme === 'light'}
-                  className={`flex items-center justify-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold transition-colors ${
+                  className={`flex items-center justify-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium transition-colors duration-150 ${
                     theme === 'light'
-                      ? 'border-[#0D9B78] bg-[#E2F5EF] text-[#0D9B78] dark:border-[#55BFA3] dark:bg-[#55BFA3]/15 dark:text-[#55BFA3]'
-                      : 'border-[#E1E8E5] bg-[#F7F9F8] text-[#687873] hover:text-[#172421] dark:border-[#292F30] dark:bg-[#101213] dark:text-[#A3AAAD] dark:hover:text-[#F2F4F5]'
+                      ? 'border-[#0D9B78] bg-[#E6F5F0] text-[#0D9B78] dark:border-[#55BFA3] dark:bg-[#192B27] dark:text-[#55BFA3]'
+                      : 'border-[#E1E8E5] bg-[#F7F9F8] text-[#687873] hover:text-[#172421] dark:border-[#292F30] dark:bg-[#101213] dark:text-[#9AA3A0] dark:hover:text-[#F1F3F2]'
                   }`}
                 >
-                  <Sun size={14} />
-                  Light Mode
+                  <Sun size={14} strokeWidth={1.5} />
+                  Light mode
                 </button>
                 <button
                   type="button"
                   onClick={() => setTheme('dark')}
                   aria-pressed={theme === 'dark'}
-                  className={`flex items-center justify-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold transition-colors ${
+                  className={`flex items-center justify-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium transition-colors duration-150 ${
                     theme === 'dark'
-                      ? 'border-[#0D9B78] bg-[#E2F5EF] text-[#0D9B78] dark:border-[#55BFA3] dark:bg-[#55BFA3]/15 dark:text-[#55BFA3]'
-                      : 'border-[#E1E8E5] bg-[#F7F9F8] text-[#687873] hover:text-[#172421] dark:border-[#292F30] dark:bg-[#101213] dark:text-[#A3AAAD] dark:hover:text-[#F2F4F5]'
+                      ? 'border-[#0D9B78] bg-[#E6F5F0] text-[#0D9B78] dark:border-[#55BFA3] dark:bg-[#192B27] dark:text-[#55BFA3]'
+                      : 'border-[#E1E8E5] bg-[#F7F9F8] text-[#687873] hover:text-[#172421] dark:border-[#292F30] dark:bg-[#101213] dark:text-[#9AA3A0] dark:hover:text-[#F1F3F2]'
                   }`}
                 >
-                  <Moon size={14} />
-                  Dark Mode
+                  <Moon size={14} strokeWidth={1.5} />
+                  Dark mode
                 </button>
               </div>
             </div>
 
             <div className="mt-5 flex items-center justify-between border-t border-[#E1E8E5] pt-4 dark:border-[#292F30]">
               <span className="inline-flex items-center gap-1.5 text-xs text-[#168B61] dark:text-[#55B88A]">
-                <CheckCircle2 size={14} /> Authenticated private session
+                <CheckCircle2 size={14} strokeWidth={1.5} /> Authenticated private session
               </span>
               <Button variant="danger" onClick={logout} className="!py-1.5 !text-xs">
-                <LogOut size={14} /> Sign out
+                <LogOut size={14} strokeWidth={1.5} /> Sign out
               </Button>
             </div>
           </div>
 
           <div className="card p-5">
-            <h2 className="font-display text-base font-bold text-[#172421] dark:text-[#F2F4F5]">
-              Security & Data Governance
+            <h2 className="font-display text-[15px] font-semibold text-[#172421] dark:text-[#F1F3F2]">
+              Security and data governance
             </h2>
-            <ul className="mt-3 space-y-2.5 text-xs leading-5 text-[#687873] dark:text-[#C8CFD1]">
+            <ul className="mt-3 space-y-2.5 text-xs leading-5 text-[#687873] dark:text-[#9AA3A0]">
               <li className="flex items-start gap-2">
                 <CheckCircle2
                   size={14}
+                  strokeWidth={1.5}
                   className="mt-0.5 shrink-0 text-[#168B61] dark:text-[#55B88A]"
                 />
                 All generated SQL queries are verified as strictly read-only SELECT statements.
@@ -321,6 +321,7 @@ export default function Settings({ user, overview, onModelChange, logout }: Prop
               <li className="flex items-start gap-2">
                 <CheckCircle2
                   size={14}
+                  strokeWidth={1.5}
                   className="mt-0.5 shrink-0 text-[#168B61] dark:text-[#55B88A]"
                 />
                 Database and SMTP credentials are stored encrypted on your local server.
@@ -328,6 +329,7 @@ export default function Settings({ user, overview, onModelChange, logout }: Prop
               <li className="flex items-start gap-2">
                 <CheckCircle2
                   size={14}
+                  strokeWidth={1.5}
                   className="mt-0.5 shrink-0 text-[#168B61] dark:text-[#55B88A]"
                 />
                 Raw query results remain unmodified in numeric precision for exports, charts, and

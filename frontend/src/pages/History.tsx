@@ -1,10 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  ArrowUpRight,
-  CheckCircle2,
+  ChevronRight,
   Clock,
   Database,
-  MessageSquareText,
   Plus,
   Search,
   Table2,
@@ -19,7 +17,6 @@ type Props = {
   openChat: (id: number) => void;
   deleteChat: (id: number) => void;
   newChat: () => void;
-  onReask: (prompt: string) => void;
 };
 
 type QueryRecord = {
@@ -34,7 +31,7 @@ type QueryRecord = {
   hasError: boolean;
 };
 
-export default function History({ chats, openChat, deleteChat, newChat, onReask }: Props) {
+export default function History({ chats, openChat, deleteChat, newChat }: Props) {
   const [query, setQuery] = useState('');
   const [records, setRecords] = useState<QueryRecord[]>([]);
   const [loading, setLoading] = useState(false);
@@ -106,62 +103,51 @@ export default function History({ chats, openChat, deleteChat, newChat, onReask 
     );
   }, [records, query]);
 
+  const verifiedCount = records.filter(r => r.answer && !r.hasError).length;
+
   return (
     <div className="space-y-6">
       <SectionHeading
-        eyebrow="AUDIT & CONVERSATIONS"
-        title="Query History"
-        description="Search past analytical questions, inspect verified answers, and resume any conversation."
+        title="Query history"
+        description="Search past analytical questions and click any entry to reopen its saved conversation and results."
         action={
           <Button onClick={newChat}>
-            <Plus size={15} /> New Chat
+            <Plus size={15} strokeWidth={2} /> New analysis
           </Button>
         }
       />
 
-      {/* Summary Bar */}
+      {/* Compact Summary Strip */}
       <div className="grid gap-4 sm:grid-cols-3">
-        <div className="card p-4">
-          <div className="flex items-center justify-between text-xs text-[#687873] dark:text-[#A3AAAD]">
-            <span>Saved Conversations</span>
-            <MessageSquareText size={16} className="text-[#0D9B78] dark:text-[#55BFA3]" />
+        {[
+          { label: 'Saved conversations', value: chats.length },
+          { label: 'Executed questions', value: records.length },
+          { label: 'Verified answers', value: verifiedCount },
+        ].map(stat => (
+          <div key={stat.label} className="card px-5 py-4">
+            <div className="text-xs font-medium text-[#485A55] dark:text-[#9AA3A0]">
+              {stat.label}
+            </div>
+            <div className="mt-2 font-display text-2xl font-semibold leading-none tracking-[-0.02em] tabular-nums text-[#111D1A] dark:text-[#F1F3F2]">
+              {stat.value}
+            </div>
           </div>
-          <div className="mt-2 font-display text-2xl font-bold text-[#172421] dark:text-[#F2F4F5]">
-            {chats.length}
-          </div>
-        </div>
-        <div className="card p-4">
-          <div className="flex items-center justify-between text-xs text-[#687873] dark:text-[#A3AAAD]">
-            <span>Executed Questions</span>
-            <Clock size={16} className="text-[#168B61] dark:text-[#55B88A]" />
-          </div>
-          <div className="mt-2 font-display text-2xl font-bold text-[#172421] dark:text-[#F2F4F5]">
-            {records.length}
-          </div>
-        </div>
-        <div className="card p-4">
-          <div className="flex items-center justify-between text-xs text-[#687873] dark:text-[#A3AAAD]">
-            <span>Verified Answers</span>
-            <CheckCircle2 size={16} className="text-[#168B61] dark:text-[#55B88A]" />
-          </div>
-          <div className="mt-2 font-display text-2xl font-bold text-[#172421] dark:text-[#F2F4F5]">
-            {records.filter(r => r.answer && !r.hasError).length}
-          </div>
-        </div>
+        ))}
       </div>
 
       {/* Search Bar */}
       <div className="relative">
         <Search
-          size={16}
-          className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#899791] dark:text-[#737B7E]"
+          size={15}
+          strokeWidth={1.5}
+          className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#647671] dark:text-[#6E7875]"
         />
         <input
           type="text"
           value={query}
           onChange={e => setQuery(e.target.value)}
-          placeholder="Search questions, answers, tables, or conversation titles…"
-          className="field !pl-10"
+          placeholder="Search questions, answers, tables, or conversation titles"
+          className="field !rounded-full !pl-10"
         />
       </div>
 
@@ -171,75 +157,82 @@ export default function History({ chats, openChat, deleteChat, newChat, onReask 
         <Empty
           title="No query history yet"
           description="Questions you ask in Atlas AI are automatically saved with their verified results."
-          icon={<Clock size={22} />}
-          action={<Button onClick={newChat}>Start New Analysis</Button>}
+          icon={<Clock size={18} strokeWidth={1.5} />}
+          action={<Button onClick={newChat}>Start new analysis</Button>}
         />
       ) : filtered.length === 0 ? (
         <Empty
           title="No matching queries"
-          description="Try searching with a different keyword or metric name."
-          icon={<Search size={22} />}
+          description="Try searching with a different keyword, table name, or metric."
+          icon={<Search size={18} strokeWidth={1.5} />}
         />
       ) : (
-        <div className="space-y-3">
+        <div className="card divide-y divide-[#D8E2DD] overflow-hidden dark:divide-[#292F30]">
           {filtered.map((item, idx) => (
-            <article key={`${item.chatId}-${idx}`} className="card-hover p-4 sm:p-5">
-              <div className="flex flex-wrap items-start justify-between gap-3">
+            <article
+              key={`${item.chatId}-${idx}`}
+              role="button"
+              tabIndex={0}
+              onClick={() => openChat(item.chatId)}
+              onKeyDown={e => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  openChat(item.chatId);
+                }
+              }}
+              aria-label={`Open conversation: ${item.question}`}
+              className="group cursor-pointer px-4 py-4 transition-colors duration-150 hover:bg-[#F4F7F6] focus-visible:bg-[#F4F7F6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0C8A6B]/35 dark:hover:bg-[#1B1F20]/70 dark:focus-visible:bg-[#1B1F20]/70 dark:focus-visible:ring-[#55BFA3]/35 sm:px-5"
+            >
+              <div className="flex items-start justify-between gap-4">
                 <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#687873] dark:text-[#A3AAAD]">
-                    <span className="font-semibold text-[#0D9B78] dark:text-[#55BFA3]">
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-[#485A55] dark:text-[#9AA3A0]">
+                    <span className="font-medium text-[#0C8A6B] dark:text-[#55BFA3]">
                       {item.chatTitle}
                     </span>
-                    <span>·</span>
-                    <span>{dateLabel(item.updatedAt)}</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-mono text-[11px] tabular-nums">{dateLabel(item.updatedAt)}</span>
                     {item.rowCount !== null && (
                       <Badge tone="neutral">
-                        <Table2 size={11} /> {item.rowCount} rows
+                        <Table2 size={11} strokeWidth={1.5} /> {item.rowCount} rows
                       </Badge>
                     )}
                     {item.responseTimeMs !== null && (
                       <Badge tone="good">{(item.responseTimeMs / 1000).toFixed(2)}s</Badge>
                     )}
                     {item.sources.slice(0, 3).map(src => (
-                      <Badge key={src} tone="accent">
-                        <Database size={10} /> {src}
+                      <Badge key={src} tone="neutral">
+                        <Database size={11} strokeWidth={1.5} /> {src}
                       </Badge>
                     ))}
                   </div>
-                  <h3 className="mt-2 text-sm font-semibold text-[#172421] dark:text-[#F2F4F5]">
+                  <h3 className="mt-2 text-[13.5px] font-medium text-[#111D1A] transition-colors group-hover:text-[#0C8A6B] dark:text-[#F1F3F2] dark:group-hover:text-[#55BFA3]">
                     {item.question}
                   </h3>
                   {item.answer && (
-                    <p className="mt-1.5 line-clamp-2 text-xs leading-5 text-[#687873] dark:text-[#A3AAAD]">
+                    <p className="mt-1 line-clamp-2 text-xs leading-5 text-[#485A55] dark:text-[#9AA3A0]">
                       {item.answer.replace(/\*\*/g, '')}
                     </p>
                   )}
                 </div>
 
-                <div className="flex shrink-0 items-center gap-2">
-                  <Button
-                    variant="ghost"
-                    className="!px-3 !py-1.5 !text-xs"
-                    onClick={() => onReask(item.question)}
-                  >
-                    Ask Again
-                  </Button>
-                  <Button
-                    variant="primary"
-                    className="!px-3 !py-1.5 !text-xs"
-                    onClick={() => openChat(item.chatId)}
-                  >
-                    Open <ArrowUpRight size={13} />
-                  </Button>
+                <div className="flex shrink-0 items-center gap-1 pt-0.5">
                   <button
                     type="button"
-                    onClick={() => deleteChat(item.chatId)}
+                    onClick={e => {
+                      e.stopPropagation();
+                      deleteChat(item.chatId);
+                    }}
                     title="Delete conversation"
                     aria-label={`Delete ${item.chatTitle}`}
-                    className="icon-button hover:!text-[#C45151] dark:hover:!text-[#D97777]"
+                    className="icon-button opacity-70 hover:!text-[#C04444] group-hover:opacity-100 dark:hover:!text-[#D97777]"
                   >
-                    <Trash2 size={15} />
+                    <Trash2 size={15} strokeWidth={1.5} />
                   </button>
+                  <ChevronRight
+                    size={16}
+                    strokeWidth={1.5}
+                    className="text-[#647671] transition-colors group-hover:text-[#0C8A6B] dark:text-[#6E7875] dark:group-hover:text-[#55BFA3]"
+                  />
                 </div>
               </div>
             </article>

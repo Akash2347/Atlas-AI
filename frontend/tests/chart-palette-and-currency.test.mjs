@@ -24,6 +24,8 @@ const { renderToStaticMarkup } = require('react-dom/server');
 const {
   METALLIC_BUSINESS_PALETTE,
   EXTENDED_CHART_PALETTE,
+  LIGHT_MODE_CHART_PALETTE,
+  EXTENDED_LIGHT_CHART_PALETTE,
   buildSeriesColorMap,
   getSeriesFillColor,
   getSeriesLineColor,
@@ -61,13 +63,21 @@ test('metallic & business chart palette maps dynamic categories deterministicall
   assert.equal(new Set(Object.values(manyMap)).size, 12);
   assert.ok(EXTENDED_CHART_PALETTE.length >= 12);
 
-  // Light theme provides crisp contrast border for Platinum while preserving hex
-  assert.ok(getSeriesStrokeColor('#DCE1E8', 'light'));
-  assert.notEqual(getSeriesLineColor('Project A', map1, 'light'), '#DCE1E8');
-  assert.equal(getSeriesFillColor('Project A', map1), '#DCE1E8');
+  // Light theme uses high-contrast saturated business palette (zero washed-out pale grey/white primary series)
+  const lightMap = buildSeriesColorMap(projects, 'light');
+  assert.equal(lightMap['Project A'], '#0D9488'); // Teal
+  assert.equal(lightMap['Project B'], '#3478C7'); // Blue
+  assert.equal(lightMap['Project C'], '#C28A16'); // Gold
+  assert.ok(LIGHT_MODE_CHART_PALETTE.length >= 8);
+  assert.ok(EXTENDED_LIGHT_CHART_PALETTE.length >= 16);
+  assert.ok(!LIGHT_MODE_CHART_PALETTE.includes('#DCE1E8'));
+  assert.ok(!LIGHT_MODE_CHART_PALETTE.includes('#A7B0BB'));
+  assert.equal(getSeriesStrokeColor('#0D9488', 'light'), '#FFFFFF');
+  assert.equal(getSeriesLineColor('Project A', lightMap, 'light'), '#0D9488');
+  assert.equal(getSeriesFillColor('Project A', map1, 0, 'dark'), '#DCE1E8');
 });
 
-test('ChartRenderer renders bar, stacked_bar, line, area, stacked_area, pie, and doughnut with metallic palette', () => {
+test('ChartRenderer renders bar, stacked_bar, line, area, stacked_area, pie, and doughnut with theme-aware light and dark palettes', () => {
   const rows = [
     { project: 'Project A', revenue: 1250000, profit: 350000 },
     { project: 'Project B', revenue: 2500000, profit: 720000 },
@@ -78,11 +88,12 @@ test('ChartRenderer renders bar, stacked_bar, line, area, stacked_area, pie, and
     profit: { type: 'currency', currency: 'INR' },
   };
 
+  // Light mode (default when no window/matchMedia) uses saturated high-contrast palette
   for (const type of ['bar', 'horizontal_bar', 'stacked_bar', 'line', 'area', 'stacked_area', 'pie', 'doughnut']) {
     const html = renderToStaticMarkup(
       React.createElement(
         ThemeProvider,
-        { userId: null, initializing: false },
+        null,
         React.createElement(ChartRenderer, {
           type,
           rows,
@@ -94,8 +105,37 @@ test('ChartRenderer renders bar, stacked_bar, line, area, stacked_area, pie, and
         }),
       ),
     );
-    assert.ok(html.includes('recharts-wrapper'), `Expected ${type} to render`);
-    assert.ok(html.includes('#DCE1E8') || html.includes('#9AA6B8'), `Expected Platinum color in ${type}`);
+    assert.ok(html.includes('recharts-wrapper'), `Expected ${type} to render in light mode`);
+    assert.ok(html.includes('#0D9488'), `Expected saturated Teal (#0D9488) in light-mode ${type}`);
+    assert.ok(!html.includes('#DCE1E8'), `Light-mode ${type} must not use washed-out Platinum (#DCE1E8)`);
+  }
+
+  // Dark mode uses refined metallic palette (Platinum, Silver, Gold, ...)
+  globalThis.window = {
+    localStorage: { getItem: () => 'dark', setItem: () => {}, removeItem: () => {} },
+    matchMedia: () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }),
+  };
+  try {
+    for (const type of ['bar', 'line', 'area', 'pie']) {
+      const darkHtml = renderToStaticMarkup(
+        React.createElement(
+          ThemeProvider,
+          null,
+          React.createElement(ChartRenderer, {
+            type,
+            rows,
+            category: 'project',
+            series: type === 'pie' ? ['revenue'] : ['revenue', 'profit'],
+            semantics,
+            width: 600,
+            height: 300,
+          }),
+        ),
+      );
+      assert.ok(darkHtml.includes('#DCE1E8'), `Expected Platinum (#DCE1E8) in dark-mode ${type}`);
+    }
+  } finally {
+    delete globalThis.window;
   }
 });
 

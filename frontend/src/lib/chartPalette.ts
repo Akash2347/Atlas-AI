@@ -1,8 +1,14 @@
 /**
- * Refined metallic and business-oriented color system for Atlas AI charts.
+ * Theme-aware chart color system for Atlas AI.
+ *
+ * - Dark mode uses the refined metallic & business palette (Platinum, Silver, Gold,
+ *   Bronze, Teal, Blue, Slate) engineered for deep charcoal surfaces (#101213 / #151819).
+ * - Light mode uses a high-contrast, saturated business palette (Teal, Blue, Gold,
+ *   Bronze, Green, Red, Indigo, Slate) engineered for crisp legibility on white/off-white
+ *   surfaces without washed-out pale grey or white series.
  *
  * Guarantees deterministic series/category-to-color mapping across all chart types
- * and readable contrast in both dark and light themes without dataset-specific hardcoding.
+ * without dataset-specific hardcoding.
  */
 
 export const METALLIC_BUSINESS_PALETTE = [
@@ -28,32 +34,49 @@ export const EXTENDED_CHART_PALETTE = [
   '#E0A458', // Burnished Ochre
 ] as const;
 
-/**
- * Light-theme contrast adjustments for very light metallic tones (e.g. Platinum)
- * so bars/lines/slices remain clearly legible on white backgrounds while keeping
- * their refined metallic identity.
- */
-const LIGHT_THEME_STROKE_MAP: Record<string, string> = {
-  '#DCE1E8': '#94A3B8', // Crisp slate border for Platinum on white
-  '#A7B0BB': '#7B8794', // Subtle border for Silver on white
-};
+export const LIGHT_MODE_CHART_PALETTE = [
+  '#0D9488', // Teal
+  '#3478C7', // Blue
+  '#C28A16', // Gold
+  '#A9673F', // Bronze
+  '#38865B', // Green
+  '#C45151', // Red
+  '#6558B5', // Indigo
+  '#475569', // Deep Slate
+] as const;
 
-const LIGHT_THEME_LINE_OVERRIDES: Record<string, string> = {
-  '#DCE1E8': '#9AA6B8', // Platinum line darkened slightly on white canvas for legibility
-};
+export const EXTENDED_LIGHT_CHART_PALETTE = [
+  ...LIGHT_MODE_CHART_PALETTE,
+  '#0E7490', // Deep Cyan
+  '#B45309', // Rich Amber
+  '#7C3AED', // Deep Violet
+  '#BE185D', // Crimson Berry
+  '#4D7C0F', // Forest Olive
+  '#0369A1', // Ocean Blue
+  '#9A3412', // Burnt Sienna
+  '#334155', // Charcoal Slate
+] as const;
+
+export function getChartPaletteForTheme(theme: 'light' | 'dark'): readonly string[] {
+  return theme === 'light' ? EXTENDED_LIGHT_CHART_PALETTE : EXTENDED_CHART_PALETTE;
+}
 
 /**
- * Deterministically maps each unique series or category key to a palette color.
- * Preserves first-seen order so switching chart types (e.g. bar -> pie -> line)
- * keeps the exact same color for each key without random reassignment.
+ * Deterministically maps each unique series or category key to a palette color
+ * for the active theme. Preserves first-seen order so switching chart types
+ * (e.g. bar -> pie -> line) keeps the exact same color for each key.
  */
-export function buildSeriesColorMap(keys: readonly string[]): Record<string, string> {
+export function buildSeriesColorMap(
+  keys: readonly string[],
+  theme: 'light' | 'dark' = 'dark',
+): Record<string, string> {
+  const palette = getChartPaletteForTheme(theme);
   const map: Record<string, string> = {};
   let idx = 0;
   for (const rawKey of keys) {
     const key = String(rawKey ?? '');
     if (!(key in map)) {
-      map[key] = EXTENDED_CHART_PALETTE[idx % EXTENDED_CHART_PALETTE.length];
+      map[key] = palette[idx % palette.length];
       idx += 1;
     }
   }
@@ -64,8 +87,10 @@ export function getSeriesFillColor(
   key: string,
   colorMap: Record<string, string>,
   fallbackIndex = 0,
+  theme: 'light' | 'dark' = 'dark',
 ): string {
-  return colorMap[key] ?? EXTENDED_CHART_PALETTE[fallbackIndex % EXTENDED_CHART_PALETTE.length];
+  const palette = getChartPaletteForTheme(theme);
+  return colorMap[key] ?? palette[fallbackIndex % palette.length];
 }
 
 export function getSeriesLineColor(
@@ -74,19 +99,15 @@ export function getSeriesLineColor(
   theme: 'light' | 'dark',
   fallbackIndex = 0,
 ): string {
-  const base = getSeriesFillColor(key, colorMap, fallbackIndex);
-  if (theme === 'light' && LIGHT_THEME_LINE_OVERRIDES[base]) {
-    return LIGHT_THEME_LINE_OVERRIDES[base];
-  }
-  return base;
+  return getSeriesFillColor(key, colorMap, fallbackIndex, theme);
 }
 
 export function getSeriesStrokeColor(
-  fillHex: string,
+  _fillHex: string,
   theme: 'light' | 'dark',
 ): string | undefined {
   if (theme === 'light') {
-    return LIGHT_THEME_STROKE_MAP[fillHex];
+    return '#FFFFFF';
   }
   return '#151819';
 }

@@ -24,12 +24,12 @@ export default function AddWidgetModal({ busy, onClose, onSubmit }: Props) {
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
-      <div className="w-full max-w-md rounded-2xl border border-[#E1E8E5] bg-white p-5 shadow-xl dark:border-[#292F30] dark:bg-[#151819]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4">
+      <div className="w-full max-w-md rounded-xl border border-[#E1E8E5] bg-white p-5 shadow-float dark:border-[#292F30] dark:bg-[#151819] dark:shadow-[0_16px_40px_rgba(0,0,0,0.6)]">
         <div className="flex items-center justify-between">
-          <h3 className="text-sm font-bold text-[#172421] dark:text-[#F2F4F5]">Add Dashboard Widget</h3>
-          <button type="button" onClick={onClose} className="rounded p-1 text-[#687873] hover:bg-[#F1F5F3] dark:hover:bg-[#1B1F20]">
-            <X size={15} />
+          <h3 className="font-display text-sm font-semibold text-[#172421] dark:text-[#F1F3F2]">Add dashboard widget</h3>
+          <button type="button" onClick={onClose} className="icon-button !h-7 !w-7">
+            <X size={15} strokeWidth={1.5} />
           </button>
         </div>
 
@@ -91,10 +91,10 @@ export default function AddWidgetModal({ busy, onClose, onSubmit }: Props) {
             <button
               type="submit"
               disabled={busy || !question.trim()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#0D9B78] px-3.5 py-1.5 font-semibold text-white hover:bg-[#0A8265] disabled:opacity-50"
+              className="btn-primary !py-1.5 !text-xs"
             >
-              {busy ? <LoaderCircle size={13} className="animate-spin" /> : <Plus size={13} />}
-              {busy ? 'Generating...' : 'Add Widget'}
+              {busy ? <LoaderCircle size={13} strokeWidth={1.5} className="animate-spin" /> : <Plus size={13} strokeWidth={1.5} />}
+              {busy ? 'Generating...' : 'Add widget'}
             </button>
           </div>
         </form>

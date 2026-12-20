@@ -430,12 +430,12 @@ export default function DatabaseConfigModal({
     return (
       <div className="rounded-lg border border-[#E1E8E5] bg-white p-3 dark:border-[#292F30] dark:bg-[#151819]">
         <div className="flex items-center justify-between">
-          <p className="text-[11px] font-bold uppercase text-[#687873] dark:text-[#C8CFD1]">
+          <p className="text-xs font-semibold text-[#687873] dark:text-[#9AA3A0]">
             {title} ({entries.length})
           </p>
         </div>
         {entries.length === 0 ? (
-          <p className="mt-1 text-[11px] italic text-[#899791]">Not documented</p>
+          <p className="mt-1 text-xs text-[#899791] dark:text-[#6E7875]">Not documented</p>
         ) : (
           <div className="mt-1.5 max-h-40 space-y-1.5 overflow-y-auto text-[11px]">
             {entries.map(([k, v]) => (
@@ -460,11 +460,11 @@ export default function DatabaseConfigModal({
     const items = Array.isArray(rawList) ? (rawList as string[]) : [];
     return (
       <div className="rounded-lg border border-[#E1E8E5] bg-white p-3 dark:border-[#292F30] dark:bg-[#151819]">
-        <p className="text-[11px] font-bold uppercase text-[#687873] dark:text-[#C8CFD1]">
+        <p className="text-xs font-semibold text-[#687873] dark:text-[#9AA3A0]">
           {title} ({items.length})
         </p>
         {items.length === 0 ? (
-          <p className="mt-1 text-[11px] italic text-[#899791]">Not documented</p>
+          <p className="mt-1 text-xs text-[#899791] dark:text-[#6E7875]">Not documented</p>
         ) : (
           <ul className="mt-1.5 space-y-1.5 text-[11px] text-[#687873] dark:text-[#C8CFD1]">
             {items.map((item, idx) => (
@@ -498,15 +498,15 @@ export default function DatabaseConfigModal({
         {/* Header */}
         <div className="flex items-start justify-between border-b border-[#E1E8E5] bg-[#F7F9F8] px-6 py-4 dark:border-[#292F30] dark:bg-[#101213]">
           <div className="min-w-0">
-            <h2 className="truncate font-display text-lg font-bold text-[#172421] dark:text-[#F2F4F5]">
+            <h2 className="truncate font-display text-base font-semibold text-[#172421] dark:text-[#F1F3F2]">
               Configure {db.label}
             </h2>
-            <p className="mt-0.5 text-xs text-[#687873] dark:text-[#A3AAAD]">
+            <p className="mt-0.5 text-xs text-[#687873] dark:text-[#9AA3A0]">
               Edit connection settings or manage optional datasource-specific documentation.
             </p>
           </div>
           <button type="button" className="icon-button" onClick={onClose} aria-label="Close">
-            <X size={18} />
+            <X size={16} strokeWidth={1.5} />
           </button>
         </div>
 
@@ -518,24 +518,24 @@ export default function DatabaseConfigModal({
               setInspectorOpen(false);
               setTab('connection');
             }}
-            className={`inline-flex items-center gap-1.5 border-b-2 px-3 pb-2.5 text-xs font-semibold transition-colors ${
+            className={`inline-flex items-center gap-1.5 border-b-2 px-3 pb-2.5 text-xs font-medium transition-colors ${
               tab === 'connection'
-                ? 'border-[#0D9B78] text-[#0D9B78] dark:border-[#55BFA3] dark:text-[#55BFA3]'
-                : 'border-transparent text-[#687873] hover:text-[#172421] dark:text-[#A3AAAD] dark:hover:text-[#F2F4F5]'
+                ? 'border-[#0D9B78] font-semibold text-[#0D9B78] dark:border-[#55BFA3] dark:text-[#55BFA3]'
+                : 'border-transparent text-[#687873] hover:text-[#172421] dark:text-[#9AA3A0] dark:hover:text-[#F1F3F2]'
             }`}
           >
-            <Settings2 size={14} /> Connection Settings
+            <Settings2 size={14} strokeWidth={1.5} /> Connection settings
           </button>
           <button
             type="button"
             onClick={() => setTab('knowledge')}
-            className={`inline-flex items-center gap-1.5 border-b-2 px-3 pb-2.5 text-xs font-semibold transition-colors ${
+            className={`inline-flex items-center gap-1.5 border-b-2 px-3 pb-2.5 text-xs font-medium transition-colors ${
               tab === 'knowledge'
-                ? 'border-[#0D9B78] text-[#0D9B78] dark:border-[#55BFA3] dark:text-[#55BFA3]'
-                : 'border-transparent text-[#687873] hover:text-[#172421] dark:text-[#A3AAAD] dark:hover:text-[#F2F4F5]'
+                ? 'border-[#0D9B78] font-semibold text-[#0D9B78] dark:border-[#55BFA3] dark:text-[#55BFA3]'
+                : 'border-transparent text-[#687873] hover:text-[#172421] dark:text-[#9AA3A0] dark:hover:text-[#F1F3F2]'
             }`}
           >
-            <BookOpen size={14} /> Database Knowledge
+            <BookOpen size={14} strokeWidth={1.5} /> Database knowledge
             {knowledge?.summary.has_active_knowledge && (
               <Badge tone="good">v{knowledge.summary.knowledge_version}</Badge>
             )}

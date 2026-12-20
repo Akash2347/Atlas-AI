@@ -89,45 +89,42 @@ export default function Email({ embedded = false }: { embedded?: boolean } = {})
     <div className="space-y-6">
       {!embedded ? (
         <SectionHeading
-          eyebrow="REPORTING"
-          title="Email Reports"
+          title="Email reports"
           description="Connect an SMTP account to email formatted data tables and Excel attachments directly from query results."
           action={
             <Button onClick={() => setFormOpen(true)}>
-              <Plus size={15} /> Add Email Account
+              <Plus size={15} strokeWidth={2} /> Add email account
             </Button>
           }
         />
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="font-display text-base font-bold text-[#172421] dark:text-[#F2F4F5]">
-              Email Report Accounts (SMTP)
+            <h2 className="font-display text-[15px] font-semibold text-[#172421] dark:text-[#F1F3F2]">
+              Email report accounts (SMTP)
             </h2>
-            <p className="mt-0.5 text-xs text-[#687873] dark:text-[#A3AAAD]">
+            <p className="mt-0.5 text-xs text-[#687873] dark:text-[#9AA3A0]">
               Configure outgoing SMTP sender accounts for sharing query tables and Excel workbooks.
             </p>
           </div>
           <Button onClick={() => setFormOpen(true)}>
-            <Plus size={15} /> Add Email Account
+            <Plus size={15} strokeWidth={2} /> Add email account
           </Button>
         </div>
       )}
 
-      <div className="grid gap-5 lg:grid-cols-[1.2fr_0.8fr]">
-        <section className="card p-6">
-          <div className="mb-5 flex items-start justify-between gap-3">
+      <div className="grid gap-5 lg:grid-cols-[1.25fr_0.75fr]">
+        <section className="card p-5">
+          <div className="mb-4 flex items-start justify-between gap-3 border-b border-[#E1E8E5] pb-3.5 dark:border-[#292F30]">
             <div>
-              <h3 className="font-display text-base font-bold text-[#172421] dark:text-[#F2F4F5]">
-                Saved Sender Accounts
+              <h3 className="font-display text-sm font-semibold text-[#172421] dark:text-[#F1F3F2]">
+                Saved sender accounts
               </h3>
-              <p className="mt-0.5 text-xs text-[#687873] dark:text-[#A3AAAD]">
+              <p className="mt-0.5 text-xs text-[#687873] dark:text-[#9AA3A0]">
                 Choose your default sender address for outgoing analytical reports.
               </p>
             </div>
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#B7E4D6] bg-[#E2F5EF] text-[#0D9B78] dark:border-[#55BFA3]/35 dark:bg-[#55BFA3]/15 dark:text-[#55BFA3]">
-              <Mail size={17} />
-            </div>
+            <Mail size={16} strokeWidth={1.5} className="mt-0.5 shrink-0 text-[#687873] dark:text-[#9AA3A0]" />
           </div>
 
           {busy ? (
@@ -137,28 +134,28 @@ export default function Email({ embedded = false }: { embedded?: boolean } = {})
               {accounts.map(a => (
                 <div
                   key={a.id}
-                  className="flex flex-wrap items-center gap-3 rounded-xl border border-[#E1E8E5] bg-[#F7F9F8] p-3.5 dark:border-[#292F30] dark:bg-[#101213]"
+                  className="flex flex-wrap items-center gap-3 rounded-lg border border-[#E1E8E5] bg-[#F7F9F8] p-3.5 dark:border-[#292F30] dark:bg-[#101213]"
                 >
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#E1E8E5] bg-white text-[#0D9B78] dark:border-[#292F30] dark:bg-[#151819] dark:text-[#55BFA3]">
-                    <Mail size={16} />
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#E1E8E5] bg-white text-[#687873] dark:border-[#292F30] dark:bg-[#151819] dark:text-[#9AA3A0]">
+                    <Mail size={15} strokeWidth={1.5} />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-xs font-bold text-[#172421] dark:text-[#F2F4F5]">
+                    <p className="truncate text-xs font-medium text-[#172421] dark:text-[#F1F3F2]">
                       {a.email}
                     </p>
-                    <p className="mt-0.5 truncate font-mono text-[11px] text-[#687873] dark:text-[#A3AAAD]">
+                    <p className="mt-0.5 truncate font-mono text-[11px] text-[#687873] dark:text-[#9AA3A0]">
                       {a.smtp_host}:{a.smtp_port}
                     </p>
                   </div>
                   {a.is_default ? (
                     <Badge tone="good">
-                      <CheckCircle2 size={12} /> Default
+                      <CheckCircle2 size={11} strokeWidth={1.5} /> Default
                     </Badge>
                   ) : (
                     <button
                       type="button"
                       onClick={() => void setDefault(a.id)}
-                      className="rounded-lg border border-[#CBD6D1] bg-white px-2.5 py-1 text-xs font-medium text-[#3B4D48] transition-colors hover:bg-[#E2F5EF] hover:text-[#0D9B78] dark:border-[#363E40] dark:bg-[#151819] dark:text-[#C8CFD1] dark:hover:bg-[#55BFA3]/15 dark:hover:text-[#55BFA3]"
+                      className="rounded-lg border border-[#CBD6D1] bg-white px-2.5 py-1 text-xs font-medium text-[#172421] transition-colors hover:border-[#0D9B78] hover:text-[#0D9B78] dark:border-[#292F30] dark:bg-[#151819] dark:text-[#F1F3F2] dark:hover:border-[#55BFA3] dark:hover:text-[#55BFA3]"
                     >
                       Make default
                     </button>
@@ -166,10 +163,10 @@ export default function Email({ embedded = false }: { embedded?: boolean } = {})
                   <button
                     type="button"
                     onClick={() => void remove(a.id)}
-                    className="icon-button text-[#899791] hover:bg-[#FDEEEE] hover:text-[#C45151] dark:hover:bg-[#D97777]/15 dark:hover:text-[#D97777]"
+                    className="icon-button hover:bg-[#FDEEEE] hover:text-[#C45151] dark:hover:bg-[#D97777]/14 dark:hover:text-[#D97777]"
                     aria-label="Remove account"
                   >
-                    <Trash2 size={15} />
+                    <Trash2 size={15} strokeWidth={1.5} />
                   </button>
                 </div>
               ))}
@@ -178,9 +175,10 @@ export default function Email({ embedded = false }: { embedded?: boolean } = {})
             <Empty
               title="No email accounts configured"
               description="Connect an SMTP sender account to email query results and Excel attachments."
+              icon={<Mail size={18} strokeWidth={1.5} />}
               action={
                 <Button onClick={() => setFormOpen(true)}>
-                  <Plus size={14} /> Add Account
+                  <Plus size={14} strokeWidth={2} /> Add account
                 </Button>
               }
             />
@@ -188,42 +186,40 @@ export default function Email({ embedded = false }: { embedded?: boolean } = {})
         </section>
 
         <aside className="space-y-4">
-          <div className="card p-6">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#B7E4D6] bg-[#E2F5EF] text-[#0D9B78] dark:border-[#55BFA3]/35 dark:bg-[#55BFA3]/15 dark:text-[#55BFA3]">
-              <Send size={18} />
+          <div className="card p-5">
+            <div className="flex items-center gap-2 text-[#172421] dark:text-[#F1F3F2]">
+              <Send size={16} strokeWidth={1.5} className="text-[#687873] dark:text-[#9AA3A0]" />
+              <h3 className="font-display text-sm font-semibold">Report delivery</h3>
             </div>
-            <h3 className="mt-3.5 font-display text-base font-bold text-[#172421] dark:text-[#F2F4F5]">
-              Share Results in Seconds
-            </h3>
-            <p className="mt-2 text-xs leading-5 text-[#687873] dark:text-[#A3AAAD]">
-              Click the mail icon inside any query result header to generate a clean report email
-              and attach an Excel workbook with one click.
+            <p className="mt-2 text-xs leading-5 text-[#687873] dark:text-[#9AA3A0]">
+              Click the mail icon inside any query result header to generate a report email and
+              attach an Excel workbook.
             </p>
-            <div className="mt-4 space-y-2 text-xs font-medium text-[#3B4D48] dark:text-[#C8CFD1]">
+            <div className="mt-4 space-y-2 text-xs text-[#172421] dark:text-[#F1F3F2]">
               <div className="flex items-center gap-2">
-                <Check size={14} className="text-[#168B61] dark:text-[#55B88A]" /> AI-drafted
-                subject and summary
+                <Check size={14} strokeWidth={1.5} className="text-[#168B61] dark:text-[#55B88A]" />
+                <span>Drafted subject and summary</span>
               </div>
               <div className="flex items-center gap-2">
-                <Check size={14} className="text-[#168B61] dark:text-[#55B88A]" /> Formatted HTML
-                result table
+                <Check size={14} strokeWidth={1.5} className="text-[#168B61] dark:text-[#55B88A]" />
+                <span>Formatted HTML result table</span>
               </div>
               <div className="flex items-center gap-2">
-                <Check size={14} className="text-[#168B61] dark:text-[#55B88A]" /> Optional `.xlsx`
-                workbook attachment
+                <Check size={14} strokeWidth={1.5} className="text-[#168B61] dark:text-[#55B88A]" />
+                <span>Optional .xlsx workbook attachment</span>
               </div>
             </div>
           </div>
 
-          <div className="flex items-start gap-3 rounded-xl border border-[#B7E4D6] bg-[#E6F6EF]/60 p-4 dark:border-[#55B88A]/35 dark:bg-[#55B88A]/12">
-            <ShieldCheck size={18} className="mt-0.5 shrink-0 text-[#168B61] dark:text-[#55B88A]" />
+          <div className="card flex items-start gap-3 p-4">
+            <ShieldCheck size={16} strokeWidth={1.5} className="mt-0.5 shrink-0 text-[#168B61] dark:text-[#55B88A]" />
             <div>
-              <div className="text-xs font-bold text-[#127250] dark:text-[#55B88A]">
-                Encrypted at Rest
+              <div className="text-xs font-semibold text-[#172421] dark:text-[#F1F3F2]">
+                Encrypted at rest
               </div>
-              <p className="mt-1 text-xs leading-5 text-[#127250] dark:text-[#B7E4D6]">
-                Email drafting runs locally. Saved SMTP app passwords are encrypted on your local
-                server and never sent to external models.
+              <p className="mt-1 text-xs leading-5 text-[#687873] dark:text-[#9AA3A0]">
+                Email drafting runs locally. Saved SMTP app passwords are encrypted on your server
+                and never sent to external models.
               </p>
             </div>
           </div>
@@ -232,7 +228,7 @@ export default function Email({ embedded = false }: { embedded?: boolean } = {})
 
       {formOpen && (
         <div
-          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/55 px-4 backdrop-blur-[2px]"
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/55 px-4"
           onMouseDown={e => {
             if (e.target === e.currentTarget) setFormOpen(false);
           }}
@@ -241,14 +237,14 @@ export default function Email({ embedded = false }: { embedded?: boolean } = {})
             role="dialog"
             aria-modal="true"
             aria-label="Add email account"
-            className="card w-full max-w-lg overflow-hidden shadow-float"
+            className="card w-full max-w-lg overflow-hidden shadow-float dark:shadow-[0_16px_40px_rgba(0,0,0,0.6)]"
           >
             <div className="flex items-center justify-between border-b border-[#E1E8E5] bg-[#F7F9F8] px-6 py-4 dark:border-[#292F30] dark:bg-[#101213]">
               <div>
-                <h2 className="font-display text-lg font-bold text-[#172421] dark:text-[#F2F4F5]">
-                  Connect Email Account
+                <h2 className="font-display text-base font-semibold text-[#172421] dark:text-[#F1F3F2]">
+                  Connect email account
                 </h2>
-                <p className="mt-0.5 text-xs text-[#687873] dark:text-[#A3AAAD]">
+                <p className="mt-0.5 text-xs text-[#687873] dark:text-[#9AA3A0]">
                   Use an SMTP app password rather than your primary account password.
                 </p>
               </div>
@@ -258,7 +254,7 @@ export default function Email({ embedded = false }: { embedded?: boolean } = {})
                 onClick={() => setFormOpen(false)}
                 aria-label="Close"
               >
-                <X size={18} />
+                <X size={16} strokeWidth={1.5} />
               </button>
             </div>
 
@@ -294,16 +290,16 @@ export default function Email({ embedded = false }: { embedded?: boolean } = {})
                   onChange={e => setPort(e.target.value)}
                 />
               </div>
-              <div className="flex items-center gap-2 rounded-lg border border-[#E1E8E5] bg-[#F7F9F8] p-3 text-xs text-[#687873] dark:border-[#292F30] dark:bg-[#101213] dark:text-[#A3AAAD]">
-                <LockKeyhole size={14} className="shrink-0 text-[#0D9B78] dark:text-[#55BFA3]" />
-                Encrypted on your local application server.
+              <div className="flex items-center gap-2 rounded-lg border border-[#E1E8E5] bg-[#F7F9F8] p-3 text-xs text-[#687873] dark:border-[#292F30] dark:bg-[#101213] dark:text-[#9AA3A0]">
+                <LockKeyhole size={14} strokeWidth={1.5} className="shrink-0 text-[#687873] dark:text-[#9AA3A0]" />
+                Encrypted on your local application server
               </div>
-              <div className="flex justify-end gap-2.5 border-t border-[#E1E8E5] pt-4 dark:border-[#292F30]">
+              <div className="flex justify-end gap-2 border-t border-[#E1E8E5] pt-4 dark:border-[#292F30]">
                 <Button variant="ghost" type="button" onClick={() => setFormOpen(false)}>
                   Cancel
                 </Button>
                 <Button busy={saving} type="submit">
-                  Save Account
+                  Save account
                 </Button>
               </div>
             </form>

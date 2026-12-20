@@ -82,24 +82,24 @@ export default function EmailCompose({
         role="dialog"
         aria-modal="true"
         aria-label="Email report"
-        className="card w-full max-w-xl overflow-hidden shadow-float"
+        className="card w-full max-w-xl overflow-hidden shadow-float dark:shadow-[0_16px_40px_rgba(0,0,0,0.6)]"
       >
         <div className="flex items-center justify-between border-b border-[#E1E8E5] bg-[#F7F9F8] px-6 py-4 dark:border-[#292F30] dark:bg-[#101213]">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#B7E4D6] bg-[#E2F5EF] text-[#0D9B78] dark:border-[#55BFA3]/35 dark:bg-[#55BFA3]/15 dark:text-[#55BFA3]">
-              <Mail size={18} />
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E1E8E5] bg-white text-[#687873] dark:border-[#292F30] dark:bg-[#151819] dark:text-[#9AA3A0]">
+              <Mail size={16} strokeWidth={1.5} />
             </div>
             <div>
-              <h2 className="font-display text-base font-bold text-[#172421] dark:text-[#F2F4F5]">
-                Share Analysis
+              <h2 className="font-display text-[15px] font-semibold text-[#172421] dark:text-[#F1F3F2]">
+                Share analysis
               </h2>
-              <p className="mt-0.5 text-xs text-[#687873] dark:text-[#A3AAAD]">
+              <p className="mt-0.5 text-xs text-[#687873] dark:text-[#9AA3A0]">
                 Email query results with an optional Excel workbook attachment
               </p>
             </div>
           </div>
           <button type="button" onClick={close} className="icon-button" aria-label="Close">
-            <X size={18} />
+            <X size={16} strokeWidth={1.5} />
           </button>
         </div>
 

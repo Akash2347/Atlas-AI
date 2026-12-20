@@ -55,66 +55,60 @@ export default function Auth({ onLogin }: Props) {
         <ThemeToggle />
       </div>
 
-      <div className="grid w-full max-w-[980px] overflow-hidden rounded-2xl border border-[#E1E8E5] bg-white shadow-float dark:border-[#292F30] dark:bg-[#151819] dark:shadow-[0_16px_40px_rgba(0,0,0,0.55)] lg:grid-cols-[1.05fr_1fr]">
-        {/* Left Swiss Grid Showcase Panel */}
+      <div className="grid w-full max-w-[460px] overflow-hidden rounded-xl border border-[#E1E8E5] bg-white shadow-panel dark:border-[#292F30] dark:bg-[#151819] dark:shadow-none lg:max-w-[960px] lg:grid-cols-[1.05fr_1fr]">
+        {/* Left Swiss Grid Context Panel */}
         <div className="hidden flex-col justify-between border-r border-[#E1E8E5] bg-[#F7F9F8] p-10 dark:border-[#292F30] dark:bg-[#101213] lg:flex">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#0D9B78] text-white shadow-xs dark:bg-[#55BFA3] dark:text-[#0B0D0E]">
-              <Layers size={20} strokeWidth={2.4} />
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#0D9B78] text-white dark:bg-[#55BFA3] dark:text-[#0B0D0E]">
+              <Layers size={18} strokeWidth={2} />
             </div>
             <div>
-              <div className="font-display text-lg font-extrabold tracking-tight text-[#172421] dark:text-[#F2F4F5]">
+              <div className="font-display text-base font-semibold tracking-[-0.015em] text-[#172421] dark:text-[#F1F3F2]">
                 Atlas AI
               </div>
-              <div className="text-xs font-medium text-[#687873] dark:text-[#A3AAAD]">
-                Your AI Data Analyst
+              <div className="text-xs text-[#687873] dark:text-[#9AA3A0]">
+                Enterprise data analyst
               </div>
             </div>
           </div>
 
           <div className="my-10">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#B7E4D6] bg-[#E2F5EF] px-3 py-1 text-[11px] font-semibold text-[#0D9B78] dark:border-[#55BFA3]/35 dark:bg-[#55BFA3]/15 dark:text-[#55BFA3]">
-              Enterprise Analytics Workspace
-            </span>
-            <h1 className="mt-4 font-display text-3xl font-extrabold leading-tight tracking-tight text-[#172421] dark:text-[#F2F4F5]">
-              Ask questions in plain English. Get verified data answers.
+            <h1 className="font-display text-[28px] font-semibold leading-[1.2] tracking-[-0.025em] text-[#172421] dark:text-[#F1F3F2]">
+              Ask questions in plain English and inspect verified SQL results
             </h1>
-            <p className="mt-3.5 text-sm leading-6 text-[#687873] dark:text-[#A3AAAD]">
+            <p className="mt-3 text-[13px] leading-6 text-[#687873] dark:text-[#9AA3A0]">
               Connect live SQL databases and Excel or CSV workbooks. Atlas inspects your schema,
-              generates read-only queries, and presents grounded analyst summaries alongside
-              tables, pivots, and charts.
+              validates read-only queries, and presents grounded summaries alongside tables,
+              pivots, and charts.
             </p>
 
-            <div className="mt-7 grid gap-3">
+            <div className="mt-8 space-y-3 border-t border-[#E1E8E5] pt-6 dark:border-[#292F30]">
               {[
                 {
                   Icon: Database,
-                  title: 'Multi-Source SQL & Spreadsheets',
+                  title: 'Multi-source SQL and spreadsheets',
                   desc: 'Query PostgreSQL, SQL Server, MySQL, SQLite, Excel, and CSV side by side.',
                 },
                 {
                   Icon: CheckCircle2,
-                  title: 'Grounded Analyst Formatting',
-                  desc: 'Semantic numeric classification, Indian lakh/crore compression, and verified SQL.',
+                  title: 'Verified read-only execution',
+                  desc: 'Deterministic schema validation and semantic numeric formatting before results render.',
                 },
                 {
                   Icon: BarChart3,
-                  title: 'Interactive Tables, Pivots & Charts',
-                  desc: 'Explore, sort, pivot, visualize, and export results from a unified workspace.',
+                  title: 'Tables, pivots, charts, and dashboards',
+                  desc: 'Sort, filter, pivot, visualize, and export results from a single workspace.',
                 },
               ].map(({ Icon, title, desc }) => (
-                <div
-                  key={title}
-                  className="flex items-start gap-3 rounded-xl border border-[#E1E8E5] bg-white p-3.5 shadow-2xs dark:border-[#292F30] dark:bg-[#151819]"
-                >
-                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#E2F5EF] text-[#0D9B78] dark:bg-[#55BFA3]/15 dark:text-[#55BFA3]">
-                    <Icon size={16} />
+                <div key={title} className="flex items-start gap-3">
+                  <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[#E1E8E5] bg-white text-[#687873] dark:border-[#292F30] dark:bg-[#151819] dark:text-[#9AA3A0]">
+                    <Icon size={15} strokeWidth={1.5} />
                   </div>
                   <div>
-                    <div className="text-xs font-bold text-[#172421] dark:text-[#F2F4F5]">
+                    <div className="text-xs font-semibold text-[#172421] dark:text-[#F1F3F2]">
                       {title}
                     </div>
-                    <div className="mt-0.5 text-[11px] leading-4 text-[#687873] dark:text-[#A3AAAD]">
+                    <div className="mt-0.5 text-xs leading-5 text-[#687873] dark:text-[#9AA3A0]">
                       {desc}
                     </div>
                   </div>
@@ -123,33 +117,33 @@ export default function Auth({ onLogin }: Props) {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 text-xs text-[#687873] dark:text-[#A3AAAD]">
-            <ShieldCheck size={15} className="text-[#168B61] dark:text-[#55B88A]" />
+          <div className="flex items-center gap-2 text-xs text-[#687873] dark:text-[#9AA3A0]">
+            <ShieldCheck size={15} strokeWidth={1.5} className="text-[#168B61] dark:text-[#55B88A]" />
             <span>Private session · Credentials and results stay on your server</span>
           </div>
         </div>
 
         {/* Right Authentication Form */}
-        <div className="flex flex-col justify-center p-7 sm:p-11">
+        <div className="flex flex-col justify-center p-7 sm:p-10">
           <div className="mb-6 flex items-center gap-2.5 lg:hidden">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#0D9B78] text-white dark:bg-[#55BFA3] dark:text-[#0B0D0E]">
-              <Layers size={18} />
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#0D9B78] text-white dark:bg-[#55BFA3] dark:text-[#0B0D0E]">
+              <Layers size={16} strokeWidth={2} />
             </div>
             <div>
-              <div className="font-display text-base font-extrabold text-[#172421] dark:text-[#F2F4F5]">
+              <div className="font-display text-sm font-semibold text-[#172421] dark:text-[#F1F3F2]">
                 Atlas AI
               </div>
-              <div className="text-[11px] text-[#687873] dark:text-[#A3AAAD]">
-                Your AI Data Analyst
+              <div className="text-[11px] text-[#687873] dark:text-[#9AA3A0]">
+                Enterprise data analyst
               </div>
             </div>
           </div>
 
           <div className="mb-6">
-            <h2 className="font-display text-2xl font-bold tracking-tight text-[#172421] dark:text-[#F2F4F5]">
+            <h2 className="font-display text-xl font-semibold tracking-[-0.02em] text-[#172421] dark:text-[#F1F3F2]">
               {mode === 'login' ? 'Sign in to Atlas AI' : 'Create your workspace account'}
             </h2>
-            <p className="mt-1.5 text-sm text-[#687873] dark:text-[#A3AAAD]">
+            <p className="mt-1.5 text-[13px] text-[#687873] dark:text-[#9AA3A0]">
               {mode === 'login'
                 ? 'Enter your credentials to access your analytics workspace.'
                 : 'Set up a local account to manage data sources and conversations.'}
@@ -157,17 +151,17 @@ export default function Auth({ onLogin }: Props) {
           </div>
 
           {/* Segmented Mode Switcher */}
-          <div className="mb-6 grid grid-cols-2 rounded-xl border border-[#E1E8E5] bg-[#F7F9F8] p-1 dark:border-[#292F30] dark:bg-[#101213]">
+          <div className="mb-6 grid grid-cols-2 rounded-lg border border-[#E1E8E5] bg-[#F1F5F3] p-1 dark:border-[#292F30] dark:bg-[#101213]">
             <button
               type="button"
               onClick={() => {
                 setMode('login');
                 setError('');
               }}
-              className={`rounded-lg py-2 text-xs font-semibold transition-all ${
+              className={`rounded-md py-1.5 text-xs font-medium transition-colors duration-150 ${
                 mode === 'login'
-                  ? 'bg-white text-[#172421] shadow-xs dark:bg-[#1B1F20] dark:text-[#F2F4F5]'
-                  : 'text-[#687873] hover:text-[#172421] dark:text-[#A3AAAD] dark:hover:text-[#F2F4F5]'
+                  ? 'bg-white text-[#172421] shadow-xs dark:bg-[#1B1F20] dark:text-[#F1F3F2]'
+                  : 'text-[#687873] hover:text-[#172421] dark:text-[#9AA3A0] dark:hover:text-[#F1F3F2]'
               }`}
             >
               Sign in
@@ -178,10 +172,10 @@ export default function Auth({ onLogin }: Props) {
                 setMode('signup');
                 setError('');
               }}
-              className={`rounded-lg py-2 text-xs font-semibold transition-all ${
+              className={`rounded-md py-1.5 text-xs font-medium transition-colors duration-150 ${
                 mode === 'signup'
-                  ? 'bg-white text-[#172421] shadow-xs dark:bg-[#1B1F20] dark:text-[#F2F4F5]'
-                  : 'text-[#687873] hover:text-[#172421] dark:text-[#A3AAAD] dark:hover:text-[#F2F4F5]'
+                  ? 'bg-white text-[#172421] shadow-xs dark:bg-[#1B1F20] dark:text-[#F1F3F2]'
+                  : 'text-[#687873] hover:text-[#172421] dark:text-[#9AA3A0] dark:hover:text-[#F1F3F2]'
               }`}
             >
               Create account
@@ -223,11 +217,11 @@ export default function Auth({ onLogin }: Props) {
               />
               <button
                 type="button"
-                className="absolute bottom-[9px] right-3 text-[#687873] hover:text-[#172421] dark:text-[#A3AAAD] dark:hover:text-[#F2F4F5]"
+                className="absolute bottom-[8px] right-2.5 rounded p-0.5 text-[#687873] transition-colors hover:text-[#172421] dark:text-[#9AA3A0] dark:hover:text-[#F1F3F2]"
                 onClick={() => setShowPass(!showPass)}
                 aria-label={showPass ? 'Hide password' : 'Show password'}
               >
-                {showPass ? <EyeOff size={16} /> : <Eye size={16} />}
+                {showPass ? <EyeOff size={15} strokeWidth={1.5} /> : <Eye size={15} strokeWidth={1.5} />}
               </button>
             </div>
 
@@ -246,14 +240,14 @@ export default function Auth({ onLogin }: Props) {
             {error && <ErrorNotice message={error} />}
 
             <Button type="submit" className="mt-2 w-full !py-2.5" busy={busy}>
-              {mode === 'login' ? 'Sign in to Workspace' : 'Create Account'}
-              <ArrowRight size={15} />
+              {mode === 'login' ? 'Sign in to workspace' : 'Create account'}
+              <ArrowRight size={15} strokeWidth={1.5} />
             </Button>
           </form>
 
-          <p className="mt-7 flex items-center justify-center gap-1.5 text-center text-xs text-[#687873] dark:text-[#A3AAAD]">
-            <LockKeyhole size={13} className="text-[#0D9B78] dark:text-[#55BFA3]" />
-            Credentials are stored securely on your local server.
+          <p className="mt-7 flex items-center justify-center gap-1.5 text-center text-xs text-[#687873] dark:text-[#9AA3A0]">
+            <LockKeyhole size={13} strokeWidth={1.5} className="text-[#687873] dark:text-[#9AA3A0]" />
+            Credentials are stored securely on your local server
           </p>
         </div>
       </div>

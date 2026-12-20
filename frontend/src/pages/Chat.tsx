@@ -1,25 +1,25 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
+  ArrowUpRight,
   BarChart3,
   Database,
   Layers,
   Plus,
   ShieldCheck,
-  Sparkles,
   Table2,
   TrendingUp,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import type { EmailAccount, Message, Overview, User } from '../lib/api';
-import { api, streamQuestion } from '../lib/api';
+import type { EmailAccount, Message, ModelSelection, Overview, User } from '../lib/api';
+import { api } from '../lib/api';
+import { chatRuntime } from '../lib/chatRuntime';
 import {
   DEFAULT_RECOVERY_SUGGESTIONS,
   normalizeFollowUpSuggestions,
   sanitizeErrorMessage,
-  sanitizeStreamErrorPayload,
 } from '../lib/errorSanitizer';
 import { initials } from '../lib/utils';
-import { Badge, Button, ErrorNotice } from '../components/UI';
+import { Button, ErrorNotice } from '../components/UI';
 import ChatComposer from '../components/ChatComposer';
 import ChatMessage from '../components/ChatMessage';
 import EmailCompose from '../components/EmailCompose';
@@ -29,6 +29,9 @@ type Props = {
   chatId: number | null;
   user: User;
   overview: Overview | null;
+  activeSourceId?: string;
+  setActiveSourceId?: (id: string) => void;
+  onModelChange?: (selection: ModelSelection) => Promise<void>;
   onChatCreated: (id: number) => void;
   refreshChats: () => void;
   initialPrompt?: string;
@@ -41,7 +44,7 @@ type Props = {
 const starters = [
   {
     Icon: Table2,
-    label: 'Explore schema & tables',
+    label: 'Explore schema and tables',
     prompt: 'List the tables and columns available in my connected database.',
   },
   {
@@ -51,7 +54,7 @@ const starters = [
   },
   {
     Icon: BarChart3,
-    label: 'Key counts & totals',
+    label: 'Key counts and totals',
     prompt: 'What are some useful counts and totals in my available data?',
   },
   {
@@ -65,6 +68,9 @@ export default function Chat({
   chatId,
   user,
   overview,
+  activeSourceId,
+  setActiveSourceId,
+  onModelChange,
   onChatCreated,
   refreshChats,
   initialPrompt,
@@ -74,39 +80,131 @@ export default function Chat({
   onNavigateSources,
 }: Props) {
   const [messages, setMessages] = useState<Message[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-  const [stopped, setStopped] = useState(false);
+  const [loadError, setLoadError] = useState('');
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
-  const [dashboardProgress, setDashboardProgress] = useState<string | null>(null);
-  const startedAtRef = useRef<number | null>(null);
-  const abortRef = useRef<AbortController | null>(null);
-  const activeServerRequestIdRef = useRef<string | null>(null);
-  const requestIdRef = useRef(0);
-  const adoptedChatIdRef = useRef<number | null>(null);
-  const lastUserQuestionRef = useRef<string>('');
-  const inFlightRef = useRef(false);
   const [composeId, setComposeId] = useState<number | null>(null);
   const [accounts, setAccounts] = useState<EmailAccount[]>([]);
   const bottom = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (!loading) return;
-    const timer = window.setInterval(() => {
-      if (startedAtRef.current !== null) {
-        setElapsedSeconds(Math.floor((performance.now() - startedAtRef.current) / 1000));
-      }
-    }, 500);
-    return () => window.clearInterval(timer);
-  }, [loading]);
+  // Subscribe to the decoupled module-level query runtime so tab switches
+  // or remounts never cancel or lose in-flight queries.
+  const activeJob = useSyncExternalStore(chatRuntime.subscribe, chatRuntime.getSnapshot);
 
-  const hasSources = (overview?.connected_databases ?? 0) + (overview?.loaded_sheets ?? 0) > 0;
-  const lastMessage = messages.length > 0 ? messages[messages.length - 1] : null;
+  useEffect(() => {
+    chatRuntime.setCallbacks({
+      onChatCreated,
+      onRefreshChats: refreshChats,
+      onGenerationStateChange,
+    });
+  }, [onChatCreated, refreshChats, onGenerationStateChange]);
+
+  const jobMatchesCurrentChat = Boolean(
+    activeJob &&
+      (activeJob.chatId === chatId || (chatId === null && activeJob.chatId === null)),
+  );
+  const isJobRunningForCurrentChat = Boolean(jobMatchesCurrentChat && activeJob?.status === 'running');
+  const anyJobRunning = activeJob?.status === 'running';
+
+  useEffect(() => {
+    if (!isJobRunningForCurrentChat || !activeJob) {
+      setElapsedSeconds(0);
+      return;
+    }
+    const updateElapsed = () => {
+      setElapsedSeconds(Math.max(0, Math.floor((Date.now() - activeJob.startedAtMs) / 1000)));
+    };
+    updateElapsed();
+    const timer = window.setInterval(updateElapsed, 500);
+    return () => window.clearInterval(timer);
+  }, [isJobRunningForCurrentChat, activeJob?.startedAtMs]);
+
+  // Fetch persisted messages when viewing a saved chat.
+  // Never aborts or cancels an active background query!
+  useEffect(() => {
+    let active = true;
+    setLoadError('');
+    if (chatId === null) {
+      setMessages([]);
+      return;
+    }
+    api
+      .chat(chatId)
+      .then(data => {
+        if (active) setMessages(data.messages);
+      })
+      .catch(err => {
+        if (active) setLoadError(sanitizeErrorMessage(err, 'chat'));
+      });
+    return () => {
+      active = false;
+    };
+  }, [chatId]);
+
+  // When a background job completes for the currently viewed chat, merge its
+  // result into persisted messages without duplicating and clear the settled job.
+  useEffect(() => {
+    if (
+      !activeJob ||
+      !jobMatchesCurrentChat ||
+      (activeJob.status !== 'completed' && activeJob.status !== 'error') ||
+      !activeJob.assistantMessage
+    ) {
+      return;
+    }
+    const assistantMsg = activeJob.assistantMessage;
+    const userMsg = activeJob.optimisticUserMessage;
+    setMessages(prev => {
+      if (prev.some(m => m.id === assistantMsg.id)) return prev;
+      const hasUser = prev.some(
+        m => m.id === userMsg.id || (m.role === 'user' && m.content === userMsg.content && prev[prev.length - 1]?.id === m.id),
+      );
+      return hasUser ? [...prev, assistantMsg] : [...prev, userMsg, assistantMsg];
+    });
+  }, [activeJob, jobMatchesCurrentChat]);
+
+  const displayedMessages = useMemo(() => {
+    if (!activeJob || !jobMatchesCurrentChat) return messages;
+    const list = [...messages];
+    const hasOptimisticUser = list.some(
+      m =>
+        m.id === activeJob.optimisticUserMessage.id ||
+        (m.role === 'user' &&
+          m.content === activeJob.optimisticUserMessage.content &&
+          list[list.length - 1]?.id === m.id),
+    );
+    if (!hasOptimisticUser && (activeJob.status === 'running' || activeJob.status === 'stopped' || activeJob.error)) {
+      list.push(activeJob.optimisticUserMessage);
+    }
+    if (
+      activeJob.assistantMessage &&
+      !list.some(m => m.id === activeJob.assistantMessage!.id)
+    ) {
+      if (!hasOptimisticUser && !list.some(m => m.id === activeJob.optimisticUserMessage.id)) {
+        list.push(activeJob.optimisticUserMessage);
+      }
+      list.push(activeJob.assistantMessage);
+    }
+    return list;
+  }, [messages, activeJob, jobMatchesCurrentChat]);
+
+  useEffect(() => {
+    if (visible) {
+      bottom.current?.scrollIntoView({ behavior: isJobRunningForCurrentChat ? 'smooth' : 'instant' });
+    }
+  }, [displayedMessages.length, isJobRunningForCurrentChat, visible]);
+
+  const totalSources = (overview?.connected_databases ?? 0) + (overview?.loaded_sheets ?? 0);
+  const hasSources = totalSources > 0;
+  const error = loadError || (jobMatchesCurrentChat ? activeJob?.error ?? '' : '');
+  const stopped = Boolean(jobMatchesCurrentChat && activeJob?.status === 'stopped');
+  const dashboardProgress = jobMatchesCurrentChat ? activeJob?.dashboardProgress ?? null : null;
+
+  const lastMessage = displayedMessages.length > 0 ? displayedMessages[displayedMessages.length - 1] : null;
   const normalizedLastSuggestions = normalizeFollowUpSuggestions(
     lastMessage?.role === 'assistant' ? lastMessage.result?.follow_up_suggestions : undefined,
   );
   const activeSuggestions =
-    loading || stopped
+    isJobRunningForCurrentChat || stopped
       ? []
       : normalizedLastSuggestions.length > 0
         ? normalizedLastSuggestions
@@ -114,180 +212,22 @@ export default function Chat({
           ? [...DEFAULT_RECOVERY_SUGGESTIONS]
           : [];
 
-  useEffect(() => {
-    if (chatId !== null && adoptedChatIdRef.current === chatId) {
-      adoptedChatIdRef.current = null;
-      return;
-    }
-    let active = true;
-    if (abortRef.current) {
-      requestIdRef.current += 1;
-      const serverId = activeServerRequestIdRef.current;
-      if (serverId) void api.stopGeneration(serverId).catch(() => {});
-      activeServerRequestIdRef.current = null;
-      abortRef.current.abort();
-      abortRef.current = null;
-      setLoading(false);
-      onGenerationStateChange(false);
-    }
-    setError('');
-    setStopped(false);
-    setMessages([]);
-    if (chatId !== null) {
-      api
-        .chat(chatId)
-        .then(data => {
-          if (active) setMessages(data.messages);
-        })
-        .catch(err => {
-          if (active) setError(sanitizeErrorMessage(err, 'chat'));
-        });
-    }
-    return () => {
-      active = false;
-    };
-  }, [chatId, onGenerationStateChange]);
-
-  useEffect(
-    () => () => {
-      requestIdRef.current += 1;
-      const serverId = activeServerRequestIdRef.current;
-      if (serverId) void api.stopGeneration(serverId).catch(() => {});
-      activeServerRequestIdRef.current = null;
-      abortRef.current?.abort();
-      abortRef.current = null;
-      onGenerationStateChange(false);
-    },
-    [onGenerationStateChange],
-  );
-
-  useEffect(() => {
-    if (visible) {
-      bottom.current?.scrollIntoView({ behavior: loading ? 'smooth' : 'instant' });
-    }
-  }, [messages, loading, visible]);
-
   function stopGeneration() {
-    if (!abortRef.current) return;
-    requestIdRef.current += 1;
-    const serverId = activeServerRequestIdRef.current;
-    if (serverId) void api.stopGeneration(serverId).catch(() => {});
-    activeServerRequestIdRef.current = null;
-    abortRef.current.abort();
-    abortRef.current = null;
-    setLoading(false);
-    setStopped(true);
-    onGenerationStateChange(false);
+    chatRuntime.stopActiveJob();
   }
 
-  async function send(questionText: string) {
-    let question = questionText.trim();
-    if (!question || loading || inFlightRef.current) return;
-    if (/^should i retry this analysis\??$/i.test(question) && lastUserQuestionRef.current) {
-      question = lastUserQuestionRef.current;
+  function send(questionText: string) {
+    const trimmed = questionText.trim();
+    if (!trimmed) return;
+    if (anyJobRunning) {
+      toast.info('An analysis is already running. Please wait or click Stop first.');
+      return;
     }
     if (!hasSources) {
       toast.error('Connect a database or upload a file first.');
       return;
     }
-    inFlightRef.current = true;
-    lastUserQuestionRef.current = question;
-    setError('');
-    setStopped(false);
-    setDashboardProgress(null);
-    setLoading(true);
-    startedAtRef.current = performance.now();
-    setElapsedSeconds(0);
-    onGenerationStateChange(true);
-
-    const controller = new AbortController();
-    const requestId = ++requestIdRef.current;
-    const serverRequestId = crypto.randomUUID();
-    activeServerRequestIdRef.current = serverRequestId;
-    abortRef.current = controller;
-
-    const optimistic: Message = { id: `pending-${Date.now()}`, role: 'user', content: question };
-    setMessages(old => [...old, optimistic]);
-    let answered = false;
-
-    try {
-      await streamQuestion(
-        question,
-        chatId ?? adoptedChatIdRef.current,
-        event => {
-          if (controller.signal.aborted || requestId !== requestIdRef.current) return;
-          if (event.kind === 'progress') {
-            // Only whitelisted user-friendly dashboard stage messages are shown;
-            // internal SQL/model/retry events remain hidden from the UI.
-            if (event.data.component === 'dashboard' && event.data.detail) {
-              setDashboardProgress(event.data.detail);
-            }
-            return;
-          }
-          if (event.kind === 'answer') {
-            answered = true;
-            setMessages(old => [
-              ...old,
-              {
-                id: event.data.message_id,
-                role: 'assistant',
-                content: event.data.answer,
-                result: event.data.result,
-              },
-            ]);
-            if (chatId === null) {
-              adoptedChatIdRef.current = event.data.chat_id;
-              onChatCreated(event.data.chat_id);
-            }
-            refreshChats();
-          } else if (event.kind === 'error') {
-            answered = true;
-            const sanitized = sanitizeStreamErrorPayload(event.data);
-            const mergedResult = {
-              ...(event.data.result ?? { rows: [], columns: [], row_count: 0, truncated: false }),
-              follow_up_suggestions: sanitized.followUpSuggestions,
-            };
-            setMessages(old => [
-              ...old,
-              {
-                id: `error-${Date.now()}`,
-                role: 'assistant',
-                content: sanitized.message,
-                result: mergedResult,
-              },
-            ]);
-            if (chatId === null && event.data.chat_id) {
-              adoptedChatIdRef.current = event.data.chat_id;
-              onChatCreated(event.data.chat_id);
-            }
-            refreshChats();
-          } else if (event.kind === 'cancelled') {
-            answered = true;
-            setStopped(true);
-          }
-        },
-        controller.signal,
-        serverRequestId,
-      );
-      if (!answered && !controller.signal.aborted && requestId === requestIdRef.current) {
-        setError('Something went wrong while processing your request. Please try again.');
-      }
-    } catch (err) {
-      if (!controller.signal.aborted && requestId === requestIdRef.current) {
-        setError(sanitizeErrorMessage(err, 'stream'));
-      }
-    } finally {
-      inFlightRef.current = false;
-      if (requestId === requestIdRef.current) {
-        activeServerRequestIdRef.current = null;
-        abortRef.current = null;
-        setLoading(false);
-        setDashboardProgress(null);
-        startedAtRef.current = null;
-        onGenerationStateChange(false);
-        refreshChats();
-      }
-    }
+    chatRuntime.startQuery(trimmed, chatId);
   }
 
   const openEmail = useCallback(async (messageId: number) => {
@@ -303,47 +243,56 @@ export default function Chat({
   return (
     <div className="flex min-h-[calc(100vh-56px)] flex-1 flex-col">
       {/* Scrollable Conversation Stream */}
-      <div className="mx-auto flex w-full max-w-[980px] flex-1 flex-col px-4 pb-4 pt-6 sm:px-6 lg:px-8">
-        {!messages.length && !loading ? (
-          <div className="my-auto py-8">
-            <div className="rounded-2xl border border-[#E1E8E5] bg-white p-6 shadow-card dark:border-[#292F30] dark:bg-[#151819] dark:shadow-[0_4px_16px_rgba(0,0,0,0.4)] sm:p-8">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#B7E4D6] bg-[#E2F5EF] px-3 py-1 text-[11px] font-semibold text-[#0D9B78] dark:border-[#55BFA3]/35 dark:bg-[#55BFA3]/15 dark:text-[#55BFA3]">
-                  <Sparkles size={12} />
-                  AI Data Analyst Workspace
-                </span>
-                <Badge tone="good">
-                  <ShieldCheck size={12} />
-                  Verified Execution
-                </Badge>
+      <div className="mx-auto flex w-full max-w-[1080px] flex-1 flex-col px-4 pb-2 pt-5 sm:px-6 lg:px-8">
+        {!displayedMessages.length && !isJobRunningForCurrentChat ? (
+          <div className="my-auto py-4">
+            <div className="card p-6 sm:p-8">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#D8E2DD] pb-5 dark:border-[#292F30]">
+                <div>
+                  <h1 className="font-display text-2xl font-semibold tracking-[-0.02em] text-[#111D1A] dark:text-[#F1F3F2]">
+                    What would you like to analyze?
+                  </h1>
+                  <p className="mt-1.5 max-w-2xl text-[13px] leading-6 text-[#485A55] dark:text-[#9AA3A0]">
+                    Ask questions in plain English across your connected SQL databases and
+                    spreadsheets. Atlas validates read-only queries and presents grounded tables,
+                    pivots, charts, and dashboards.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-3 text-xs text-[#485A55] dark:text-[#9AA3A0]">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[#D8E2DD] bg-[#F4F7F6] px-2.5 py-1 font-mono tabular-nums dark:border-[#292F30] dark:bg-[#101213]">
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        hasSources
+                          ? 'bg-[#147D57] dark:bg-[#55B88A]'
+                          : 'bg-[#647671] dark:bg-[#6E7875]'
+                      }`}
+                    />
+                    {totalSources} {totalSources === 1 ? 'source' : 'sources'}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[#D8E2DD] bg-[#F4F7F6] px-2.5 py-1 dark:border-[#292F30] dark:bg-[#101213]">
+                    <ShieldCheck size={14} strokeWidth={1.5} className="text-[#147D57] dark:text-[#55B88A]" />
+                    Read-only verified
+                  </span>
+                </div>
               </div>
 
-              <h1 className="mt-4 font-display text-2xl font-bold tracking-tight text-[#172421] dark:text-[#F2F4F5] sm:text-[26px]">
-                What would you like to analyze?
-              </h1>
-              <p className="mt-2 max-w-2xl text-sm leading-6 text-[#687873] dark:text-[#A3AAAD]">
-                Ask questions in plain English across your connected SQL databases and Excel or CSV
-                workbooks. Atlas inspects your schema, executes verified queries, and formats
-                grounded analyst answers with interactive tables, pivots, and charts.
-              </p>
-
               {!hasSources && (
-                <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#EAD5A7] bg-[#FDF6E7] px-4 py-3 text-xs text-[#8E6420] dark:border-[#D6A85C]/35 dark:bg-[#D6A85C]/12 dark:text-[#EAD5A7]">
+                <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E5C98E] bg-[#FDF7E8] px-4 py-3 text-xs text-[#7A5312] dark:border-[#D6A85C]/30 dark:bg-[#D6A85C]/12 dark:text-[#EAD5A7]">
                   <div className="flex items-center gap-2">
-                    <Database size={15} className="shrink-0 text-[#A97928] dark:text-[#D6A85C]" />
+                    <Database size={15} strokeWidth={1.5} className="shrink-0 text-[#9B6C1E] dark:text-[#D6A85C]" />
                     <span>
-                      Connect a SQL database or upload an Excel/CSV file in Data Sources before
-                      running an analysis.
+                      Connect a SQL database or upload an Excel or CSV file before running an
+                      analysis.
                     </span>
                   </div>
                   {onNavigateSources && (
                     <Button
                       type="button"
                       onClick={onNavigateSources}
-                      className="!px-3 !py-1.5 !text-xs"
+                      className="!px-3.5 !py-1.5 !text-xs"
                     >
-                      <Plus size={13} />
-                      Connect Source
+                      <Plus size={14} strokeWidth={1.5} />
+                      Connect source
                     </Button>
                   )}
                 </div>
@@ -354,18 +303,23 @@ export default function Chat({
                   <button
                     key={label}
                     type="button"
-                    onClick={() => void send(prompt)}
-                    disabled={loading || !hasSources}
-                    className="group flex items-start gap-3 rounded-xl border border-[#E1E8E5] bg-[#F7F9F8]/60 p-4 text-left transition-all hover:border-[#B7E4D6] hover:bg-white hover:shadow-card disabled:cursor-not-allowed disabled:opacity-55 dark:border-[#292F30] dark:bg-[#101213] dark:hover:border-[#55BFA3]/50 dark:hover:bg-[#1B1F20]"
+                    onClick={() => send(prompt)}
+                    disabled={anyJobRunning || !hasSources}
+                    className="group flex items-start gap-3 rounded-xl border border-[#D8E2DD] bg-[#F4F7F6] p-4 text-left transition-colors duration-150 hover:border-[#0C8A6B] hover:bg-white hover:shadow-xs disabled:cursor-not-allowed disabled:opacity-55 dark:border-[#292F30] dark:bg-[#101213] dark:hover:border-[#55BFA3]/60 dark:hover:bg-[#1B1F20] dark:hover:shadow-none"
                   >
-                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#D1EFE5] bg-[#E2F5EF] text-[#0D9B78] transition-colors group-hover:bg-[#0D9B78] group-hover:text-white dark:border-[#55BFA3]/30 dark:bg-[#55BFA3]/15 dark:text-[#55BFA3] dark:group-hover:bg-[#55BFA3] dark:group-hover:text-[#0B0D0E]">
-                      <Icon size={16} />
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#D8E2DD] bg-white text-[#485A55] transition-colors group-hover:border-[#B2DDD0] group-hover:bg-[#E8F5F1] group-hover:text-[#0C8A6B] dark:border-[#292F30] dark:bg-[#151819] dark:text-[#9AA3A0] dark:group-hover:border-[#28453E] dark:group-hover:bg-[#192B27] dark:group-hover:text-[#55BFA3]">
+                      <Icon size={16} strokeWidth={1.5} />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <div className="text-xs font-bold text-[#172421] group-hover:text-[#0D9B78] dark:text-[#F2F4F5] dark:group-hover:text-[#55BFA3]">
-                        {label}
+                      <div className="flex items-center justify-between gap-2 text-[13px] font-medium text-[#111D1A] transition-colors group-hover:text-[#0C8A6B] dark:text-[#F1F3F2] dark:group-hover:text-[#55BFA3]">
+                        <span>{label}</span>
+                        <ArrowUpRight
+                          size={14}
+                          strokeWidth={1.5}
+                          className="shrink-0 text-[#647671] transition-colors group-hover:text-[#0C8A6B] dark:text-[#6E7875] dark:group-hover:text-[#55BFA3]"
+                        />
                       </div>
-                      <p className="mt-1 line-clamp-2 text-xs leading-5 text-[#687873] dark:text-[#A3AAAD]">
+                      <p className="mt-1 line-clamp-2 text-xs leading-5 text-[#485A55] dark:text-[#9AA3A0]">
                         {prompt}
                       </p>
                     </div>
@@ -375,8 +329,8 @@ export default function Chat({
             </div>
           </div>
         ) : (
-          <div className="flex-1 space-y-5 pb-4">
-            {messages.map(msg => (
+          <div className="flex-1 space-y-4 pb-1">
+            {displayedMessages.map(msg => (
               <ChatMessage
                 key={msg.id}
                 message={msg}
@@ -385,7 +339,7 @@ export default function Chat({
               />
             ))}
 
-            {loading && (
+            {isJobRunningForCurrentChat && (
               <ProcessingIndicator
                 mode="chat"
                 elapsedSeconds={elapsedSeconds}
@@ -397,7 +351,7 @@ export default function Chat({
             {stopped && (
               <div
                 role="status"
-                className="rounded-xl border border-[#E1E8E5] bg-white px-4 py-3 text-xs text-[#687873] shadow-2xs dark:border-[#292F30] dark:bg-[#151819] dark:text-[#C8CFD1]"
+                className="rounded-xl border border-[#D8E2DD] bg-white px-4 py-2.5 text-xs text-[#485A55] shadow-2xs dark:border-[#292F30] dark:bg-[#151819] dark:text-[#9AA3A0] dark:shadow-none"
               >
                 Request stopped. You can ask a new question or refine your prompt anytime.
               </div>
@@ -409,14 +363,18 @@ export default function Chat({
         )}
       </div>
 
-      {/* Bottom-Pinned Composer */}
-      <div className="sticky bottom-0 z-20 border-t border-[#E1E8E5]/80 bg-[#F7F9F8]/95 px-4 py-3 backdrop-blur-md transition-colors duration-150 dark:border-[#292F30]/90 dark:bg-[#0B0D0E]/95 sm:px-6 lg:px-8">
-        <div className="mx-auto w-full max-w-[980px]">
+      {/* Bottom-Pinned Compact Composer + Follow-ups */}
+      <div className="sticky bottom-0 z-20 border-t border-[#D8E2DD] bg-[#F4F7F6]/95 px-4 py-2 backdrop-blur-sm transition-colors duration-150 dark:border-[#292F30] dark:bg-[#0B0D0E]/95 sm:px-6 lg:px-8">
+        <div className="mx-auto w-full max-w-[1080px]">
           <ChatComposer
             key={chatId ?? 'new'}
-            loading={loading}
+            loading={anyJobRunning}
             hasSources={hasSources}
             model={overview?.model ?? 'DeepSeek-V4.1-Flash'}
+            overview={overview}
+            activeSourceId={activeSourceId}
+            onSelectSource={setActiveSourceId}
+            onModelChange={onModelChange}
             initialPrompt={initialPrompt}
             clearPrompt={clearPrompt}
             onSend={send}
