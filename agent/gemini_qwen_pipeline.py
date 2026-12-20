@@ -120,12 +120,26 @@ def _gateway_error(provider: str, model: str, exc: Exception, *, category: str,
     )
 
 
+def _cancellable_sleep(delay: float) -> None:
+    """Sleep up to delay seconds while honoring cooperative request cancellation."""
+    from agent.cancellation import check_cancelled
+    end = time.monotonic() + max(0.0, float(delay))
+    while True:
+        check_cancelled()
+        remaining = end - time.monotonic()
+        if remaining <= 0:
+            break
+        time.sleep(min(0.05, remaining))
+
+
 def _post_json(url: str, payload: dict, headers: dict[str, str], timeout: float, *,
                provider: str, model: str, max_retries: int = 2,
                redact: tuple[str, ...] = (), retry_jitter: bool = False,
                return_metadata: bool = False) -> dict:
+    from agent.cancellation import check_cancelled
     request = Request(url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST")
     for attempt in range(max_retries + 1):
+        check_cancelled()
         try:
             with urlopen(request, timeout=timeout) as response:
                 body = response.read().decode("utf-8")
@@ -157,7 +171,7 @@ def _post_json(url: str, payload: dict, headers: dict[str, str], timeout: float,
                     if provider == "qwen":
                         LOG.warning("[ATLAS][REQ:%s][QWEN_RETRY] attempt=%d status_code=%s delay_s=%.3f",
                                     retry_budget.request_id if retry_budget else None, attempt + 1, status, delay)
-                    time.sleep(delay)
+                    _cancellable_sleep(delay)
                 continue
             category = "authentication" if status in {401, 403} else "quota_exhaustion" if status == 402 or provider_code == "RESOURCE_EXHAUSTED" else "invalid_request" if status == 400 else "rate_limit" if status == 429 else "unavailable_model" if status == 404 else "temporary_provider_error" if status in {408, 500, 502, 503, 504} else "unexpected_provider_error"
             raise _gateway_error(provider, model, exc, category=category,
@@ -176,7 +190,7 @@ def _post_json(url: str, payload: dict, headers: dict[str, str], timeout: float,
                     if provider == "qwen":
                         LOG.warning("[ATLAS][REQ:%s][QWEN_RETRY] attempt=%d delay_s=%.3f",
                                     retry_budget.request_id if retry_budget else None, attempt + 1, delay)
-                    time.sleep(delay)
+                    _cancellable_sleep(delay)
                 continue
             category = "timeout" if isinstance(exc, TimeoutError) or "timed out" in str(exc).lower() else "network_failure"
             raise _gateway_error(provider, model, exc, category=category, retryable=True, redact=redact) from exc
@@ -2336,6 +2350,9 @@ class AtlasPipeline:
                 LOG.exception("[ATLAS][REQ:%s] programming_error stage=%s", request_id, stage)
                 break
             except Exception as exc:
+                from agent.cancellation import CancelledGeneration
+                if isinstance(exc, CancelledGeneration):
+                    raise
                 failure = exc
                 failure_stage = "sql_verification" if stage == "sql_parse" else stage
                 if query is not None and getattr(query, "sql", None):

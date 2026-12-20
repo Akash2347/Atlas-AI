@@ -42,11 +42,18 @@ class SQLExecutor:
         if not isinstance(query, SQLQuery):
             raise TypeError("SQLExecutor expects an SQLQuery object.")
 
-        # Reinspect physical types/names/keys at the execution boundary (or reuse batch snapshot inspected once).
+        # Reinspect physical types/names/keys at the execution boundary (or reuse
+        # batch snapshot / fingerprint-validated schema metadata cache).
         reader = getattr(self.connector, "get_schema_metadata", None)
         if schema and (verified_current_schema is not None or reader):
-            current = verified_current_schema if verified_current_schema is not None else reader()
+            if verified_current_schema is not None:
+                current = verified_current_schema
+            else:
+                from metadata.schema_metadata_cache import get_cached_schema_metadata
+                current = get_cached_schema_metadata(self.connector)
             if _signature(current) != _signature(schema) or current.get("relationships", []) != schema.get("relationships", []):
+                from metadata.schema_metadata_cache import invalidate_schema_metadata
+                invalidate_schema_metadata(self.connector)
                 raise SchemaChangedError("The physical schema changed; refresh metadata and retry the analysis")
 
         allowed_tables = None

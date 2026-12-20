@@ -135,7 +135,8 @@ def inspect_dataframe(
 def inspect_sql_database(connector, sample_size=0, max_tables=None):
     """Discover schema, PKs and foreign-key relationships without reading rows."""
     if hasattr(connector, "get_schema_metadata"):
-        metadata = connector.get_schema_metadata()
+        from metadata.schema_metadata_cache import get_cached_schema_metadata
+        metadata = get_cached_schema_metadata(connector)
         tables = metadata["tables"]
         relationships = metadata.get("relationships", [])
     else:
@@ -176,6 +177,8 @@ def _schema_key(connector):
 
 def invalidate_cached_sql_schema(connector=None):
     """Force refresh including the underlying 10-minute metadata cache."""
+    from metadata.schema_metadata_cache import invalidate_schema_metadata
+    invalidate_schema_metadata(connector)
     if connector is None:
         _SCHEMA_CACHE.clear()
     else:

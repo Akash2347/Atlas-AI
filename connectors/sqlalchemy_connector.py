@@ -68,8 +68,16 @@ def _local_engine(driver: str, database: str):
     if driver == "sqlite":
         # SQLite is opened by its DB-API in immutable read-only mode; the web
         # application must never create or alter a user-supplied database file.
+        # Use NullPool so concurrent threads never share a single raw sqlite3
+        # connection handle (SQLAlchemy's default StaticPool for "sqlite://"
+        # causes access violations under concurrent multi-threaded access).
+        from sqlalchemy.pool import NullPool
         uri = f"file:{quote(path.as_posix(), safe='/:')}?mode=ro"
-        return create_engine("sqlite://", creator=lambda: sqlite3.connect(uri, uri=True, check_same_thread=False), pool_pre_ping=True)
+        return create_engine(
+            "sqlite://",
+            creator=lambda: sqlite3.connect(uri, uri=True, check_same_thread=False),
+            poolclass=NullPool,
+        )
     # DuckDB has its own read_only option exposed by the SQLAlchemy dialect.
     return create_engine(URL.create(drivername=driver, database=str(path)),
                          connect_args={"read_only": True}, pool_pre_ping=True)
@@ -138,7 +146,53 @@ class SQLAlchemyConnector:
                 "mssql": {"timeout": ATLAS_DB_CONNECT_TIMEOUT_SECONDS}}.get(dialect, {})
 
     def close(self):
+        from metadata.schema_metadata_cache import invalidate_schema_metadata
+        invalidate_schema_metadata(self)
         self.engine.dispose()
+
+    def get_schema_fingerprint(self) -> str | None:
+        """Return a lightweight live schema version/fingerprint for safe metadata caching.
+
+        Returns None if the dialect is unsupported or probing fails, which forces
+        SchemaMetadataCache to fall back safely to fresh full reflection.
+        """
+        from metadata.schema_metadata_cache import hash_fingerprint_parts
+        try:
+            if self.dialect == "sqlite":
+                stat = os.stat(self.database_name)
+                with self.engine.connect() as conn:
+                    schema_ver = conn.exec_driver_sql("PRAGMA schema_version").scalar()
+                return hash_fingerprint_parts("sqlite", schema_ver, stat.st_mtime_ns, stat.st_size)
+            if self.dialect == "postgresql":
+                with self.engine.connect() as conn:
+                    row = conn.exec_driver_sql(
+                        "SELECT COUNT(*), COALESCE(MAX(c.oid), 0), "
+                        "(SELECT COUNT(*) FROM information_schema.columns "
+                        " WHERE table_schema NOT IN ('pg_catalog', 'information_schema')) "
+                        "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+                        "WHERE c.relkind IN ('r','v','m','f','p') "
+                        "AND n.nspname NOT IN ('pg_catalog', 'information_schema')"
+                    ).fetchone()
+                return hash_fingerprint_parts("postgresql", *(row or ()))
+            if self.dialect == "mysql":
+                with self.engine.connect() as conn:
+                    row = conn.exec_driver_sql(
+                        "SELECT COUNT(*), COALESCE(MAX(UPDATE_TIME), ''), "
+                        "(SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE()) "
+                        "FROM information_schema.tables WHERE table_schema = DATABASE()"
+                    ).fetchone()
+                return hash_fingerprint_parts("mysql", *(row or ()))
+            if self.dialect == "mssql":
+                with self.engine.connect() as conn:
+                    row = conn.exec_driver_sql(
+                        "SELECT COUNT(*), COALESCE(CONVERT(varchar(30), MAX(modify_date), 126), ''), "
+                        "(SELECT COUNT(*) FROM sys.columns) "
+                        "FROM sys.objects WHERE type IN ('U','V')"
+                    ).fetchone()
+                return hash_fingerprint_parts("mssql", *(row or ()))
+        except Exception as exc:
+            logger.warning("schema_fingerprint_unavailable dialect=%s error_type=%s", self.dialect, type(exc).__name__)
+        return None
 
     def test_connection(self):
         with self.engine.connect() as connection:
