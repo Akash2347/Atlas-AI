@@ -50,8 +50,8 @@ OLLAMA_SCHEMA_KEEP_ALIVE = os.getenv("OLLAMA_SCHEMA_KEEP_ALIVE", "0")
 OLLAMA_NUM_CTX = max(1024, int(os.getenv("OLLAMA_NUM_CTX", "4096")))
 OLLAMA_SQL_MAX_TOKENS = max(128, int(os.getenv("OLLAMA_SQL_MAX_TOKENS", "1000")))
 OLLAMA_SCHEMA_MAX_TOKENS = max(256, int(os.getenv("OLLAMA_SCHEMA_MAX_TOKENS", "1100")))
-OLLAMA_INTERPRETATION_MAX_TOKENS = max(256, int(os.getenv("OLLAMA_INTERPRETATION_MAX_TOKENS", "700")))
-OLLAMA_INTERPRETATION_NUM_CTX = max(1024, int(os.getenv("OLLAMA_INTERPRETATION_NUM_CTX", "4096")))
+OLLAMA_INTERPRETATION_MAX_TOKENS = max(256, int(os.getenv("OLLAMA_INTERPRETATION_MAX_TOKENS", "1100")))
+OLLAMA_INTERPRETATION_NUM_CTX = max(1024, int(os.getenv("OLLAMA_INTERPRETATION_NUM_CTX", "8192")))
 SCHEMA_UNDERSTANDING_ENABLED = os.getenv("SCHEMA_UNDERSTANDING_ENABLED", "true").lower() in ("1", "true", "yes")
 ATLAS_FINANCIAL_ONTOLOGY_ENABLED = os.getenv("ATLAS_FINANCIAL_ONTOLOGY_ENABLED", "false").lower() in {"1", "true", "yes"}
 SCHEMA_UNDERSTANDING_CACHE_PATH = os.getenv("SCHEMA_UNDERSTANDING_CACHE_PATH", "data/schema_understanding_cache.jsonl")
@@ -78,6 +78,24 @@ DB_POOL_SIZE = max(1, int(os.getenv("DB_POOL_SIZE", "10")))
 DB_MAX_OVERFLOW = max(0, int(os.getenv("DB_MAX_OVERFLOW", "20")))
 DB_POOL_TIMEOUT = max(1, int(os.getenv("DB_POOL_TIMEOUT", "30")))
 DB_POOL_RECYCLE = max(60, int(os.getenv("DB_POOL_RECYCLE", "1800")))
+
+# External analytical datasource pool defaults (configurable per datasource).
+DATASOURCE_POOL_SIZE = max(1, int(os.getenv("ATLAS_DATASOURCE_POOL_SIZE", "5")))
+DATASOURCE_MAX_OVERFLOW = max(0, int(os.getenv("ATLAS_DATASOURCE_MAX_OVERFLOW", "10")))
+DATASOURCE_POOL_TIMEOUT = max(0.5, float(os.getenv("ATLAS_DATASOURCE_POOL_TIMEOUT", "15")))
+DATASOURCE_POOL_RECYCLE = max(60, int(os.getenv("ATLAS_DATASOURCE_POOL_RECYCLE", "1800")))
+DATASOURCE_MAX_QUEUED_WAITERS = max(1, int(os.getenv("ATLAS_DATASOURCE_MAX_QUEUED_WAITERS", "32")))
+
+# Per-provider concurrency limits (independent so unrelated providers never serialize each other).
+ATLAS_AMD_CONCURRENCY = max(1, int(os.getenv("ATLAS_AMD_CONCURRENCY", "10")))
+ATLAS_GEMINI_CONCURRENCY = max(1, int(os.getenv("ATLAS_GEMINI_CONCURRENCY", "10")))
+ATLAS_QWEN_CONCURRENCY = max(1, int(os.getenv("ATLAS_QWEN_CONCURRENCY", "4")))
+ATLAS_PROVIDER_CONNECT_TIMEOUT_SECONDS = max(1.0, float(os.getenv("ATLAS_PROVIDER_CONNECT_TIMEOUT_SECONDS", "10")))
+
+# Inference transport selection ("rust" or "python" rollback).
+ATLAS_INFERENCE_TRANSPORT = os.getenv("ATLAS_INFERENCE_TRANSPORT", "").strip().lower()
+ATLAS_INFERENCE_URL = os.getenv("ATLAS_INFERENCE_URL", "http://127.0.0.1:8790").strip().rstrip("/")
+ATLAS_INFERENCE_TOKEN = os.getenv("ATLAS_INFERENCE_TOKEN", "").strip()
 APP_SECRET_KEY = os.getenv("APP_SECRET_KEY", "")
 ACTIVE_SQL_SOURCE_TYPES = frozenset({"mssql", "mysql"})
 ACTIVE_SPREADSHEET_EXTENSIONS = frozenset({".xlsx", ".xls", ".csv"})

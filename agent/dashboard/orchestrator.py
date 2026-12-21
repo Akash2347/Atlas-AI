@@ -1190,11 +1190,15 @@ class DashboardOrchestrator:
             f for f in (hydrated.get("filters") or [])
             if isinstance(f, dict) and _normalize_filter_value(f) is not None
         ]
-        suggestions = [
-            f"What are the top contributors in {hydrated['title']}?",
-            "Summarize the key takeaways from this dashboard",
-            "Refresh this dashboard",
-        ]
+        from agent.followup_suggestions import generate_dashboard_follow_up_suggestions
+        suggestions = generate_dashboard_follow_up_suggestions(
+            hydrated,
+            question=question,
+            history=conversation or [],
+            targets=targets,
+            active_filters=active_filters,
+            max_suggestions=4,
+        )
         resp_ms = round((time.perf_counter() - t_resp_start) * 1000, 2)
         total_s = time.perf_counter() - started
         stages_ms = {
@@ -1353,7 +1357,11 @@ class DashboardOrchestrator:
         wants_trend = bool(re.search(r"\b(?:trend|over\s+time|monthly|quarterly|yearly|weekly|daily|spike|drop|decline|declining|fluctuation|growth|increasing|decreasing)\b", lower))
         wants_kpi = bool(re.search(r"\b(?:kpi|card)\b", lower))
         wants_category = bool(re.search(r"\b(?:which|highest|lowest|best|worst|top|bottom|compare|contributes?|share|category|breakdown)\b", lower))
-        mentions_dashboard_or_chart = bool(re.search(r"\b(?:dashboard|chart|widget|kpi|this\s+metric|that\s+metric|this|that)\b", lower))
+        dash_title_cf = str(dashboard.get("title") or "").strip().casefold()
+        mentions_dashboard_or_chart = bool(
+            re.search(r"\b(?:dashboard|chart|widget|kpi|this\s+metric|that\s+metric|this|that)\b", lower)
+            or (dash_title_cf and dash_title_cf in lower)
+        )
 
         scored: list[tuple[float, float, dict[str, Any]]] = []
         for w in widgets:
@@ -1384,6 +1392,11 @@ class DashboardOrchestrator:
             if wants_category:
                 if not is_temp and len(rows) >= 2:
                     score += 5.0
+                    # Prefer richer multi-category widgets with value/revenue measures over 2-row mixes on ties.
+                    if len(rows) >= 3:
+                        score += 1.0
+                    if re.search(r"\b(?:sale|sales|revenue|amount|value|profit|collection)\b", w_text):
+                        score += 1.5
                 elif wt == "kpi":
                     score -= 2.0
             if wants_kpi and wt == "kpi":
@@ -1418,7 +1431,28 @@ class DashboardOrchestrator:
         if not rows or not num_cols:
             return {"kind": "empty", "title": title, "row_count": len(rows)}
 
-        metric = num_cols[0]
+        from web_api.formatters import _IDENTIFIER, _COUNT_HEAD, _normalize_phrase
+        non_id_nums = [
+            c for c in num_cols
+            if (semantics.get(str(c), {}).get("type") != "identifier")
+            and not (
+                not _COUNT_HEAD.search(_normalize_phrase(str(c)))
+                and _IDENTIFIER.search(_normalize_phrase(str(c)))
+            )
+        ]
+        measure_pool = non_id_nums or num_cols
+        q_stems = {t.rstrip("s") for t in _question_tokens(question)}
+
+        def _metric_rank(col: str) -> tuple[int, int]:
+            c_stems = {t.rstrip("s") for t in re.findall(r"[a-zA-Z0-9]+", str(col).casefold()) if len(t) >= 2}
+            q_hit = len(q_stems & c_stems)
+            is_monetary = 1 if (
+                semantics.get(str(col), {}).get("type") == "currency"
+                or re.search(r"(?:sale|revenue|amount|value|profit|collection|price|cost|spend)", str(col), re.I)
+            ) else 0
+            return (q_hit, is_monetary)
+
+        metric = max(measure_pool, key=_metric_rank)
         metric_label = self._format_business_label(metric)
         dim = dim_cols[0] if dim_cols else None
 
@@ -1731,6 +1765,19 @@ class DashboardOrchestrator:
             effective_curr,
             rate_date=pref.get("rate_date"),
         )
+        try:
+            from agent.dashboard.layout_normalizer import normalize_dashboard_layout
+            hydrated_payload["widgets"] = normalize_dashboard_layout(hydrated_payload.get("widgets") or [])
+        except Exception as exc:
+            LOG.debug("Dashboard layout normalization skipped: %s", exc)
+        try:
+            from agent.dashboard.quality_validator import validate_dashboard_quality
+            hydrated_payload["quality"] = validate_dashboard_quality(
+                hydrated_payload,
+                apply_safe_corrections=True,
+            ).to_dict()
+        except Exception as exc:
+            LOG.debug("Dashboard quality validation skipped: %s", exc)
         return hydrated_payload
 
     def apply_dashboard_currency(
@@ -2591,6 +2638,7 @@ class DashboardOrchestrator:
 
     @staticmethod
     def _wrap_chat_result(dashboard: dict[str, Any], answer: str, timing: dict[str, Any]) -> dict[str, Any]:
+        from agent.followup_suggestions import generate_dashboard_follow_up_suggestions
         return {
             "rows": [],
             "columns": [],
@@ -2600,10 +2648,9 @@ class DashboardOrchestrator:
             "dashboard": dashboard,
             "verification": {"status": "VERIFIED", "scope": "dashboard_verified_sql"},
             "visualization": {"recommended": False},
-            "follow_up_suggestions": [
-                "Add a date filter to this dashboard",
-                "Refresh this dashboard",
-                "Explain the key trend in this dashboard",
-            ],
+            "follow_up_suggestions": generate_dashboard_follow_up_suggestions(
+                dashboard,
+                max_suggestions=4,
+            ),
             "performance": timing,
         }

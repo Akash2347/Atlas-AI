@@ -60,7 +60,7 @@ export default function DashboardTableWidget({ widget, onDrilldown }: Props) {
     <div className="flex flex-col gap-2" data-testid={`table-widget-${widget.id}`}>
       {rows.length > 5 && (
         <div className="relative">
-          <Search size={13} className="pointer-events-none absolute left-2.5 top-2 text-[#899791]" />
+          <Search size={13} className="pointer-events-none absolute left-2.5 top-2 text-[#6E778C]" />
           <input
             type="text"
             value={query}
@@ -69,21 +69,21 @@ export default function DashboardTableWidget({ widget, onDrilldown }: Props) {
               setPage(1);
             }}
             placeholder="Filter table rows..."
-            className="w-full rounded-lg border border-[#E1E8E5] bg-[#F7F9F8] py-1 pl-8 pr-3 text-xs text-[#172421] placeholder-[#899791] focus:border-[#0D9B78] focus:bg-white focus:outline-none dark:border-[#292F30] dark:bg-[#101213] dark:text-[#F2F4F5]"
+            className="w-full rounded-lg border border-[#D4CCBC] bg-[#FCF9F4] py-1 pl-8 pr-3 text-xs text-[#14213D] placeholder-[#6E778C] focus:border-[#14213D] focus:bg-white focus:outline-none dark:border-[#293961] dark:bg-[#0F1833] dark:text-[#FAF7F2]"
           />
         </div>
       )}
 
-      <div className="overflow-x-auto rounded-lg border border-[#E1E8E5] dark:border-[#292F30]">
+      <div className="overflow-x-auto rounded-lg border border-[#D4CCBC] dark:border-[#293961]">
         <table className="w-full border-collapse text-left text-xs">
-          <thead className="bg-[#F7F9F8] text-[11px] font-semibold text-[#687873] dark:bg-[#101213] dark:text-[#A3AAAD]">
+          <thead className="bg-[#FCF9F4] text-[11px] font-semibold text-[#3E4A63] dark:bg-[#0F1833] dark:text-[#C7CEDE]">
             <tr>
               {columns.map(col => (
-                <th key={col} className="whitespace-nowrap border-b border-[#E1E8E5] px-2.5 py-2 dark:border-[#292F30]">
+                <th key={col} className="whitespace-nowrap border-b border-[#D4CCBC] px-2.5 py-2 dark:border-[#293961]">
                   <button
                     type="button"
                     onClick={() => toggleSort(col)}
-                    className="inline-flex items-center gap-1 hover:text-[#172421] dark:hover:text-[#F2F4F5]"
+                    className="inline-flex items-center gap-1 hover:text-[#14213D] dark:hover:text-[#FAF7F2]"
                   >
                     <span>{formatMetricLabel(col, widget.column_semantics?.[col], isConverted)}</span>
                     {sort?.key === col ? (
@@ -96,11 +96,11 @@ export default function DashboardTableWidget({ widget, onDrilldown }: Props) {
               ))}
             </tr>
           </thead>
-          <tbody className="divide-y divide-[#E1E8E5] dark:divide-[#292F30]">
+          <tbody className="divide-y divide-[#D4CCBC] dark:divide-[#293961]">
             {pageRows.map((row, rIdx) => (
               <tr
                 key={rIdx}
-                className="transition-colors hover:bg-[#F7F9F8] dark:hover:bg-[#1B1F20]/60"
+                className="transition-colors hover:bg-[#FCF9F4] dark:hover:bg-[#20315C]/60"
               >
                 {columns.map(col => {
                   const raw = row[col];
@@ -113,13 +113,13 @@ export default function DashboardTableWidget({ widget, onDrilldown }: Props) {
                     <td
                       key={col}
                       title={!canDrill ? exactHint : undefined}
-                      className="whitespace-nowrap px-2.5 py-1.5 text-[#172421] tabular-nums dark:text-[#C8CFD1]"
+                      className="whitespace-nowrap px-2.5 py-1.5 text-[#14213D] tabular-nums dark:text-[#C7CEDE]"
                     >
                       {canDrill ? (
                         <button
                           type="button"
                           onClick={() => onDrilldown?.(col, raw)}
-                          className="font-medium text-[#0D9B78] underline-offset-2 hover:underline dark:text-[#55BFA3]"
+                          className="font-medium text-[#14213D] underline-offset-2 hover:underline dark:text-[#EEC067]"
                           title={exactHint ? `${exactHint} — Click to drill down` : 'Click to drill down'}
                         >
                           {formatted}
@@ -146,7 +146,7 @@ export default function DashboardTableWidget({ widget, onDrilldown }: Props) {
       )}
 
       {totalPages > 1 && (
-        <div className="flex items-center justify-between text-[11px] text-[#687873] dark:text-[#A3AAAD]">
+        <div className="flex items-center justify-between text-[11px] text-[#3E4A63] dark:text-[#C7CEDE]">
           <span>
             Showing {(currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, filtered.length)} of {filtered.length}
           </span>
@@ -155,7 +155,7 @@ export default function DashboardTableWidget({ widget, onDrilldown }: Props) {
               type="button"
               disabled={currentPage <= 1}
               onClick={() => setPage(p => Math.max(1, p - 1))}
-              className="rounded border border-[#E1E8E5] p-1 hover:bg-[#F7F9F8] disabled:opacity-40 dark:border-[#292F30] dark:hover:bg-[#1B1F20]"
+              className="rounded border border-[#D4CCBC] p-1 hover:bg-[#FCF9F4] disabled:opacity-40 dark:border-[#293961] dark:hover:bg-[#20315C]"
             >
               <ChevronLeft size={12} />
             </button>
@@ -166,7 +166,7 @@ export default function DashboardTableWidget({ widget, onDrilldown }: Props) {
               type="button"
               disabled={currentPage >= totalPages}
               onClick={() => setPage(p => Math.min(totalPages, p + 1))}
-              className="rounded border border-[#E1E8E5] p-1 hover:bg-[#F7F9F8] disabled:opacity-40 dark:border-[#292F30] dark:hover:bg-[#1B1F20]"
+              className="rounded border border-[#D4CCBC] p-1 hover:bg-[#FCF9F4] disabled:opacity-40 dark:border-[#293961] dark:hover:bg-[#20315C]"
             >
               <ChevronRight size={12} />
             </button>

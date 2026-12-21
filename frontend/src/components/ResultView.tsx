@@ -1,4 +1,4 @@
-import { Component, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Component, Suspense, lazy, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   AlertCircle,
   ArrowDown,
@@ -19,381 +19,24 @@ import {
   Search,
   Table2,
 } from 'lucide-react';
-import {
-  Area,
-  AreaChart,
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  Legend,
-  Line,
-  LineChart,
-  Pie,
-  PieChart,
-  ResponsiveContainer,
-  Scatter,
-  ScatterChart,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
 import { toast } from 'sonner';
 import { api, type ResultData } from '../lib/api';
 import { sanitizeErrorMessage } from '../lib/errorSanitizer';
 import { compatibleCharts, type ChartType } from '../lib/chartContract';
-import {
-  buildSeriesColorMap,
-  getSeriesFillColor,
-  getSeriesLineColor,
-  getSeriesStrokeColor,
-} from '../lib/chartPalette';
+import { prepareChartData } from '../lib/chartData';
 import { getPivotFields } from '../lib/pivot';
-import { useTheme } from '../lib/theme';
 import { cn, downloadCsv, human } from '../lib/utils';
-import { formatAxisCategory, formatExactValue, formatMetricLabel, formatValue, inferSemantic, type ColumnSemantic } from '../utils/format_number';
+import { formatValue, inferSemantic } from '../utils/format_number';
 import PivotView from './PivotView';
-import { Badge } from './UI';
+import { Badge, SegmentedTabs } from './UI';
 
-const LIGHT_TOOLTIP_STYLE = {
-  backgroundColor: '#FFFFFF',
-  borderColor: '#D8E2DD',
-  borderRadius: '8px',
-  color: '#111D1A',
-  boxShadow: '0 8px 24px rgba(15, 28, 24, 0.08)',
-  fontSize: '12px',
-};
+export { prepareChartData };
 
-const DARK_TOOLTIP_STYLE = {
-  backgroundColor: '#151819',
-  borderColor: '#292F30',
-  borderRadius: '8px',
-  color: '#F1F3F2',
-  boxShadow: '0 8px 24px rgba(0, 0, 0, 0.45)',
-  fontSize: '12px',
-};
-
-export function prepareChartData(rows: Record<string, any>[], series: string[]) {
-  return rows
-    .slice(0, 2000)
-    .filter(row => series.some(name => typeof row[name] === 'number' && Number.isFinite(row[name])));
-}
-
-const formatTooltipDisplay = (x: unknown, sem: ColumnSemantic) => {
-  const formatted = formatValue(x, sem, { surface: 'tooltip' });
-  const exact = formatExactValue(x, sem);
-  return exact !== formatted ? `${formatted} (${exact})` : formatted;
-};
-
-const tooltip = (semantics: Record<string, ColumnSemantic>) => (x: unknown, name: string, item?: { dataKey?: unknown }) => {
-  const rawKey = typeof item?.dataKey === 'string' && item.dataKey ? item.dataKey : name;
-  const sem = inferSemantic(rawKey, semantics[rawKey] ?? semantics[name]);
-  return [formatTooltipDisplay(x, sem), formatMetricLabel(rawKey, sem)];
-};
+const LazyResponsiveChart = lazy(() => import('./ChartRenderer'));
 
 const value = (x: unknown) => (typeof x === 'string' ? x : formatValue(x));
 
-export function ChartRenderer({
-  type,
-  rows,
-  category,
-  series,
-  semantics = {},
-  width,
-  height,
-  requestId,
-}: {
-  type: ChartType;
-  rows: Record<string, any>[];
-  category: string;
-  series: string[];
-  semantics?: Record<string, ColumnSemantic>;
-  width?: number;
-  height?: number;
-  requestId?: string | null;
-}) {
-  const { theme } = useTheme();
-  const isDark = theme === 'dark';
-  const themeMode: 'light' | 'dark' = isDark ? 'dark' : 'light';
-  const tooltipStyle = isDark ? DARK_TOOLTIP_STYLE : LIGHT_TOOLTIP_STYLE;
-  const tooltipTextStyle = { color: isDark ? '#F1F3F2' : '#111D1A' };
-  const tickStyle = { fill: isDark ? '#9AA3A0' : '#334155', fontSize: 11 };
-  const gridStroke = isDark ? '#292F30' : '#D8E2DD';
-  const axisStroke = isDark ? '#363E40' : '#94A3B8';
-  const legendStyle = { fontSize: '12px', color: isDark ? '#9AA3A0' : '#1E293B', paddingTop: '8px' };
-  const hoverCursorStyle = { fill: isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(13, 148, 136, 0.08)' };
-
-  const data = rows.slice(0, 2000);
-  const metric = series[0];
-  const seriesColorMap = useMemo(() => buildSeriesColorMap(series, themeMode), [series, themeMode]);
-  const categoryKeys = useMemo(
-    () => data.map(r => formatAxisCategory(r?.[category], 80)),
-    [data, category],
-  );
-  const categoryColorMap = useMemo(
-    () => buildSeriesColorMap(categoryKeys, themeMode),
-    [categoryKeys, themeMode],
-  );
-  const maxCatLen = data.reduce((m, r) => Math.max(m, formatAxisCategory(r?.[category], 40).length), 0);
-  const needsAngle = type !== 'horizontal_bar' && (data.length > 7 || maxCatLen > 12);
-  const common = {
-    margin: {
-      top: 12,
-      right: 20,
-      left: type === 'horizontal_bar' ? 8 : 12,
-      bottom: needsAngle ? 44 : 20,
-    },
-  };
-  const dimensions = { width, height };
-
-  useEffect(() => {
-    console.info(
-      '[ATLAS][CHART][CHART_COMPONENT_MOUNTED]',
-      JSON.stringify({
-        request_id: requestId ?? null,
-        chart_type: type,
-        rows: data.length,
-        width: width ?? null,
-        height: height ?? null,
-      }),
-    );
-  }, [requestId, type, data.length, width, height]);
-
-  const axis = (v: unknown) =>
-    formatValue(v, inferSemantic(metric, semantics[metric]), { surface: 'axis' });
-  const catTick = (v: unknown) => formatAxisCategory(v, needsAngle ? 14 : 18);
-  const fullLabel = (v: unknown) => formatAxisCategory(v, 80);
-  const legendFormatter = (val: string) => {
-    const sem = semantics[val] ?? Object.entries(semantics).find(([k]) => formatMetricLabel(k, semantics[k]) === val || human(k) === val)?.[1];
-    return formatMetricLabel(String(val), sem);
-  };
-  const xCatProps = {
-    dataKey: category,
-    tick: tickStyle,
-    stroke: axisStroke,
-    tickFormatter: catTick,
-    interval: 'preserveStartEnd' as const,
-    ...(needsAngle ? { angle: -25, textAnchor: 'end' as const, height: 54 } : {}),
-  };
-
-  if (type === 'pie' || type === 'doughnut') {
-    return (
-      <PieChart {...dimensions}>
-        <Pie
-          data={data}
-          dataKey={metric}
-          nameKey={category}
-          innerRadius={type === 'doughnut' ? '52%' : 0}
-          outerRadius="78%"
-          stroke={isDark ? '#101213' : '#FFFFFF'}
-          strokeWidth={2}
-        >
-          {data.map((entry, i) => {
-            const catKey = formatAxisCategory(entry?.[category], 80);
-            const fill = getSeriesFillColor(catKey, categoryColorMap, i, themeMode);
-            return (
-              <Cell
-                key={`${catKey}-${i}`}
-                fill={fill}
-                stroke={getSeriesStrokeColor(fill, themeMode) ?? (isDark ? '#101213' : '#FFFFFF')}
-                strokeWidth={1.5}
-              />
-            );
-          })}
-        </Pie>
-        <Tooltip
-          contentStyle={tooltipStyle}
-          itemStyle={tooltipTextStyle}
-          labelStyle={tooltipTextStyle}
-          labelFormatter={fullLabel}
-          formatter={(val: unknown, name: string) => [
-            formatTooltipDisplay(val, inferSemantic(metric, semantics[metric])),
-            fullLabel(name),
-          ]}
-        />
-        <Legend wrapperStyle={legendStyle} formatter={val => formatAxisCategory(val, 22)} />
-      </PieChart>
-    );
-  }
-
-  if (type === 'scatter') {
-    return (
-      <ScatterChart {...dimensions} {...common}>
-        <CartesianGrid stroke={gridStroke} strokeDasharray="3 3" />
-        <XAxis
-          dataKey={series[0]}
-          name={human(series[0])}
-          type="number"
-          tick={tickStyle}
-          stroke={axisStroke}
-          tickFormatter={v => formatValue(v, inferSemantic(series[0], semantics[series[0]]), { surface: 'axis' })}
-        />
-        <YAxis
-          dataKey={series[1]}
-          name={human(series[1])}
-          type="number"
-          width={96}
-          tick={tickStyle}
-          stroke={axisStroke}
-          tickFormatter={v => formatValue(v, inferSemantic(series[1], semantics[series[1]]), { surface: 'axis' })}
-        />
-        <Tooltip
-          contentStyle={tooltipStyle}
-          itemStyle={tooltipTextStyle}
-          labelStyle={tooltipTextStyle}
-          formatter={tooltip(semantics)}
-        />
-        <Legend wrapperStyle={legendStyle} formatter={legendFormatter} />
-        <Scatter
-          name={`${human(series[0])} vs ${human(series[1])}`}
-          data={data}
-          fill={getSeriesLineColor(series[0], seriesColorMap, themeMode, 0)}
-        />
-      </ScatterChart>
-    );
-  }
-
-  if (type === 'area' || type === 'stacked_area') {
-    return (
-      <AreaChart {...dimensions} data={data} {...common}>
-        <CartesianGrid stroke={gridStroke} strokeDasharray="3 3" />
-        <XAxis {...xCatProps} />
-        <YAxis width={96} tick={tickStyle} stroke={axisStroke} tickFormatter={axis} />
-        <Tooltip
-          contentStyle={tooltipStyle}
-          itemStyle={tooltipTextStyle}
-          labelStyle={tooltipTextStyle}
-          labelFormatter={fullLabel}
-          formatter={tooltip(semantics)}
-        />
-        <Legend wrapperStyle={legendStyle} formatter={legendFormatter} />
-        {series.map((name, i) => {
-          const stroke = getSeriesLineColor(name, seriesColorMap, themeMode, i);
-          const fill = getSeriesFillColor(name, seriesColorMap, i, themeMode);
-          return (
-            <Area
-              key={name}
-              name={human(name)}
-              type="monotone"
-              dataKey={name}
-              stackId={type === 'stacked_area' ? 'a' : undefined}
-              stroke={stroke}
-              strokeWidth={isDark ? 2.2 : 2.5}
-              fill={fill}
-              fillOpacity={isDark ? 0.3 : 0.26}
-              activeDot={{ r: 5, strokeWidth: 2, stroke: isDark ? '#101213' : '#FFFFFF' }}
-            />
-          );
-        })}
-      </AreaChart>
-    );
-  }
-
-  if (type === 'line' || type === 'multi_line') {
-    return (
-      <LineChart {...dimensions} data={data} {...common}>
-        <CartesianGrid stroke={gridStroke} strokeDasharray="3 3" />
-        <XAxis {...xCatProps} />
-        <YAxis width={96} tick={tickStyle} stroke={axisStroke} tickFormatter={axis} />
-        <Tooltip
-          contentStyle={tooltipStyle}
-          itemStyle={tooltipTextStyle}
-          labelStyle={tooltipTextStyle}
-          labelFormatter={fullLabel}
-          formatter={tooltip(semantics)}
-        />
-        <Legend wrapperStyle={legendStyle} formatter={legendFormatter} />
-        {series.map((name, i) => {
-          const stroke = getSeriesLineColor(name, seriesColorMap, themeMode, i);
-          return (
-            <Line
-              key={name}
-              name={human(name)}
-              type="monotone"
-              dataKey={name}
-              stroke={stroke}
-              strokeWidth={isDark ? 2.4 : 2.6}
-              dot={data.length <= 24 ? { r: 3.5, fill: stroke, stroke: isDark ? '#101213' : '#FFFFFF', strokeWidth: 1 } : false}
-              activeDot={{ r: 5.5, strokeWidth: 2, stroke: isDark ? '#101213' : '#FFFFFF' }}
-            />
-          );
-        })}
-      </LineChart>
-    );
-  }
-
-  return (
-    <BarChart
-      {...dimensions}
-      data={data}
-      layout={type === 'horizontal_bar' ? 'vertical' : 'horizontal'}
-      {...common}
-    >
-      <CartesianGrid stroke={gridStroke} strokeDasharray="3 3" />
-      <XAxis
-        dataKey={type === 'horizontal_bar' ? metric : category}
-        type={type === 'horizontal_bar' ? 'number' : 'category'}
-        tick={tickStyle}
-        stroke={axisStroke}
-        tickFormatter={type === 'horizontal_bar' ? axis : catTick}
-        interval={type === 'horizontal_bar' ? undefined : 'preserveStartEnd'}
-        {...(type !== 'horizontal_bar' && needsAngle ? { angle: -25, textAnchor: 'end' as const, height: 54 } : {})}
-      />
-      <YAxis
-        dataKey={type === 'horizontal_bar' ? category : undefined}
-        type={type === 'horizontal_bar' ? 'category' : 'number'}
-        width={type === 'horizontal_bar' ? 124 : 96}
-        tick={tickStyle}
-        stroke={axisStroke}
-        tickFormatter={type === 'horizontal_bar' ? v => formatAxisCategory(v, 18) : axis}
-      />
-      <Tooltip
-        cursor={hoverCursorStyle}
-        contentStyle={tooltipStyle}
-        itemStyle={tooltipTextStyle}
-        labelStyle={tooltipTextStyle}
-        labelFormatter={fullLabel}
-        formatter={tooltip(semantics)}
-      />
-      <Legend wrapperStyle={legendStyle} formatter={legendFormatter} />
-      {series.map((name, i) => {
-        const seriesFill = getSeriesFillColor(name, seriesColorMap, i, themeMode);
-        const seriesStroke = getSeriesStrokeColor(seriesFill, themeMode);
-        const usePerCategoryColors = series.length === 1 && type !== 'stacked_bar';
-        return (
-          <Bar
-            key={name}
-            name={human(name)}
-            dataKey={name}
-            stackId={type === 'stacked_bar' ? 'a' : undefined}
-            fill={seriesFill}
-            stroke={usePerCategoryColors ? undefined : seriesStroke}
-            strokeWidth={usePerCategoryColors ? 0 : seriesStroke ? 1 : 0}
-            radius={type === 'stacked_bar' ? [0, 0, 0, 0] : type === 'horizontal_bar' ? [0, 4, 4, 0] : [4, 4, 0, 0]}
-            maxBarSize={48}
-          >
-            {usePerCategoryColors &&
-              data.map((entry, idx) => {
-                const catKey = formatAxisCategory(entry?.[category], 80);
-                const cellFill = getSeriesFillColor(catKey, categoryColorMap, idx, themeMode);
-                const cellStroke = getSeriesStrokeColor(cellFill, themeMode);
-                return (
-                  <Cell
-                    key={`${catKey}-${idx}`}
-                    fill={cellFill}
-                    stroke={cellStroke}
-                    strokeWidth={cellStroke ? 1 : 0}
-                  />
-                );
-              })}
-          </Bar>
-        );
-      })}
-    </BarChart>
-  );
-}
-
-class ChartErrorBoundary extends Component<{ children: ReactNode }, { error: boolean }> {
+export class ChartErrorBoundary extends Component<{ children: ReactNode }, { error: boolean }> {
   state = { error: false };
   static getDerivedStateFromError() {
     return { error: true };
@@ -517,7 +160,8 @@ export default function ResultView({
     (x): x is string => !!x && numbers.includes(x),
   );
   const chartSeries = series.length ? series : numbers.slice(0, selected === 'scatter' ? 2 : 1);
-  const pivotable = getPivotFields(rows).dimensions.length >= 2;
+  const pivotFields = useMemo(() => getPivotFields(rows, result.column_semantics), [rows, result.column_semantics]);
+  const pivotable = rows.length >= 2 && pivotFields.dimensions.length >= 1 && pivotFields.measures.length >= 1;
   const isSpreadsheetResult = result.source_kind === 'spreadsheet';
   const rawSql = !isSpreadsheetResult && typeof result.sql === 'string' ? result.sql.trim() : '';
   const executableSql =
@@ -717,14 +361,14 @@ export default function ResultView({
           </span>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-              <p className="truncate text-xs font-semibold text-[#172421] dark:text-[#F1F3F2] sm:text-[13px]">
+              <p className="truncate text-xs font-semibold text-[#14213D] dark:text-[#FAF7F2] sm:text-[13px]">
                 Query results
               </p>
-              <span className="rounded-md border border-[#E1E8E5] bg-white px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums text-[#687873] dark:border-[#292F30] dark:bg-[#151819] dark:text-[#9AA3A0]">
+              <span className="rounded-md border border-[#D4CCBC] bg-white px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums text-[#3E4A63] dark:border-[#293961] dark:bg-[#18264A] dark:text-[#C7CEDE]">
                 {totalRowCount.toLocaleString('en-IN')} {totalRowCount === 1 ? 'row' : 'rows'}
               </span>
               {columns.length > 0 && (
-                <span className="hidden font-mono text-[11px] tabular-nums text-[#899791] dark:text-[#6E7875] sm:inline">
+                <span className="hidden font-mono text-[11px] tabular-nums text-[#6E778C] dark:text-[#8C98B5] sm:inline">
                   · {columns.length} {columns.length === 1 ? 'column' : 'columns'}
                 </span>
               )}
@@ -747,7 +391,7 @@ export default function ResultView({
             <a
               title="Export CSV"
               aria-label="Export CSV"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#E1E8E5] bg-white px-2.5 py-1.5 text-xs font-medium text-[#3B4D48] transition-colors hover:bg-[#F1F5F3] hover:text-[#172421] dark:border-[#292F30] dark:bg-[#151819] dark:text-[#C8CFD1] dark:hover:bg-[#1B1F20] dark:hover:text-[#F2F4F5]"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4CCBC] bg-white px-2.5 py-1.5 text-xs font-medium text-[#3B4D48] transition-colors hover:bg-[#F6F2EA] hover:text-[#14213D] dark:border-[#293961] dark:bg-[#18264A] dark:text-[#C7CEDE] dark:hover:bg-[#20315C] dark:hover:text-[#FAF7F2]"
               href={`/api/results/${encodeURIComponent(result.result_id)}/export`}
             >
               <Download size={14} />
@@ -758,7 +402,7 @@ export default function ResultView({
               type="button"
               title="Export CSV"
               aria-label="Export CSV"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#E1E8E5] bg-white px-2.5 py-1.5 text-xs font-medium text-[#3B4D48] transition-colors hover:bg-[#F1F5F3] hover:text-[#172421] dark:border-[#292F30] dark:bg-[#151819] dark:text-[#C8CFD1] dark:hover:bg-[#1B1F20] dark:hover:text-[#F2F4F5]"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4CCBC] bg-white px-2.5 py-1.5 text-xs font-medium text-[#3B4D48] transition-colors hover:bg-[#F6F2EA] hover:text-[#14213D] dark:border-[#293961] dark:bg-[#18264A] dark:text-[#C7CEDE] dark:hover:bg-[#20315C] dark:hover:text-[#FAF7F2]"
               onClick={() => downloadCsv(result)}
             >
               <Download size={14} />
@@ -771,7 +415,7 @@ export default function ResultView({
               type="button"
               title="Email results"
               aria-label="Email preview"
-              className="icon-button border border-[#E1E8E5] bg-white dark:border-[#292F30] dark:bg-[#151819]"
+              className="icon-button border border-[#D4CCBC] bg-white dark:border-[#293961] dark:bg-[#18264A]"
               onClick={onEmail}
             >
               <Mail size={15} />
@@ -782,7 +426,7 @@ export default function ResultView({
             type="button"
             title={fullscreen ? 'Exit fullscreen' : 'Expand results'}
             aria-label={fullscreen ? 'Exit fullscreen' : 'Expand results'}
-            className="icon-button border border-[#E1E8E5] bg-white dark:border-[#292F30] dark:bg-[#151819]"
+            className="icon-button border border-[#D4CCBC] bg-white dark:border-[#293961] dark:bg-[#18264A]"
             onClick={() => setFullscreen(v => !v)}
           >
             {fullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
@@ -790,54 +434,25 @@ export default function ResultView({
         </div>
       </div>
 
-      {/* Tabs + Optional Quick Row Filter */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E1E8E5] bg-white pr-3 dark:border-[#292F30] dark:bg-[#151819]">
-        <div role="tablist" aria-label="Result views" className="result-tabs !border-b-0">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={view === 'table'}
-            className={view === 'table' ? 'result-tab active' : 'result-tab'}
-            onClick={() => setView('table')}
-          >
-            <Table2 size={14} /> Table
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={view === 'pivot'}
-            disabled={!pivotable}
-            className={view === 'pivot' ? 'result-tab active' : 'result-tab'}
-            onClick={() => setView('pivot')}
-          >
-            <Grid3X3 size={14} /> Pivot
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={view === 'chart'}
-            disabled={!numbers.length}
-            className={view === 'chart' ? 'result-tab active' : 'result-tab'}
-            onClick={() => setView('chart')}
-          >
-            <BarChart3 size={14} /> Chart
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={view === 'sql'}
-            className={view === 'sql' ? 'result-tab active' : 'result-tab'}
-            onClick={() => setView('sql')}
-          >
-            <Code2 size={14} /> SQL
-          </button>
-        </div>
+      {/* Tabs (Tab Pill Glide) + Optional Quick Row Filter */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D4CCBC] bg-[#F6F2EA]/70 px-3 py-1.5 dark:border-[#293961] dark:bg-[#131F40]">
+        <SegmentedTabs
+          ariaLabel="Result views"
+          value={view}
+          onChange={setView}
+          items={[
+            { id: 'table', label: 'Table', icon: <Table2 size={14} /> },
+            { id: 'pivot', label: 'Pivot', icon: <Grid3X3 size={14} />, disabled: !pivotable },
+            { id: 'chart', label: 'Chart', icon: <BarChart3 size={14} />, disabled: !numbers.length },
+            { id: 'sql', label: 'SQL', icon: <Code2 size={14} /> },
+          ]}
+        />
 
         {view === 'table' && rows.length > 5 && (
           <div className="relative my-1.5 ml-3 sm:ml-0">
             <Search
               size={13}
-              className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[#899791] dark:text-[#737B7E]"
+              className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[#6E778C] dark:text-[#737B7E]"
             />
             <input
               type="search"
@@ -848,7 +463,7 @@ export default function ResultView({
               }}
               placeholder="Filter rows…"
               aria-label="Filter result rows"
-              className="w-44 rounded-lg border border-[#E1E8E5] bg-[#F7F9F8] py-1 pl-7 pr-2.5 text-xs text-[#172421] placeholder:text-[#899791] focus:border-[#0D9B78] focus:bg-white focus:outline-none dark:border-[#292F30] dark:bg-[#101213] dark:text-[#F2F4F5] dark:placeholder:text-[#737B7E] dark:focus:border-[#55BFA3] dark:focus:bg-[#101213] sm:w-52"
+              className="w-44 rounded-lg border border-[#D4CCBC] bg-[#FCF9F4] py-1 pl-7 pr-2.5 text-xs text-[#14213D] placeholder:text-[#6E778C] focus:border-[#14213D] focus:bg-white focus:outline-none dark:border-[#293961] dark:bg-[#0F1833] dark:text-[#FAF7F2] dark:placeholder:text-[#737B7E] dark:focus:border-[#EEC067] dark:focus:bg-[#0F1833] sm:w-52"
             />
           </div>
         )}
@@ -864,7 +479,7 @@ export default function ResultView({
               <>
                 <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs font-semibold text-[#172421] dark:text-[#F1F3F2]">
+                    <span className="text-xs font-semibold text-[#14213D] dark:text-[#FAF7F2]">
                       Executed SQL statement
                     </span>
                     <Badge tone="accent">{dialectLabel}</Badge>
@@ -880,7 +495,7 @@ export default function ResultView({
                   <button
                     type="button"
                     onClick={() => void copySql()}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#E1E8E5] bg-white px-2.5 py-1 text-xs font-semibold text-[#3B4D48] transition-colors hover:bg-[#F1F5F3] hover:text-[#172421] dark:border-[#292F30] dark:bg-[#101213] dark:text-[#C8CFD1] dark:hover:bg-[#1B1F20] dark:hover:text-[#F2F4F5]"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4CCBC] bg-white px-2.5 py-1 text-xs font-semibold text-[#3B4D48] transition-colors hover:bg-[#F6F2EA] hover:text-[#14213D] dark:border-[#293961] dark:bg-[#0F1833] dark:text-[#C7CEDE] dark:hover:bg-[#20315C] dark:hover:text-[#FAF7F2]"
                   >
                     {copiedSql ? (
                       <>
@@ -902,20 +517,20 @@ export default function ResultView({
                   </div>
                 )}
 
-                <pre className="max-h-[420px] select-all overflow-auto whitespace-pre-wrap break-words rounded-xl border border-[#D8E2DD] bg-[#F4F7F6] p-4 font-mono text-xs leading-6 text-[#111D1A] dark:border-[#292F30] dark:bg-[#101213] dark:text-[#C8CFD1]">
+                <pre className="max-h-[420px] select-all overflow-auto whitespace-pre-wrap break-words rounded-xl border border-[#D4CCBC] bg-[#FCF9F4] p-4 font-mono text-xs leading-6 text-[#14213D] dark:border-[#293961] dark:bg-[#0F1833] dark:text-[#C7CEDE]">
                   <code>{displayedSql}</code>
                 </pre>
 
                 {isParameterizedSql && sqlParameters.length > 0 && (
-                  <div className="mt-3 rounded-lg border border-[#E1E8E5] bg-white p-3 text-xs dark:border-[#292F30] dark:bg-[#151819]">
-                    <div className="mb-1.5 font-semibold text-[#687873] dark:text-[#C8CFD1]">
+                  <div className="mt-3 rounded-lg border border-[#D4CCBC] bg-white p-3 text-xs dark:border-[#293961] dark:bg-[#18264A]">
+                    <div className="mb-1.5 font-semibold text-[#3E4A63] dark:text-[#C7CEDE]">
                       Bound Parameters ({sqlParameters.length})
                     </div>
                     <div className="flex flex-wrap gap-2 font-mono text-[11px]">
                       {sqlParameters.map((param, idx) => (
                         <span
                           key={idx}
-                          className="rounded border border-[#E1E8E5] bg-[#F7F9F8] px-2 py-0.5 text-[#3B4D48] dark:border-[#292F30] dark:bg-[#101213] dark:text-[#C8CFD1]"
+                          className="rounded border border-[#D4CCBC] bg-[#FCF9F4] px-2 py-0.5 text-[#3B4D48] dark:border-[#293961] dark:bg-[#0F1833] dark:text-[#C7CEDE]"
                         >
                           :p{idx} = {JSON.stringify(param)}
                         </span>
@@ -943,7 +558,7 @@ export default function ResultView({
         ) : view === 'table' ? (
           <div className={cn('overflow-auto', fullscreen ? 'h-full' : 'max-h-[420px]')}>
             <table className="w-full border-collapse text-left text-xs">
-              <thead className="sticky top-0 z-10 border-b border-[#D8E2DD] bg-[#F4F7F6] dark:border-[#292F30] dark:bg-[#101213]">
+              <thead className="sticky top-0 z-10 border-b border-[#D4CCBC] bg-[#FCF9F4] dark:border-[#293961] dark:bg-[#0F1833]">
                 <tr>
                   {columns.map(col => {
                     const isNumeric = numericColumnSet.has(col);
@@ -953,7 +568,7 @@ export default function ResultView({
                         key={col}
                         scope="col"
                         className={cn(
-                          'whitespace-nowrap px-4 py-2.5 font-semibold text-[#485A55] dark:text-[#C8CFD1]',
+                          'whitespace-nowrap px-4 py-2.5 font-semibold text-[#3E4A63] dark:text-[#C7CEDE]',
                           isNumeric ? 'text-right' : 'text-left',
                         )}
                       >
@@ -965,8 +580,8 @@ export default function ResultView({
                             )
                           }
                           className={cn(
-                            'inline-flex items-center gap-1 transition-colors hover:text-[#172421] dark:hover:text-[#F2F4F5]',
-                            isSorted && 'text-[#0D9B78] dark:text-[#55BFA3]',
+                            'inline-flex items-center gap-1 transition-colors hover:text-[#14213D] dark:hover:text-[#FAF7F2]',
+                            isSorted && 'text-[#14213D] dark:text-[#EEC067]',
                           )}
                         >
                           <span>{human(col)}</span>
@@ -985,12 +600,12 @@ export default function ResultView({
                   })}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E4ECE8] bg-white dark:divide-[#292F30]/70 dark:bg-[#151819]">
+              <tbody className="divide-y divide-[#E4ECE8] bg-white dark:divide-[#293961]/70 dark:bg-[#18264A]">
                 {visibleRows.length === 0 ? (
                   <tr>
                     <td
                       colSpan={Math.max(1, columns.length)}
-                      className="px-4 py-8 text-center text-xs text-[#485A55] dark:text-[#A3AAAD]"
+                      className="px-4 py-8 text-center text-xs text-[#3E4A63] dark:text-[#C7CEDE]"
                     >
                       No rows match the current filter.
                     </td>
@@ -999,7 +614,7 @@ export default function ResultView({
                   visibleRows.map((row, i) => (
                     <tr
                       key={i}
-                      className="transition-colors hover:bg-[#F4F7F6] dark:hover:bg-[#1B1F20]/70"
+                      className="transition-colors hover:bg-[#FCF9F4] dark:hover:bg-[#20315C]/70"
                     >
                       {columns.map(col => {
                         const isNumeric = numericColumnSet.has(col);
@@ -1007,7 +622,7 @@ export default function ResultView({
                           <td
                             key={col}
                             className={cn(
-                              'whitespace-nowrap px-4 py-2.5 text-[#111D1A] dark:text-[#C8CFD1]',
+                              'whitespace-nowrap px-4 py-2.5 text-[#14213D] dark:text-[#C7CEDE]',
                               isNumeric ? 'text-right font-medium tabular-nums' : 'text-left',
                             )}
                           >
@@ -1025,13 +640,13 @@ export default function ResultView({
           <div className="chart-workspace">
             <div className="chart-toolbar">
               <div>
-                <p className="text-sm font-semibold text-[#172421] dark:text-[#F2F4F5]">
+                <p className="text-sm font-semibold text-[#14213D] dark:text-[#FAF7F2]">
                   Visualization
                 </p>
-                <p className="mt-0.5 text-xs text-[#687873] dark:text-[#A3AAAD]">
+                <p className="mt-0.5 text-xs text-[#3E4A63] dark:text-[#C7CEDE]">
                   {recommendation?.title || 'Interactive chart generated from query results'}
                   {selected === recommended && (
-                    <span className="ml-2 font-medium text-[#0D9B78] dark:text-[#55BFA3]">
+                    <span className="ml-2 font-medium text-[#14213D] dark:text-[#EEC067]">
                       • Recommended
                     </span>
                   )}
@@ -1085,37 +700,41 @@ export default function ResultView({
               <>
                 <div className={cn('chart-canvas', fullscreen && '!h-[calc(100vh-260px)]')}>
                   <ChartErrorBoundary key={selected}>
-                    <ResponsiveContainer
-                      width="100%"
-                      height="100%"
-                      onResize={(width, height) => {
-                        if (width > 0 && height > 0) {
-                          console.info(
-                            '[ATLAS][CHART][CHART_RENDER_SUCCESS]',
-                            JSON.stringify({
-                              request_id: result.performance?.request_id ?? null,
-                              chart_type: selected,
-                              width,
-                              height,
-                              data_points: chartRows.length,
-                            }),
-                          );
-                        }
-                      }}
+                    <Suspense
+                      fallback={
+                        <div className="flex h-full w-full items-center justify-center gap-2 text-xs text-[#3E4A63] dark:text-[#C7CEDE]">
+                          <LoaderCircle size={16} className="animate-spin text-[#14213D] dark:text-[#EEC067]" />
+                          <span>Loading chart…</span>
+                        </div>
+                      }
                     >
-                      <ChartRenderer
+                      <LazyResponsiveChart
                         type={selected}
                         rows={chartRows}
                         category={category}
                         series={chartSeries}
                         semantics={semantics}
                         requestId={result.performance?.request_id}
+                        onResize={(width, height) => {
+                          if (width > 0 && height > 0) {
+                            console.info(
+                              '[ATLAS][CHART][CHART_RENDER_SUCCESS]',
+                              JSON.stringify({
+                                request_id: result.performance?.request_id ?? null,
+                                chart_type: selected,
+                                width,
+                                height,
+                                data_points: chartRows.length,
+                              }),
+                            );
+                          }
+                        }}
                       />
-                    </ResponsiveContainer>
+                    </Suspense>
                   </ChartErrorBoundary>
                 </div>
                 {rows.length > 2000 && (
-                  <p className="mt-2 text-center text-xs text-[#687873] dark:text-[#A3AAAD]">
+                  <p className="mt-2 text-center text-xs text-[#3E4A63] dark:text-[#C7CEDE]">
                     Chart renders a 2,000-row preview; CSV export contains all rows.
                   </p>
                 )}
@@ -1127,19 +746,19 @@ export default function ResultView({
 
       {/* Pagination Footer (Server-side or Client-side) */}
       {view === 'table' && result.pagination && (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E1E8E5] bg-[#F7F9F8] px-4 py-2.5 text-xs text-[#687873] dark:border-[#292F30] dark:bg-[#101213] dark:text-[#C8CFD1]">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#D4CCBC] bg-[#FCF9F4] px-4 py-2.5 text-xs text-[#3E4A63] dark:border-[#293961] dark:bg-[#0F1833] dark:text-[#C7CEDE]">
           <div className="flex items-center gap-3">
             <span className="font-medium tabular-nums">
               Page {result.pagination.page} of {result.pagination.total_pages}
             </span>
-            <label className="inline-flex items-center gap-1.5 text-[#687873] dark:text-[#A3AAAD]">
+            <label className="inline-flex items-center gap-1.5 text-[#3E4A63] dark:text-[#C7CEDE]">
               <span>Rows:</span>
               <select
                 aria-label="Rows per page"
                 value={result.pagination.page_size}
                 disabled={pageLoading}
                 onChange={e => void loadServerPage(1, Number(e.target.value))}
-                className="rounded border border-[#CBD6D1] bg-white px-1.5 py-0.5 text-xs font-medium text-[#172421] dark:border-[#363E40] dark:bg-[#151819] dark:text-[#F2F4F5]"
+                className="rounded border border-[#B8AF9D] bg-white px-1.5 py-0.5 text-xs font-medium text-[#14213D] dark:border-[#3B4F82] dark:bg-[#18264A] dark:text-[#FAF7F2]"
               >
                 {Array.from(new Set([...PAGE_SIZE_OPTIONS, result.pagination.page_size]))
                   .sort((a, b) => a - b)
@@ -1156,7 +775,7 @@ export default function ResultView({
               type="button"
               disabled={pageLoading || result.pagination.page <= 1}
               onClick={() => void loadServerPage(result.pagination!.page - 1)}
-              className="rounded-lg border border-[#E1E8E5] bg-white px-2.5 py-1 font-medium text-[#3B4D48] transition-colors hover:bg-[#F1F5F3] disabled:opacity-45 dark:border-[#292F30] dark:bg-[#151819] dark:text-[#C8CFD1] dark:hover:bg-[#1B1F20]"
+              className="rounded-lg border border-[#D4CCBC] bg-white px-2.5 py-1 font-medium text-[#3B4D48] transition-colors hover:bg-[#F6F2EA] disabled:opacity-45 dark:border-[#293961] dark:bg-[#18264A] dark:text-[#C7CEDE] dark:hover:bg-[#20315C]"
             >
               Previous
             </button>
@@ -1164,7 +783,7 @@ export default function ResultView({
               type="button"
               disabled={pageLoading || !result.pagination.has_next}
               onClick={() => void loadServerPage(result.pagination!.page + 1)}
-              className="rounded-lg border border-[#E1E8E5] bg-white px-2.5 py-1 font-medium text-[#3B4D48] transition-colors hover:bg-[#F1F5F3] disabled:opacity-45 dark:border-[#292F30] dark:bg-[#151819] dark:text-[#C8CFD1] dark:hover:bg-[#1B1F20]"
+              className="rounded-lg border border-[#D4CCBC] bg-white px-2.5 py-1 font-medium text-[#3B4D48] transition-colors hover:bg-[#F6F2EA] disabled:opacity-45 dark:border-[#293961] dark:bg-[#18264A] dark:text-[#C7CEDE] dark:hover:bg-[#20315C]"
             >
               Next
             </button>
@@ -1173,7 +792,7 @@ export default function ResultView({
       )}
 
       {view === 'table' && !result.pagination && sortedRows.length > 25 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E1E8E5] bg-[#F7F9F8] px-4 py-2.5 text-xs text-[#687873] dark:border-[#292F30] dark:bg-[#101213] dark:text-[#C8CFD1]">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#D4CCBC] bg-[#FCF9F4] px-4 py-2.5 text-xs text-[#3E4A63] dark:border-[#293961] dark:bg-[#0F1833] dark:text-[#C7CEDE]">
           <div className="flex items-center gap-3">
             <span className="tabular-nums">
               Showing{' '}
@@ -1185,7 +804,7 @@ export default function ResultView({
                 : `1–${sortedRows.length}`}{' '}
               of {sortedRows.length.toLocaleString('en-IN')} rows
             </span>
-            <label className="inline-flex items-center gap-1.5 text-[#687873] dark:text-[#A3AAAD]">
+            <label className="inline-flex items-center gap-1.5 text-[#3E4A63] dark:text-[#C7CEDE]">
               <span>Rows:</span>
               <select
                 aria-label="Rows per page"
@@ -1194,7 +813,7 @@ export default function ResultView({
                   setClientPageSize(Number(e.target.value));
                   setClientPage(1);
                 }}
-                className="rounded border border-[#CBD6D1] bg-white px-1.5 py-0.5 text-xs font-medium text-[#172421] dark:border-[#363E40] dark:bg-[#151819] dark:text-[#F2F4F5]"
+                className="rounded border border-[#B8AF9D] bg-white px-1.5 py-0.5 text-xs font-medium text-[#14213D] dark:border-[#3B4F82] dark:bg-[#18264A] dark:text-[#FAF7F2]"
               >
                 {PAGE_SIZE_OPTIONS.map(sz => (
                   <option key={sz} value={sz}>
@@ -1211,7 +830,7 @@ export default function ResultView({
                 type="button"
                 disabled={safeClientPage <= 1}
                 onClick={() => setClientPage(p => Math.max(1, p - 1))}
-                className="rounded-lg border border-[#E1E8E5] bg-white px-2.5 py-1 font-medium text-[#3B4D48] transition-colors hover:bg-[#F1F5F3] disabled:opacity-45 dark:border-[#292F30] dark:bg-[#151819] dark:text-[#C8CFD1] dark:hover:bg-[#1B1F20]"
+                className="rounded-lg border border-[#D4CCBC] bg-white px-2.5 py-1 font-medium text-[#3B4D48] transition-colors hover:bg-[#F6F2EA] disabled:opacity-45 dark:border-[#293961] dark:bg-[#18264A] dark:text-[#C7CEDE] dark:hover:bg-[#20315C]"
               >
                 Previous
               </button>
@@ -1222,7 +841,7 @@ export default function ResultView({
                 type="button"
                 disabled={safeClientPage >= totalClientPages}
                 onClick={() => setClientPage(p => Math.min(totalClientPages, p + 1))}
-                className="rounded-lg border border-[#E1E8E5] bg-white px-2.5 py-1 font-medium text-[#3B4D48] transition-colors hover:bg-[#F1F5F3] disabled:opacity-45 dark:border-[#292F30] dark:bg-[#151819] dark:text-[#C8CFD1] dark:hover:bg-[#1B1F20]"
+                className="rounded-lg border border-[#D4CCBC] bg-white px-2.5 py-1 font-medium text-[#3B4D48] transition-colors hover:bg-[#F6F2EA] disabled:opacity-45 dark:border-[#293961] dark:bg-[#18264A] dark:text-[#C7CEDE] dark:hover:bg-[#20315C]"
               >
                 Next
               </button>

@@ -13,10 +13,10 @@ import {
 
 function columnTypeIcon(rawType: string) {
   const t = (rawType || '').toLowerCase();
-  if (/date|time|year/.test(t)) return <Calendar size={10} className="shrink-0 text-[#55BFA3]/80" />;
+  if (/date|time|year/.test(t)) return <Calendar size={10} className="shrink-0 text-[#EEC067]/80" />;
   if (/int|num|dec|float|double|real|money|bit|serial/.test(t)) return <Hash size={10} className="shrink-0 text-[#55B88A]/80" />;
   if (/bool/.test(t)) return <ToggleLeft size={10} className="shrink-0 text-[#7FB5A4]/85" />;
-  return <Type size={10} className="shrink-0 text-[#687873] dark:text-[#737B7E]" />;
+  return <Type size={10} className="shrink-0 text-[#3E4A63] dark:text-[#737B7E]" />;
 }
 
 function ErdTableNodeInner({ id, data }: NodeProps<ErdTableNodeType>) {
@@ -29,12 +29,12 @@ function ErdTableNodeInner({ id, data }: NodeProps<ErdTableNodeType>) {
   return (
     <div
       data-testid={`erd-table-card-${data.table}`}
-      className={`w-[276px] overflow-hidden rounded-xl border bg-white text-left transition-all duration-150 dark:bg-[#0B0D0E] ${
+      className={`w-[276px] overflow-hidden rounded-xl border bg-white text-left transition-all duration-150 dark:bg-[#0B132B] ${
         data.selected
-          ? 'border-[#55BFA3] shadow-[0_0_0_2px_rgba(56,189,248,0.35),0_10px_28px_rgba(0,0,0,0.45)]'
+          ? 'border-[#EEC067] shadow-[0_0_0_2px_rgba(56,189,248,0.35),0_10px_28px_rgba(0,0,0,0.45)]'
           : data.highlighted
-            ? 'border-[#55BFA3]/80 shadow-[0_0_0_1px_rgba(96,165,250,0.4),0_8px_20px_rgba(0,0,0,0.35)]'
-            : 'border-[#CBD6D1] shadow-[0_4px_14px_rgba(16,20,19,0.12)] hover:border-[#899791] dark:border-[#292F30] dark:shadow-[0_6px_20px_rgba(0,0,0,0.45)] dark:hover:border-[#363E40]'
+            ? 'border-[#EEC067]/80 shadow-[0_0_0_1px_rgba(96,165,250,0.4),0_8px_20px_rgba(0,0,0,0.35)]'
+            : 'border-[#B8AF9D] shadow-[0_4px_14px_rgba(16,20,19,0.12)] hover:border-[#6E778C] dark:border-[#293961] dark:shadow-[0_6px_20px_rgba(0,0,0,0.45)] dark:hover:border-[#3B4F82]'
       } ${data.dimmed ? 'opacity-20' : 'opacity-100'}`}
     >
       {/* Card Header with distinctive restrained ERD band */}
@@ -100,7 +100,7 @@ function ErdTableNodeInner({ id, data }: NodeProps<ErdTableNodeType>) {
 
       {/* Column Rows with column-level connection handles */}
       {!data.collapsed && (
-        <div className="divide-y divide-[#F1F5F3] py-0.5 dark:divide-[#1B1F20]">
+        <div className="divide-y divide-[#F6F2EA] py-0.5 dark:divide-[#20315C]">
           {visibleCols.map(colName => {
             const col = data.columns[colName];
             const isPk = pkSet.has(colName);
@@ -115,18 +115,18 @@ function ErdTableNodeInner({ id, data }: NodeProps<ErdTableNodeType>) {
                 }}
                 className={`nodrag group relative flex h-[26px] cursor-pointer items-center gap-1.5 px-3 font-mono text-[11px] transition-colors ${
                   isColHighlighted
-                    ? 'bg-[#E2F5EF] text-[#0A8265] dark:bg-[#172724]/70 dark:text-[#B7E4D6]'
-                    : 'text-[#172421] hover:bg-[#F7F9F8] dark:text-[#C8CFD1] dark:hover:bg-[#151819]'
+                    ? 'bg-[#D9E2FF] text-[#1E3159] dark:bg-[#172724]/70 dark:text-[#B6C6F2]'
+                    : 'text-[#14213D] hover:bg-[#FCF9F4] dark:text-[#C7CEDE] dark:hover:bg-[#18264A]'
                 }`}
               >
                 <Handle
                   type="target"
                   position={Position.Left}
                   id={colHandleId(colName, 'tgt')}
-                  className={`!h-2 !w-2 !border !border-[#172421] transition-opacity ${
+                  className={`!h-2 !w-2 !border !border-[#14213D] transition-opacity ${
                     isPk || isFk
-                      ? '!bg-[#55BFA3] !opacity-90'
-                      : '!bg-[#687873] !opacity-0 group-hover:!opacity-70'
+                      ? '!bg-[#EEC067] !opacity-90'
+                      : '!bg-[#3E4A63] !opacity-0 group-hover:!opacity-70'
                   }`}
                 />
                 <Handle
@@ -139,7 +139,7 @@ function ErdTableNodeInner({ id, data }: NodeProps<ErdTableNodeType>) {
                   {isPk ? (
                     <KeyRound size={11} className="text-[#A97928] dark:text-[#D6A85C]" aria-label="Primary key" />
                   ) : isFk ? (
-                    <Link2 size={11} className="text-[#0D9B78] dark:text-[#55BFA3]" aria-label="Foreign key" />
+                    <Link2 size={11} className="text-[#14213D] dark:text-[#EEC067]" aria-label="Foreign key" />
                   ) : (
                     columnTypeIcon(col?.type || '')
                   )}
@@ -151,10 +151,10 @@ function ErdTableNodeInner({ id, data }: NodeProps<ErdTableNodeType>) {
                   {colName}
                 </span>
                 {isPk && isFk && (
-                  <Link2 size={10} className="shrink-0 text-[#0D9B78] dark:text-[#55BFA3]" aria-label="Foreign key" />
+                  <Link2 size={10} className="shrink-0 text-[#14213D] dark:text-[#EEC067]" aria-label="Foreign key" />
                 )}
                 <span
-                  className="ml-2 max-w-[92px] shrink-0 truncate text-right text-[10px] text-[#687873] dark:text-[#737B7E]"
+                  className="ml-2 max-w-[92px] shrink-0 truncate text-right text-[10px] text-[#3E4A63] dark:text-[#737B7E]"
                   title={col?.type}
                 >
                   {col?.type || 'unknown'}
@@ -163,10 +163,10 @@ function ErdTableNodeInner({ id, data }: NodeProps<ErdTableNodeType>) {
                   type="source"
                   position={Position.Right}
                   id={colHandleId(colName, 'src')}
-                  className={`!h-2 !w-2 !border !border-[#172421] transition-opacity ${
+                  className={`!h-2 !w-2 !border !border-[#14213D] transition-opacity ${
                     isPk || isFk
-                      ? '!bg-[#55BFA3] !opacity-90'
-                      : '!bg-[#687873] !opacity-0 group-hover:!opacity-70'
+                      ? '!bg-[#EEC067] !opacity-90'
+                      : '!bg-[#3E4A63] !opacity-0 group-hover:!opacity-70'
                   }`}
                 />
                 <Handle
@@ -180,7 +180,7 @@ function ErdTableNodeInner({ id, data }: NodeProps<ErdTableNodeType>) {
           })}
 
           {hiddenColCount > 0 && (
-            <div className="px-3 py-1.5 text-[10px] font-medium text-[#687873] dark:text-[#737B7E]">
+            <div className="px-3 py-1.5 text-[10px] font-medium text-[#3E4A63] dark:text-[#737B7E]">
               +{hiddenColCount} more {hiddenColCount === 1 ? 'column' : 'columns'} · select to inspect all
             </div>
           )}
@@ -188,24 +188,24 @@ function ErdTableNodeInner({ id, data }: NodeProps<ErdTableNodeType>) {
       )}
 
       {/* Compact Footer (displays only real discovered metadata) */}
-      <div className="flex items-center justify-between gap-2 border-t border-[#E1E8E5] bg-[#F7F9F8] px-3 py-1.5 text-[10px] font-medium text-[#687873] dark:border-[#1B1F20] dark:bg-[#101213] dark:text-[#A3AAAD]">
+      <div className="flex items-center justify-between gap-2 border-t border-[#D4CCBC] bg-[#FCF9F4] px-3 py-1.5 text-[10px] font-medium text-[#3E4A63] dark:border-[#20315C] dark:bg-[#0F1833] dark:text-[#C7CEDE]">
         <span>
           {data.columnOrder.length} {data.columnOrder.length === 1 ? 'col' : 'cols'}
         </span>
         <div className="flex items-center gap-2">
           {data.foreignKeys.length > 0 && (
-            <span className="inline-flex items-center gap-1 text-[#0D9B78] dark:text-[#55BFA3]">
+            <span className="inline-flex items-center gap-1 text-[#14213D] dark:text-[#EEC067]">
               <Link2 size={10} />
               {data.foreignKeys.length} FK
             </span>
           )}
           {data.uniqueConstraintCount > 0 && (
-            <span className="text-[#687873] dark:text-[#A3AAAD]">
+            <span className="text-[#3E4A63] dark:text-[#C7CEDE]">
               {data.uniqueConstraintCount} UQ
             </span>
           )}
           {data.relationshipCount > 0 && (
-            <span className="text-[#687873] dark:text-[#A3AAAD]">
+            <span className="text-[#3E4A63] dark:text-[#C7CEDE]">
               {data.relationshipCount} {data.relationshipCount === 1 ? 'rel' : 'rels'}
             </span>
           )}

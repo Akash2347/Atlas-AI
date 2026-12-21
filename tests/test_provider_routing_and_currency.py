@@ -95,6 +95,7 @@ def test_only_amd_and_gemini_supported_and_nvidia_openai_rejected(isolated_serve
 
 def test_provider_switching_persists_across_restart_and_routes_actual_http_requests(isolated_server, monkeypatch):
     client, user = isolated_server
+    monkeypatch.setenv("ATLAS_INFERENCE_TRANSPORT", "python")
     calls: list[dict] = []
 
     class _FakeResp:

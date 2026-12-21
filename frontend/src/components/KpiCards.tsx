@@ -59,7 +59,7 @@ function valueAccentClass(col: string, semType: SemanticType, numVal: number): s
   if (semType === 'currency' && (numVal < 0 || /\b(loss|losses|deficit)\b/.test(lower))) {
     return 'text-[#C45151] dark:text-[#D97777]';
   }
-  return 'text-[#172421] dark:text-[#F1F3F2]';
+  return 'text-[#14213D] dark:text-[#FAF7F2]';
 }
 
 /**
@@ -141,9 +141,9 @@ export default function KpiCards({ result }: Props) {
         {metrics.map(metric => (
           <div
             key={metric.col}
-            className="rounded-xl border border-[#D8E2DD] bg-[#F4F7F6] px-4 py-3.5 transition-colors duration-150 hover:border-[#BCCBC4] hover:bg-white dark:border-[#292F30] dark:bg-[#101213] dark:hover:border-[#363E40] dark:hover:bg-[#101213]"
+            className="rounded-xl border border-[#D4CCBC] bg-[#FCF9F4] px-4 py-3.5 transition-colors duration-150 hover:border-[#B8AF9D] hover:bg-white dark:border-[#293961] dark:bg-[#0F1833] dark:hover:border-[#3B4F82] dark:hover:bg-[#0F1833]"
           >
-            <div className="truncate text-xs font-medium text-[#485A55] dark:text-[#9AA3A0]">
+            <div className="truncate text-xs font-medium text-[#3E4A63] dark:text-[#C7CEDE]">
               {metric.label}
             </div>
             <div
@@ -161,7 +161,7 @@ export default function KpiCards({ result }: Props) {
               {metric.formatted}
             </div>
             {entitySubtitle && (
-              <div className="mt-1 truncate text-[11px] text-[#485A55] dark:text-[#9AA3A0]">
+              <div className="mt-1 truncate text-[11px] text-[#3E4A63] dark:text-[#C7CEDE]">
                 {entitySubtitle}
               </div>
             )}

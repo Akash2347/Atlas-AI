@@ -100,10 +100,10 @@ def validate_sql_capabilities(
     if not blocked and not old_window and not old_cte:
         return
     # Import lazily: sql_validator already imports sql_identifier_repair.
-    from security.sql_validator import sql_for_parsing
+    from security.sql_validator import parse_one_cached, sql_for_parsing
 
     try:
-        tree = parse_one(sql_for_parsing(sql, parameter_style), read=resolve_sql_dialect(dialect))
+        tree = parse_one_cached(sql_for_parsing(sql, parameter_style), resolve_sql_dialect(dialect))
     except errors.ParseError as exc:
         raise ValueError(f"Unable to parse {dialect} SQL for capability checks: {str(exc)[:300]}") from exc
     if tree is None:

@@ -10,7 +10,8 @@ from typing import Any
 
 from sqlalchemy import create_engine, event, text
 from sqlalchemy.engine import Engine
-from sqlalchemy.exc import IntegrityError as SAIntegrityError
+from sqlalchemy.exc import IntegrityError as SAIntegrityError, OperationalError as SAOperationalError
+from urllib.parse import urlparse
 
 from config import DB_MAX_OVERFLOW, DB_PATH, DB_POOL_RECYCLE, DB_POOL_SIZE, DB_POOL_TIMEOUT
 from db.models import METADATA
@@ -28,6 +29,41 @@ _SERIAL_ID_TABLES = frozenset({
 
 class DBIntegrityError(Exception):
     """Dialect-agnostic unique / foreign-key constraint violation."""
+
+
+class DatabaseStartupError(RuntimeError):
+    """Sanitized database initialization error that never leaks credentials."""
+
+
+def _describe_target_safely(url: str) -> str:
+    """Return a credential-free target description (e.g. 'postgresql user=atlas_app host=localhost:5432 db=atlas_ai')."""
+    if not url.startswith(("postgresql", "postgres://")):
+        return "sqlite"
+    u = urlparse(url)
+    host = u.hostname or "localhost"
+    port = u.port or 5432
+    db = (u.path or "").lstrip("/") or "<unset>"
+    user = u.username or "<unset>"
+    return f"postgresql user={user} host={host}:{port} db={db}"
+
+
+def _format_startup_error(url: str, exc: Exception) -> DatabaseStartupError:
+    target_desc = _describe_target_safely(url)
+    msg_low = str(exc).lower()
+    if "password authentication failed" in msg_low or "authentication failed" in msg_low:
+        return DatabaseStartupError(
+            f"Database startup failed: PostgreSQL password authentication failed ({target_desc}). "
+            "Verify that the DATABASE_URL password in .env matches the PostgreSQL role password "
+            "(and URL-encode special characters like @, #, :, % if present)."
+        )
+    if "does not exist" in msg_low:
+        return DatabaseStartupError(
+            f"Database startup failed: target database or role does not exist ({target_desc})."
+        )
+    return DatabaseStartupError(
+        f"Database startup failed: could not connect to {target_desc}. "
+        "Verify the database service is running and reachable."
+    )
 
 
 def _normalize_pg_url(url: str) -> str:
@@ -123,8 +159,12 @@ def dispose_all_engines() -> None:
 
 def ensure_schema(target: str | Path | None = None) -> None:
     """Create all application tables idempotently via SQLAlchemy METADATA."""
+    url = resolve_database_url(target)
     eng = get_engine(target)
-    METADATA.create_all(eng, checkfirst=True)
+    try:
+        METADATA.create_all(eng, checkfirst=True)
+    except SAOperationalError as exc:
+        raise _format_startup_error(url, exc) from None
 
 
 def check_database_connectivity(target: str | Path | None = None) -> dict[str, Any]:

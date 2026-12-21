@@ -296,3 +296,75 @@ def test_pipeline_and_public_result_expose_validated_follow_up_suggestions():
     assert 3 <= len(suggestions) <= 4
     assert all("salary" not in s.lower() for s in suggestions)
     assert any("profit" in s.lower() for s in suggestions)
+
+
+def test_dashboard_followups_use_real_dashboard_metrics_dimensions_and_filters():
+    from agent.followup_suggestions import generate_dashboard_follow_up_suggestions
+
+    dashboard = {
+        "dashboard_id": "dash_sales_1",
+        "title": "Real Estate Business Overview",
+        "widgets": [
+            {
+                "id": "w_kpi",
+                "type": "kpi",
+                "title": "Total Booking Value",
+                "columns": ["total_booking_value"],
+                "rows": [{"total_booking_value": 125000000}],
+            },
+            {
+                "id": "w_proj",
+                "type": "bar",
+                "title": "Booking Value by Project",
+                "columns": ["project_name", "booking_value", "cancellation_rate"],
+                "rows": [
+                    {"project_name": "Magnolia Crest", "booking_value": 42000000, "cancellation_rate": 4.2},
+                    {"project_name": "Cedar Ridge", "booking_value": 31000000, "cancellation_rate": 6.1},
+                ],
+            },
+        ],
+    }
+
+    suggestions = generate_dashboard_follow_up_suggestions(
+        dashboard,
+        question="Show me the Real Estate Business Overview dashboard",
+        active_filters=[{"label": "Status", "value": "Confirmed"}],
+    )
+    assert len(suggestions) >= 2
+    joined = " | ".join(suggestions).lower()
+    assert "real estate business overview" in joined
+    assert "booking value" in joined
+    assert "project" in joined
+    assert "add a date filter" not in joined
+    assert "refresh this dashboard" not in joined
+    assert "by city" not in joined
+
+
+def test_dashboard_and_recovery_never_invent_generic_fallback_suggestions():
+    from agent.followup_suggestions import (
+        generate_dashboard_follow_up_suggestions,
+        generate_follow_up_suggestions,
+        generate_recovery_follow_up_suggestions,
+    )
+
+    # Empty dashboard with no title or widgets -> no invented generic suggestions
+    assert generate_dashboard_follow_up_suggestions({}) == []
+
+    # Recovery path never returns generic unrelated prompts
+    assert generate_recovery_follow_up_suggestions("What were total sales?", error_category="ai_provider") == []
+
+    # Generic boilerplate model candidates are stripped out
+    suggestions = generate_follow_up_suggestions(
+        "Show me total revenue by project.",
+        "Magnolia Crest leads.",
+        {"rows": [], "columns": [], "row_count": 0},
+        schema=None,
+        model_candidates=[
+            "Should I retry this analysis?",
+            "Would you like to examine another metric?",
+            "Refresh this dashboard",
+            "Tell me something interesting.",
+        ],
+    )
+    assert suggestions == []
+

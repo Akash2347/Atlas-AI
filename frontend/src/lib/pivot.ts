@@ -15,17 +15,57 @@ export type PivotResult = {
   observedCells: number;
 };
 
-const keyOf = (v: unknown): string => JSON.stringify([typeof v, v ?? null]);
-export const pivotLabel = (v: unknown): string => v === null || v === undefined ? '(Blank)' : String(v);
+type SemanticHint = { type?: string } | undefined;
 
-export function getPivotFields(rows: SourceRow[]) {
+const DIMENSION_NAME_RE =
+  /(?:^|_)(?:year|yr|quarter|qtr|month|month_num|week|day|fy|fiscal_year|id|code|no|num|floor|tower|phase|tier|rank|status_code|zip|postal)(?:$|_)/i;
+
+const keyOf = (v: unknown): string => JSON.stringify([typeof v, v ?? null]);
+export const pivotLabel = (v: unknown): string => (v === null || v === undefined ? '(Blank)' : String(v));
+
+/** Parse finite numbers from both JS numbers and numeric SQL strings (e.g. MSSQL DECIMAL). */
+export function toPivotNumber(v: unknown): number | null {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  if (typeof v === 'string') {
+    const trimmed = v.trim().replace(/,/g, '');
+    if (!trimmed || !/^[-+]?\d+(?:\.\d+)?$/.test(trimmed)) return null;
+    const parsed = Number(trimmed);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
+export function getPivotFields(
+  rows: SourceRow[],
+  columnSemantics?: Record<string, SemanticHint>,
+) {
   const columns = Array.from(new Set(rows.flatMap(row => Object.keys(row))));
-  // Columns are measures only when all populated values are finite numbers.
-  // This avoids incorrectly treating mixed-value identifiers as measures.
-  const measures = columns.filter(name => {
-    const populated = rows.map(row => row[name]).filter(v => v !== null && v !== undefined);
-    return populated.length > 0 && populated.every(v => typeof v === 'number' && Number.isFinite(v));
+  const numericCols = columns.filter(name => {
+    const populated = rows.map(row => row[name]).filter(v => v !== null && v !== undefined && v !== '');
+    return populated.length > 0 && populated.every(v => toPivotNumber(v) !== null);
   });
+
+  // Separate genuine numeric measures from discrete numeric dimensions (year, quarter, IDs, codes)
+  const numericDimensions = new Set<string>();
+  for (const name of numericCols) {
+    const semType = columnSemantics?.[name]?.type;
+    if (semType === 'identifier' || semType === 'date') {
+      numericDimensions.add(name);
+      continue;
+    }
+    if (DIMENSION_NAME_RE.test(name) && numericCols.length > 1) {
+      numericDimensions.add(name);
+    }
+  }
+
+  const measures = numericCols.filter(name => !numericDimensions.has(name));
+  // Fallback: if every numeric column was flagged as a dimension, keep the last numeric column as measure
+  if (measures.length === 0 && numericCols.length > 0) {
+    const fallbackMeasure = numericCols[numericCols.length - 1];
+    numericDimensions.delete(fallbackMeasure);
+    measures.push(fallbackMeasure);
+  }
+
   const dimensions = columns.filter(name => !measures.includes(name));
   return { columns, measures, dimensions };
 }
@@ -47,36 +87,53 @@ function calc(group: Accumulator | undefined, aggregation: PivotAggregation): Pi
   return group.count;
 }
 
-export function buildPivot(rows: SourceRow[], rowField: string, columnField: string, measureField: string, aggregation: PivotAggregation): PivotResult {
-  if (!rowField || !columnField || rowField === columnField || !measureField) {
-    throw new Error('Choose different row and column dimensions and a numeric measure.');
+export function buildPivot(
+  rows: SourceRow[],
+  rowField: string,
+  columnField: string,
+  measureField: string,
+  aggregation: PivotAggregation,
+): PivotResult {
+  if (!rowField || !measureField || (columnField && rowField === columnField)) {
+    throw new Error('Choose a row dimension, optional distinct column dimension, and numeric measure.');
   }
+  const isOneDimensional = !columnField;
   const rowMap = new Map<string, { label: string; group: Accumulator }>();
   const colMap = new Map<string, { label: string; group: Accumulator }>();
   const cells = new Map<string, Map<string, Accumulator>>();
   const grand = acc();
   let duplicatePairs = 0;
   let skippedValues = 0;
+
   for (const record of rows) {
-    const raw = record[measureField];
-    if (typeof raw !== 'number' || !Number.isFinite(raw)) {
+    const num = toPivotNumber(record[measureField]);
+    if (num === null) {
       skippedValues++;
       continue;
     }
     const rk = keyOf(record[rowField]);
-    const ck = keyOf(record[columnField]);
+    const ck = isOneDimensional ? '__summary__' : keyOf(record[columnField]);
+    const colLabel = isOneDimensional ? 'Value' : pivotLabel(record[columnField]);
+
     if (!rowMap.has(rk)) rowMap.set(rk, { label: pivotLabel(record[rowField]), group: acc() });
-    if (!colMap.has(ck)) colMap.set(ck, { label: pivotLabel(record[columnField]), group: acc() });
+    if (!colMap.has(ck)) colMap.set(ck, { label: colLabel, group: acc() });
     let colCells = cells.get(rk);
-    if (!colCells) { colCells = new Map(); cells.set(rk, colCells); }
+    if (!colCells) {
+      colCells = new Map();
+      cells.set(rk, colCells);
+    }
     let cell = colCells.get(ck);
     if (cell) duplicatePairs++;
-    else { cell = acc(); colCells.set(ck, cell); }
-    push(cell, raw);
-    push(rowMap.get(rk)!.group, raw);
-    push(colMap.get(ck)!.group, raw);
-    push(grand, raw);
+    else {
+      cell = acc();
+      colCells.set(ck, cell);
+    }
+    push(cell, num);
+    push(rowMap.get(rk)!.group, num);
+    push(colMap.get(ck)!.group, num);
+    push(grand, num);
   }
+
   const rEntries = [...rowMap.entries()];
   const cEntries = [...colMap.entries()];
   return {

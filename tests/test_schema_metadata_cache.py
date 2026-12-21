@@ -250,3 +250,191 @@ def test_reflection_failure_and_fingerprint_probe_fallback(tmp_path: Path, monke
         assert len(cache._entries) == 0
     finally:
         db.close()
+
+
+def test_sqlite_ddl_mutations_all_change_fingerprint_and_invalidate(tmp_path: Path):
+    """Verify table add/drop, column add/rename/type-change, and FK/PK changes all alter fingerprint."""
+    db_file = tmp_path / "ddl_all.db"
+    db = _create_sqlite_db(db_file)
+    try:
+        fp0 = db.get_schema_fingerprint()
+        assert fp0 is not None
+
+        # 1. Column addition
+        conn = sqlite3.connect(str(db_file))
+        conn.execute("ALTER TABLE orders ADD COLUMN note TEXT")
+        conn.commit()
+        conn.close()
+        fp1 = db.get_schema_fingerprint()
+        assert fp1 != fp0
+
+        # 2. Column rename
+        conn = sqlite3.connect(str(db_file))
+        conn.execute("ALTER TABLE orders RENAME COLUMN note TO remarks")
+        conn.commit()
+        conn.close()
+        fp2 = db.get_schema_fingerprint()
+        assert fp2 != fp1
+
+        # 3. Column-type-only + nullability change (SQLite table rebuild)
+        conn = sqlite3.connect(str(db_file))
+        conn.executescript(
+            "CREATE TABLE orders_new (id INTEGER PRIMARY KEY, region TEXT NOT NULL, total INTEGER, remarks TEXT);"
+            "INSERT INTO orders_new SELECT id, region, CAST(total AS INTEGER), remarks FROM orders;"
+            "DROP TABLE orders;"
+            "ALTER TABLE orders_new RENAME TO orders;"
+        )
+        conn.commit()
+        conn.close()
+        fp3 = db.get_schema_fingerprint()
+        assert fp3 != fp2
+
+        # 4. Foreign-key + new table creation
+        conn = sqlite3.connect(str(db_file))
+        conn.execute("CREATE TABLE shipments (id INTEGER PRIMARY KEY, order_id INTEGER REFERENCES orders(id))")
+        conn.commit()
+        conn.close()
+        fp4 = db.get_schema_fingerprint()
+        assert fp4 != fp3
+
+        # 5. Table deletion
+        conn = sqlite3.connect(str(db_file))
+        conn.execute("DROP TABLE shipments")
+        conn.commit()
+        conn.close()
+        fp5 = db.get_schema_fingerprint()
+        assert fp5 != fp4
+    finally:
+        db.close()
+
+
+def test_before_after_fingerprint_race_never_caches_inconsistent_metadata(tmp_path: Path, monkeypatch):
+    """If schema changes mid-reflection, cache retries and refuses to cache inconsistent snapshots."""
+    db = _create_sqlite_db(tmp_path / "race.db")
+    cache = SchemaMetadataCache(ttl_seconds=60, max_consistency_retries=1)
+    fp_seq = iter(["fp-1", "fp-2", "fp-2", "fp-3"])  # keeps changing during both attempts
+
+    monkeypatch.setattr(db, "get_schema_fingerprint", lambda: next(fp_seq))
+    try:
+        meta = cache.get_or_reflect(db)
+        assert "orders" in meta["tables"]
+        st = cache.stats()
+        assert st["consistency_retries"] == 1
+        assert st["uncached_race_fallbacks"] == 1
+        assert len(cache._entries) == 0, "Inconsistent reflection must never be cached"
+    finally:
+        db.close()
+
+
+def test_single_flight_waiter_cancellation_does_not_block_or_poison_leader(tmp_path: Path, monkeypatch):
+    from agent.cancellation import CancelledGeneration, cancellation_scope
+
+    db = _create_sqlite_db(tmp_path / "sf_cancel.db")
+    cache = SchemaMetadataCache(ttl_seconds=60)
+    leader_started = threading.Event()
+    release_leader = threading.Event()
+    orig_reflect = db.get_schema_metadata
+
+    def slow_reflect():
+        leader_started.set()
+        release_leader.wait(timeout=5)
+        return orig_reflect()
+
+    monkeypatch.setattr(db, "get_schema_metadata", slow_reflect)
+    cancel_waiter = threading.Event()
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            f_leader = pool.submit(cache.get_or_reflect, db)
+            assert leader_started.wait(timeout=2)
+
+            def _waiter():
+                with cancellation_scope(cancel_waiter):
+                    return cache.get_or_reflect(db)
+
+            f_waiter = pool.submit(_waiter)
+            time.sleep(0.06)
+            cancel_waiter.set()
+
+            with pytest.raises(CancelledGeneration):
+                f_waiter.result(timeout=3)
+
+            release_leader.set()
+            leader_meta = f_leader.result(timeout=5)
+            assert "orders" in leader_meta["tables"]
+            assert len(cache._entries) == 1
+    finally:
+        release_leader.set()
+        db.close()
+
+
+def test_ttl_expiry_and_unsupported_dialect_fallback(tmp_path: Path, monkeypatch):
+    db = _create_sqlite_db(tmp_path / "ttl.db")
+    cache = SchemaMetadataCache(ttl_seconds=1.0)
+    try:
+        cache.get_or_reflect(db)
+        assert cache.stats()["misses"] == 1
+        # Simulate TTL expiration by backdating stored_at
+        for entry in cache._entries.values():
+            entry.stored_at -= 10.0
+        cache.get_or_reflect(db)
+        assert cache.stats()["misses"] == 2
+
+        # Unsupported dialect returns None fingerprint -> safe fallback to fresh reflection
+        monkeypatch.setattr(db, "dialect", "oracle")
+        assert db.get_schema_fingerprint() is None
+        meta = cache.get_or_reflect(db)
+        assert "orders" in meta["tables"]
+        assert cache.stats()["fallbacks"] == 1
+    finally:
+        db.close()
+
+
+@pytest.mark.parametrize("dialect", ["postgresql", "mysql", "mssql"])
+def test_remote_dialect_fingerprint_detects_type_and_constraint_changes(dialect: str):
+    """Verify PG/MySQL/MSSQL fingerprint queries detect column-type-only and FK/PK changes."""
+    class _FakeResult:
+        def __init__(self, rows):
+            self._rows = rows
+        def fetchall(self):
+            return list(self._rows)
+
+    class _FakeConn:
+        def __init__(self, batches):
+            self._it = iter(batches)
+        def __enter__(self):
+            return self
+        def __exit__(self, *a):
+            return False
+        def exec_driver_sql(self, sql):
+            return _FakeResult(next(self._it))
+
+    class _FakeEngine:
+        def __init__(self, batches):
+            self.batches = batches
+        def connect(self):
+            return _FakeConn(self.batches)
+
+    conn = SQLAlchemyConnector.__new__(SQLAlchemyConnector)
+    conn.dialect = dialect
+    conn.database_name = "testdb"
+
+    base_batches = (
+        [[("public", "orders", "amount", "numeric", "numeric", "", "10", "2", "NO", 1)], [("public", "orders", "pk_orders", "p", "PRIMARY KEY (id)")]]
+        if dialect == "postgresql"
+        else [[("orders", "amount", "decimal(10,2)", "NO", "", "", 1)], [("orders", "PRIMARY", "id", 1, "", "")]]
+        if dialect == "mysql"
+        else [[("dbo", "orders", "amount", "decimal", 9, 10, 2, 0, 1)], [("dbo", "orders", "PK_orders", 1, 1, 1, "", "id", 1)], []]
+    )
+    mutated_type_batches = (
+        [[("public", "orders", "amount", "numeric", "numeric", "", "18", "4", "NO", 1)], [("public", "orders", "pk_orders", "p", "PRIMARY KEY (id)")]]
+        if dialect == "postgresql"
+        else [[("orders", "amount", "decimal(18,4)", "NO", "", "", 1)], [("orders", "PRIMARY", "id", 1, "", "")]]
+        if dialect == "mysql"
+        else [[("dbo", "orders", "amount", "decimal", 9, 18, 4, 0, 1)], [("dbo", "orders", "PK_orders", 1, 1, 1, "", "id", 1)], []]
+    )
+
+    conn.engine = _FakeEngine(base_batches)
+    fp1 = conn.get_schema_fingerprint()
+    conn.engine = _FakeEngine(mutated_type_batches)
+    fp2 = conn.get_schema_fingerprint()
+    assert fp1 and fp2 and fp1 != fp2

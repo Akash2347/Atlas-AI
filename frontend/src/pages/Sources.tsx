@@ -22,7 +22,8 @@ import type { Database as DatabaseData, DatabaseType, FilesInfo } from '../lib/a
 import { api } from '../lib/api';
 import { sanitizeErrorMessage } from '../lib/errorSanitizer';
 import DatabaseConfigModal from '../components/DatabaseConfigModal';
-import { Badge, Button, Empty, Input, Loading, SectionHeading } from '../components/UI';
+import { Badge, Button, CollapsibleDeleteItem, Empty, Input, Loading, SectionHeading, SuccessNotice } from '../components/UI';
+import { useDeleteCollapse } from '../lib/useDeleteCollapse';
 
 type Props = { onChanged: () => void; refreshTrigger?: number };
 
@@ -46,6 +47,8 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
   const [addOpen, setAddOpen] = useState(false);
   const [form, setForm] = useState(initialForm);
   const [uploadBusy, setUploadBusy] = useState(false);
+  const [confirmedMsg, setConfirmedMsg] = useState<string | null>(null);
+  const sourceDelete = useDeleteCollapse();
   const picker = useRef<HTMLInputElement>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [editingDb, setEditingDb] = useState<{ db: DatabaseData; tab: 'connection' | 'knowledge' } | null>(null);
@@ -103,19 +106,36 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
   }
 
   async function handleDb(id: string, action: 'connect' | 'disconnect' | 'delete') {
-    if (action === 'delete' && !window.confirm('Remove this saved database connection?')) return;
+    if (action === 'delete') {
+      if (sourceDelete.isDeleting(id)) return;
+      if (!window.confirm('Remove this saved database connection?')) return;
+      setBusyId(id);
+      try {
+        await sourceDelete.runDelete(
+          id,
+          async () => {
+            await api.deleteDb(id);
+          },
+          () => {
+            setDbs(prev => prev.filter(d => d.id !== id));
+            toast.success('Database removed');
+            void refresh();
+            onChanged();
+          },
+        );
+      } catch (err) {
+        toast.error(sanitizeErrorMessage(err, 'database_connection'));
+      } finally {
+        setBusyId(null);
+      }
+      return;
+    }
     setBusyId(id);
     try {
       if (action === 'connect') await api.connectDb(id);
       if (action === 'disconnect') await api.disconnectDb(id);
-      if (action === 'delete') await api.deleteDb(id);
-      toast.success(
-        action === 'connect'
-          ? 'Database connected'
-          : action === 'disconnect'
-            ? 'Database disconnected'
-            : 'Database removed',
-      );
+      if (action === 'connect') setConfirmedMsg('Database connected and verified.');
+      toast.success(action === 'connect' ? 'Database connected' : 'Database disconnected');
       await refresh();
       onChanged();
     } catch (err) {
@@ -135,7 +155,9 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
     try {
       for (const file of Array.from(fileList)) {
         const data = await api.upload(file);
-        toast.success(`Loaded ${data.sheets.length} sheet(s) from ${file.name}`);
+        const msg = `Loaded ${data.sheets.length} sheet(s) from ${file.name}`;
+        setConfirmedMsg(msg);
+        toast.success(msg);
       }
       await refresh();
       onChanged();
@@ -148,13 +170,21 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
   }
 
   async function deleteFile(name: string) {
+    if (sourceDelete.isDeleting(name)) return;
     if (!window.confirm(`Remove ${name}?`)) return;
     setBusyId(name);
     try {
-      await api.deleteFile(name);
-      await refresh();
-      onChanged();
-      toast.success('File removed');
+      await sourceDelete.runDelete(
+        name,
+        async () => {
+          await api.deleteFile(name);
+        },
+        () => {
+          toast.success('File removed');
+          void refresh();
+          onChanged();
+        },
+      );
     } catch (err) {
       toast.error(sanitizeErrorMessage(err, 'upload'));
     } finally {
@@ -189,10 +219,10 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
           { label: 'Loaded sheets', value: files.sheets.length },
         ].map(item => (
           <div className="card px-5 py-4" key={item.label}>
-            <p className="text-xs font-medium text-[#687873] dark:text-[#9AA3A0]">
+            <p className="text-xs font-medium text-[#3E4A63] dark:text-[#C7CEDE]">
               {item.label}
             </p>
-            <p className="mt-2 font-display text-2xl font-semibold leading-none tracking-[-0.02em] tabular-nums text-[#172421] dark:text-[#F1F3F2]">
+            <p className="mt-2 font-display text-2xl font-semibold leading-none tracking-[-0.02em] tabular-nums text-[#14213D] dark:text-[#FAF7F2]">
               {item.value}
             </p>
           </div>
@@ -202,16 +232,17 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
       {/* SQL Database Connections */}
       <section className="space-y-4">
         <div>
-          <h2 className="font-display text-base font-semibold text-[#172421] dark:text-[#F1F3F2]">
+          <h2 className="font-display text-base font-semibold text-[#14213D] dark:text-[#FAF7F2]">
             SQL database connections
           </h2>
-          <p className="mt-0.5 text-xs text-[#687873] dark:text-[#9AA3A0]">
+          <p className="mt-0.5 text-xs text-[#3E4A63] dark:text-[#C7CEDE]">
             Connect saved SQL databases to make their schemas and tables available in Chats and
             Schema explorer.
           </p>
         </div>
 
-        {loading ? (
+        {confirmedMsg && <SuccessNotice message={confirmedMsg} />}
+      {loading ? (
           <Loading label="Loading connections…" />
         ) : dbs.length === 0 ? (
           <Empty
@@ -227,18 +258,19 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
         ) : (
           <div className="grid gap-4 md:grid-cols-2">
             {dbs.map(db => (
-              <div key={db.id} className="card flex flex-col justify-between p-5">
+              <CollapsibleDeleteItem key={db.id} collapsing={sourceDelete.isCollapsing(db.id)}>
+                <div className="card flex h-full flex-col justify-between p-5">
                 <div>
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex min-w-0 items-center gap-3">
-                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#E1E8E5] bg-[#F7F9F8] text-[#687873] dark:border-[#292F30] dark:bg-[#101213] dark:text-[#9AA3A0]">
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#D4CCBC] bg-[#FCF9F4] text-[#3E4A63] dark:border-[#293961] dark:bg-[#0F1833] dark:text-[#C7CEDE]">
                         <Database size={16} strokeWidth={1.5} />
                       </div>
                       <div className="min-w-0">
-                        <div className="truncate font-display text-sm font-semibold text-[#172421] dark:text-[#F1F3F2]">
+                        <div className="truncate font-display text-sm font-semibold text-[#14213D] dark:text-[#FAF7F2]">
                           {db.label}
                         </div>
-                        <p className="mt-0.5 truncate font-mono text-[11px] text-[#687873] dark:text-[#9AA3A0]">
+                        <p className="mt-0.5 truncate font-mono text-[11px] text-[#3E4A63] dark:text-[#C7CEDE]">
                           {db.database} · {db.dialect}
                           {db.host ? ` · ${db.host}:${db.port}` : ''}
                         </p>
@@ -259,7 +291,7 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
                     </Badge>
                   </div>
 
-                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[#687873] dark:text-[#A3AAAD]">
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[#3E4A63] dark:text-[#C7CEDE]">
                     <span className="truncate">
                       {db.dialect === 'mssql' && !db.username
                         ? 'Authentication: Windows Integrated'
@@ -271,16 +303,16 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
                       <button
                         type="button"
                         onClick={() => setEditingDb({ db, tab: 'knowledge' })}
-                        className="inline-flex items-center gap-1 rounded-full border border-[#B7E4D6] bg-[#E2F5EF] px-2 py-0.5 text-[11px] font-semibold text-[#0D9B78] hover:bg-[#D1EFE5] dark:border-[#55BFA3]/35 dark:bg-[#55BFA3]/15 dark:text-[#55BFA3]"
+                        className="inline-flex items-center gap-1 rounded-full border border-[#B6C6F2] bg-[#D9E2FF] px-2 py-0.5 text-[11px] font-semibold text-[#14213D] hover:bg-[#C7D4FA] dark:border-[#EEC067]/35 dark:bg-[#EEC067]/15 dark:text-[#EEC067]"
                       >
                         <BookOpen size={11} /> Docs v{db.knowledge.knowledge_version}
                       </button>
                     )}
-                    {db.knowledge?.stale && (
+                    {db.knowledge?.has_active_knowledge && db.knowledge?.stale && (
                       <button
                         type="button"
                         onClick={() => setEditingDb({ db, tab: 'knowledge' })}
-                        className="inline-flex items-center gap-1 rounded-full border border-[#EAD5A7] bg-[#FDF6E7] px-2 py-0.5 text-[11px] font-semibold text-[#A97928] dark:border-[#D6A85C]/35 dark:bg-[#D6A85C]/15 dark:text-[#D6A85C]"
+                        className="inline-flex items-center gap-1 rounded-full border border-[#E5C98B] bg-[#F7E6C4] px-2 py-0.5 text-[11px] font-semibold text-[#7B5902] dark:border-[#6B5014] dark:bg-[#3B2B08] dark:text-[#EEC067]"
                       >
                         Docs need revalidation
                       </button>
@@ -288,7 +320,7 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
                   </div>
                 </div>
 
-                <div className="mt-4 flex items-center justify-between gap-2 border-t border-[#F1F5F3] pt-3.5 dark:border-[#292F30]">
+                <div className="mt-4 flex items-center justify-between gap-2 border-t border-[#F6F2EA] pt-3.5 dark:border-[#293961]">
                   <Button
                     className="!px-3.5 !py-1.5 !text-xs"
                     disabled={db.supported === false && !db.connected}
@@ -324,13 +356,14 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
                       onClick={() => void handleDb(db.id, 'delete')}
                       aria-label={`Remove ${db.label}`}
                       title={db.configured ? 'Configured in server .env' : 'Remove connection'}
-                      className="icon-button text-[#899791] hover:bg-[#FDEEEE] hover:text-[#C45151] disabled:opacity-35 dark:hover:bg-[#D97777]/15 dark:hover:text-[#D97777]"
+                      className="icon-button text-[#6E778C] hover:bg-[#FDEEEE] hover:text-[#C45151] disabled:opacity-35 dark:hover:bg-[#D97777]/15 dark:hover:text-[#D97777]"
                     >
                       <Trash2 size={15} />
                     </button>
                   </div>
                 </div>
               </div>
+              </CollapsibleDeleteItem>
             ))}
           </div>
         )}
@@ -339,10 +372,10 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
       {/* Spreadsheet Files */}
       <section className="space-y-4">
         <div>
-          <h2 className="font-display text-base font-semibold text-[#172421] dark:text-[#F1F3F2]">
+          <h2 className="font-display text-base font-semibold text-[#14213D] dark:text-[#FAF7F2]">
             Excel and CSV workbooks
           </h2>
-          <p className="mt-0.5 text-xs text-[#687873] dark:text-[#9AA3A0]">
+          <p className="mt-0.5 text-xs text-[#3E4A63] dark:text-[#C7CEDE]">
             Upload spreadsheets (.xlsx, .xls, .csv) to analyze alongside your SQL databases.
           </p>
         </div>
@@ -366,21 +399,21 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
               e.preventDefault();
               if (e.dataTransfer.files) void upload(e.dataTransfer.files);
             }}
-            className="flex w-full flex-col items-center rounded-lg border border-dashed border-[#CBD6D1] bg-[#F7F9F8] px-6 py-7 text-center transition-colors duration-150 hover:border-[#0D9B78] hover:bg-[#E6F5F0]/40 disabled:opacity-60 dark:border-[#292F30] dark:bg-[#101213] dark:hover:border-[#55BFA3] dark:hover:bg-[#1B1F20]/50"
+            className="flex w-full flex-col items-center rounded-lg border border-dashed border-[#B8AF9D] bg-[#FCF9F4] px-6 py-7 text-center transition-colors duration-150 hover:border-[#14213D] hover:bg-[#D9E2FF]/40 disabled:opacity-60 dark:border-[#293961] dark:bg-[#0F1833] dark:hover:border-[#EEC067] dark:hover:bg-[#20315C]/50"
           >
-            <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-lg border border-[#E1E8E5] bg-white text-[#687873] dark:border-[#292F30] dark:bg-[#151819] dark:text-[#9AA3A0]">
+            <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-lg border border-[#D4CCBC] bg-white text-[#3E4A63] dark:border-[#293961] dark:bg-[#18264A] dark:text-[#C7CEDE]">
               {uploadBusy ? (
-                <LoaderCircle size={18} strokeWidth={1.5} className="animate-spin text-[#0D9B78] dark:text-[#55BFA3]" />
+                <LoaderCircle size={18} strokeWidth={1.5} className="animate-spin text-[#14213D] dark:text-[#EEC067]" />
               ) : (
                 <CloudUpload size={18} strokeWidth={1.5} />
               )}
             </div>
-            <div className="text-[13px] font-semibold text-[#172421] dark:text-[#F1F3F2]">
+            <div className="text-[13px] font-semibold text-[#14213D] dark:text-[#FAF7F2]">
               {uploadBusy
                 ? 'Uploading and indexing sheets…'
                 : 'Click to upload or drag and drop files here'}
             </div>
-            <p className="mt-1 text-xs text-[#687873] dark:text-[#9AA3A0]">
+            <p className="mt-1 text-xs text-[#3E4A63] dark:text-[#C7CEDE]">
               Supports .xlsx, .xls, and .csv · Up to 15 MB per file
             </p>
             <span className="btn-ghost mt-4 !py-1.5 !text-xs">
@@ -391,28 +424,28 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
           {!!files.files.length && (
             <div className="mt-5 space-y-2">
               {files.files.map(file => (
-                <div
-                  key={file.filename}
-                  className="flex items-center gap-3 rounded-xl border border-[#E1E8E5] bg-[#F7F9F8] px-4 py-3 dark:border-[#292F30] dark:bg-[#101213]"
-                >
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#B7E4D6] bg-[#E6F6EF] text-[#168B61] dark:border-[#55B88A]/35 dark:bg-[#55B88A]/14 dark:text-[#55B88A]">
+                <CollapsibleDeleteItem key={file.filename} collapsing={sourceDelete.isCollapsing(file.filename)}>
+                  <div
+                    className="flex items-center gap-3 rounded-xl border border-[#D4CCBC] bg-[#FCF9F4] px-4 py-3 dark:border-[#293961] dark:bg-[#0F1833]"
+                  >
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#B6C6F2] bg-[#E6F6EF] text-[#168B61] dark:border-[#55B88A]/35 dark:bg-[#55B88A]/14 dark:text-[#55B88A]">
                     <FileSpreadsheet size={17} />
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
-                      <p className="truncate text-xs font-bold text-[#172421] dark:text-[#F2F4F5]">
+                      <p className="truncate text-xs font-bold text-[#14213D] dark:text-[#FAF7F2]">
                         {file.filename}
                       </p>
                       {file.supported === false && <Badge tone="warn">Disabled source</Badge>}
                     </div>
-                    <p className="mt-0.5 text-[11px] tabular-nums text-[#687873] dark:text-[#A3AAAD]">
+                    <p className="mt-0.5 text-[11px] tabular-nums text-[#3E4A63] dark:text-[#C7CEDE]">
                       {(file.size / 1024).toFixed(1)} KB
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={() => void deleteFile(file.filename)}
-                    className="icon-button text-[#899791] hover:bg-[#FDEEEE] hover:text-[#C45151] dark:hover:bg-[#D97777]/15 dark:hover:text-[#D97777]"
+                    className="icon-button text-[#6E778C] hover:bg-[#FDEEEE] hover:text-[#C45151] dark:hover:bg-[#D97777]/15 dark:hover:text-[#D97777]"
                     disabled={busyId === file.filename}
                     title="Remove file"
                     aria-label={`Remove ${file.filename}`}
@@ -420,13 +453,14 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
                     <Trash2 size={15} />
                   </button>
                 </div>
+                </CollapsibleDeleteItem>
               ))}
             </div>
           )}
 
           {!!files.sheets.length && (
-            <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-[#F1F5F3] pt-4 dark:border-[#292F30]">
-              <span className="mr-1 text-xs font-semibold text-[#687873] dark:text-[#C8CFD1]">
+            <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-[#F6F2EA] pt-4 dark:border-[#293961]">
+              <span className="mr-1 text-xs font-semibold text-[#3E4A63] dark:text-[#C7CEDE]">
                 Loaded sheets:
               </span>
               {files.sheets.map(sheet => (
@@ -454,12 +488,12 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
             aria-label="Connect SQL database"
             className="card w-full max-w-xl overflow-hidden shadow-float"
           >
-            <div className="flex items-start justify-between border-b border-[#E1E8E5] bg-[#F7F9F8] px-6 py-4 dark:border-[#292F30] dark:bg-[#101213]">
+            <div className="flex items-start justify-between border-b border-[#D4CCBC] bg-[#FCF9F4] px-6 py-4 dark:border-[#293961] dark:bg-[#0F1833]">
               <div>
-                <h2 className="font-display text-base font-semibold text-[#172421] dark:text-[#F1F3F2]">
+                <h2 className="font-display text-base font-semibold text-[#14213D] dark:text-[#FAF7F2]">
                   Add database connection
                 </h2>
-                <p className="mt-0.5 text-xs text-[#687873] dark:text-[#9AA3A0]">
+                <p className="mt-0.5 text-xs text-[#3E4A63] dark:text-[#C7CEDE]">
                   Credentials are encrypted and stored locally on your server.
                 </p>
               </div>
@@ -474,7 +508,7 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
             </div>
 
             <form className="max-h-[76vh] space-y-4 overflow-y-auto p-6" onSubmit={create}>
-              <label className="block text-xs font-semibold text-[#3B4D48] dark:text-[#C8CFD1]">
+              <label className="block text-xs font-semibold text-[#3B4D48] dark:text-[#C7CEDE]">
                 Database engine
                 <select
                   className="field mt-1.5"
@@ -527,7 +561,7 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
                 </div>
               )}
 
-              <p className="text-[11px] text-[#687873] dark:text-[#A3AAAD]">
+              <p className="text-[11px] text-[#3E4A63] dark:text-[#C7CEDE]">
                 Port 0 uses the default database port or SQL Server named-instance endpoint.
               </p>
 
@@ -540,14 +574,14 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
               />
 
               {currentType?.requires_host === false && (
-                <p className="text-[11px] text-[#687873] dark:text-[#A3AAAD]">
+                <p className="text-[11px] text-[#3E4A63] dark:text-[#C7CEDE]">
                   Use an existing local database file under an approved directory
                   (`ATLAS_LOCAL_DATABASE_ROOT` or `ATLAS_LOCAL_DATABASE_ROOTS` in `.env`).
                 </p>
               )}
 
               {form.dialect === 'mssql' && (
-                <label className="block text-xs font-semibold text-[#3B4D48] dark:text-[#C8CFD1]">
+                <label className="block text-xs font-semibold text-[#3B4D48] dark:text-[#C7CEDE]">
                   Authentication
                   <select
                     className="field mt-1.5"
@@ -588,13 +622,13 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
                 )}
 
               {form.dialect === 'mssql' && form.authMode === 'windows' && (
-                <p className="text-[11px] text-[#687873] dark:text-[#A3AAAD]">
+                <p className="text-[11px] text-[#3E4A63] dark:text-[#C7CEDE]">
                   Uses the Windows account running the Atlas AI backend. No SQL Server username or
                   password is needed.
                 </p>
               )}
 
-              <div className="flex justify-end gap-2.5 border-t border-[#E1E8E5] pt-4 dark:border-[#292F30]">
+              <div className="flex justify-end gap-2.5 border-t border-[#D4CCBC] pt-4 dark:border-[#293961]">
                 <Button variant="ghost" type="button" onClick={() => setAddOpen(false)}>
                   Cancel
                 </Button>

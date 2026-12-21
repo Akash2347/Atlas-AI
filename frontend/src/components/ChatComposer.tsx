@@ -171,8 +171,8 @@ export default function ChatComposer({
           aria-label="Suggested follow-up questions"
           className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scroll-smooth [scrollbar-width:thin]"
         >
-          <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-[#485A55] dark:text-[#9AA3A0]">
-            <CornerDownRight size={12} strokeWidth={1.5} className="text-[#0C8A6B] dark:text-[#55BFA3]" />
+          <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-[#3E4A63] dark:text-[#C7CEDE]">
+            <CornerDownRight size={12} strokeWidth={1.6} className="text-[#7B5902] dark:text-[#EEC067]" />
             Follow-ups
           </span>
           {suggestions.slice(0, 4).map(suggestion => (
@@ -181,7 +181,7 @@ export default function ChatComposer({
               type="button"
               onClick={() => onSend(suggestion)}
               title={suggestion}
-              className="max-w-[340px] shrink-0 truncate rounded-full border border-[#D8E2DD] bg-white px-2.5 py-0.5 text-[11.5px] font-medium text-[#111D1A] shadow-2xs transition-colors duration-150 hover:border-[#0C8A6B] hover:bg-[#E8F5F1] hover:text-[#0C8A6B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0C8A6B]/30 dark:border-[#292F30] dark:bg-[#151819] dark:text-[#F1F3F2] dark:shadow-none dark:hover:border-[#55BFA3]/60 dark:hover:bg-[#192B27] dark:hover:text-[#55BFA3] sm:max-w-[440px]"
+              className="max-w-[340px] shrink-0 truncate rounded-full border border-[#D4CCBC] bg-white px-2.5 py-0.5 text-[11.5px] font-semibold text-[#14213D] shadow-2xs transition-colors duration-state-change hover:border-[#7B5902] hover:bg-[#F7E6C4] hover:text-[#412D00] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7B5902]/35 dark:border-[#293961] dark:bg-[#18264A] dark:text-[#FAF7F2] dark:shadow-none dark:hover:border-[#EEC067]/70 dark:hover:bg-[#3B2B08] dark:hover:text-[#FFDEA4] sm:max-w-[440px]"
             >
               {suggestion}
             </button>
@@ -190,7 +190,7 @@ export default function ChatComposer({
       )}
 
       {/* Unified Compact Rounded Composer Container */}
-      <div className="rounded-2xl border border-[#D8E2DD] bg-white px-3 pt-2 pb-1.5 shadow-panel transition-colors duration-150 focus-within:border-[#0C8A6B] focus-within:ring-2 focus-within:ring-[#0C8A6B]/15 dark:border-[#292F30] dark:bg-[#151819] dark:shadow-none dark:focus-within:border-[#55BFA3] dark:focus-within:ring-[#55BFA3]/20">
+      <div className="rounded-lg border border-[#D4CCBC] bg-white px-3 pt-2 pb-1.5 shadow-panel transition-colors duration-state-change focus-within:border-[#7B5902] focus-within:ring-2 focus-within:ring-[#7B5902]/15 dark:border-[#293961] dark:bg-[#131F40] dark:shadow-none dark:focus-within:border-[#EEC067] dark:focus-within:ring-[#EEC067]/20">
         {/* Top Input Area */}
         <textarea
           ref={textRef}
@@ -212,11 +212,11 @@ export default function ChatComposer({
               submit();
             }
           }}
-          className="min-h-[30px] max-h-36 w-full resize-none bg-transparent px-1 py-1 text-[13.5px] leading-5 text-[#111D1A] placeholder:text-[#647671] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 dark:text-[#F1F3F2] dark:placeholder:text-[#6E7875]"
+          className="min-h-[30px] max-h-36 w-full resize-none bg-transparent px-1 py-1 text-[13.5px] leading-5 text-[#14213D] placeholder:text-[#6E778C] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 dark:text-[#FAF7F2] dark:placeholder:text-[#8C98B5]"
         />
 
         {/* Subtle Divider + Compact Bottom Toolbar */}
-        <div className="mt-1 flex flex-wrap items-center justify-between gap-2 border-t border-[#D8E2DD] pt-1.5 dark:border-[#292F30]">
+        <div className="mt-1 flex flex-wrap items-center justify-between gap-2 border-t border-[#D4CCBC] pt-1.5 dark:border-[#293961]">
           {/* Left: Sources & AI Provider/Model Selectors */}
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
             {/* Sources Selector */}
@@ -231,10 +231,10 @@ export default function ChatComposer({
                 }}
                 title="Select active data source"
                 className={cn(
-                  'inline-flex h-7 max-w-[200px] items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0C8A6B]/30 dark:focus-visible:ring-[#55BFA3]/30',
+                  'inline-flex h-7 max-w-[200px] items-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7B5902]/35 dark:focus-visible:ring-[#EEC067]/40',
                   sourceMenuOpen || activeSource
-                    ? 'border-[#B2DDD0] bg-[#E8F5F1] text-[#0C8A6B] dark:border-[#28453E] dark:bg-[#192B27] dark:text-[#55BFA3]'
-                    : 'border-[#D8E2DD] bg-[#F4F7F6] text-[#111D1A] hover:border-[#BCCBC4] hover:bg-[#EEF3F1] dark:border-[#292F30] dark:bg-[#1B1F20] dark:text-[#F1F3F2] dark:hover:border-[#363E40]',
+                    ? 'border-[#B6C6F2] bg-[#D9E2FF] text-[#0D1B36] dark:border-[#2E457D] dark:bg-[#1E2F5A] dark:text-[#EDF0FF]'
+                    : 'border-[#D4CCBC] bg-[#F6F2EA] text-[#14213D] hover:border-[#B8AF9D] hover:bg-[#EFE9DD] dark:border-[#293961] dark:bg-[#18264A] dark:text-[#FAF7F2] dark:hover:border-[#3B4F82]',
                 )}
               >
                 <Database
@@ -243,85 +243,85 @@ export default function ChatComposer({
                   className={cn(
                     'shrink-0',
                     connectedSources.length > 0
-                      ? 'text-[#0C8A6B] dark:text-[#55BFA3]'
-                      : 'text-[#485A55] dark:text-[#9AA3A0]',
+                      ? 'text-[#7B5902] dark:text-[#EEC067]'
+                      : 'text-[#6E778C] dark:text-[#8C98B5]',
                   )}
                 />
                 <span className="truncate">{sourceLabel}</span>
                 <ChevronDown size={12} strokeWidth={1.6} className="shrink-0 opacity-75" />
               </button>
 
-              {sourceMenuOpen && (
-                <div
-                  role="listbox"
-                  aria-label="Active data source"
-                  className="absolute bottom-[calc(100%+8px)] left-0 z-50 w-64 rounded-2xl border border-[#E1E8E5] bg-white p-1.5 shadow-float dark:border-[#292F30] dark:bg-[#151819] dark:shadow-[0_12px_28px_rgba(0,0,0,0.55)]"
-                >
-                  <div className="px-3 py-1.5 text-[11px] font-medium text-[#687873] dark:text-[#9AA3A0]">
-                    Active source scope
-                  </div>
-                  <button
-                    type="button"
-                    role="option"
-                    aria-selected={activeSourceId === 'all'}
-                    onClick={() => {
-                      onSelectSource?.('all');
-                      setSourceMenuOpen(false);
-                    }}
-                    className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs transition-colors hover:bg-[#F1F5F3] dark:hover:bg-[#1B1F20]"
-                  >
-                    <span className="font-medium text-[#172421] dark:text-[#F1F3F2]">
-                      All connected sources ({connectedSources.length})
-                    </span>
-                    {activeSourceId === 'all' && (
-                      <Check size={14} strokeWidth={1.6} className="text-[#0D9B78] dark:text-[#55BFA3]" />
-                    )}
-                  </button>
-                  {connectedSources.map(src => {
-                    const isFile = src.kind === 'file' || src.kind === 'excel';
-                    return (
-                      <button
-                        key={src.id}
-                        type="button"
-                        role="option"
-                        aria-selected={activeSourceId === src.id}
-                        onClick={() => {
-                          onSelectSource?.(src.id);
-                          setSourceMenuOpen(false);
-                        }}
-                        className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs transition-colors hover:bg-[#F1F5F3] dark:hover:bg-[#1B1F20]"
-                      >
-                        {isFile ? (
-                          <FileSpreadsheet size={14} strokeWidth={1.5} className="shrink-0 text-[#687873] dark:text-[#9AA3A0]" />
-                        ) : (
-                          <Database size={14} strokeWidth={1.5} className="shrink-0 text-[#687873] dark:text-[#9AA3A0]" />
-                        )}
-                        <span className="min-w-0 flex-1 truncate text-[#172421] dark:text-[#F1F3F2]">
-                          {src.label}
-                        </span>
-                        {activeSourceId === src.id && (
-                          <Check size={14} strokeWidth={1.6} className="shrink-0 text-[#0D9B78] dark:text-[#55BFA3]" />
-                        )}
-                      </button>
-                    );
-                  })}
-                  {onNavigateSources && (
-                    <div className="mt-1 border-t border-[#E1E8E5] pt-1 dark:border-[#292F30]">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSourceMenuOpen(false);
-                          onNavigateSources();
-                        }}
-                        className="flex w-full items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium text-[#0D9B78] transition-colors hover:bg-[#E6F5F0] dark:text-[#55BFA3] dark:hover:bg-[#192B27]"
-                      >
-                        <Plus size={14} strokeWidth={1.6} />
-                        Manage data sources
-                      </button>
-                    </div>
-                  )}
+              <div
+                role="listbox"
+                aria-label="Active data source"
+                data-open={sourceMenuOpen ? 'true' : 'false'}
+                style={{ transformOrigin: 'bottom left' }}
+                className="origin-menu absolute bottom-[calc(100%+8px)] left-0 z-50 w-64 rounded-md border border-[#D4CCBC] bg-white p-1.5 shadow-float dark:border-[#293961] dark:bg-[#18264A] dark:shadow-[0_12px_28px_rgba(8,14,33,0.65)]"
+              >
+                <div className="px-3 py-1.5 text-[11px] font-semibold text-[#3E4A63] dark:text-[#C7CEDE]">
+                  Active source scope
                 </div>
-              )}
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={activeSourceId === 'all'}
+                  onClick={() => {
+                    onSelectSource?.('all');
+                    setSourceMenuOpen(false);
+                  }}
+                  className="flex w-full items-center justify-between rounded px-3 py-2 text-left text-xs transition-colors hover:bg-[#F6F2EA] dark:hover:bg-[#20315C]"
+                >
+                  <span className="font-semibold text-[#14213D] dark:text-[#FAF7F2]">
+                    All connected sources ({connectedSources.length})
+                  </span>
+                  {activeSourceId === 'all' && (
+                    <Check size={14} strokeWidth={1.75} className="text-[#7B5902] dark:text-[#EEC067]" />
+                  )}
+                </button>
+                {connectedSources.map(src => {
+                  const isFile = src.kind === 'file' || src.kind === 'excel';
+                  return (
+                    <button
+                      key={src.id}
+                      type="button"
+                      role="option"
+                      aria-selected={activeSourceId === src.id}
+                      onClick={() => {
+                        onSelectSource?.(src.id);
+                        setSourceMenuOpen(false);
+                      }}
+                      className="flex w-full items-center gap-2 rounded px-3 py-2 text-left text-xs transition-colors hover:bg-[#F6F2EA] dark:hover:bg-[#20315C]"
+                    >
+                      {isFile ? (
+                        <FileSpreadsheet size={14} strokeWidth={1.5} className="shrink-0 text-[#3E4A63] dark:text-[#C7CEDE]" />
+                      ) : (
+                        <Database size={14} strokeWidth={1.5} className="shrink-0 text-[#3E4A63] dark:text-[#C7CEDE]" />
+                      )}
+                      <span className="min-w-0 flex-1 truncate text-[#14213D] dark:text-[#FAF7F2]">
+                        {src.label}
+                      </span>
+                      {activeSourceId === src.id && (
+                        <Check size={14} strokeWidth={1.75} className="shrink-0 text-[#7B5902] dark:text-[#EEC067]" />
+                      )}
+                    </button>
+                  );
+                })}
+                {onNavigateSources && (
+                  <div className="mt-1 border-t border-[#D4CCBC] pt-1 dark:border-[#293961]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSourceMenuOpen(false);
+                        onNavigateSources();
+                      }}
+                      className="flex w-full items-center gap-1.5 rounded px-3 py-1.5 text-xs font-semibold text-[#7B5902] transition-colors hover:bg-[#F7E6C4] dark:text-[#EEC067] dark:hover:bg-[#3B2B08]"
+                    >
+                      <Plus size={14} strokeWidth={1.75} />
+                      Manage data sources
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
 
             {/* AI Provider / Model Selector */}
@@ -337,82 +337,74 @@ export default function ChatComposer({
                 }}
                 title="Select SQL generation provider"
                 className={cn(
-                  'inline-flex h-7 max-w-[210px] items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0C8A6B]/30 dark:focus-visible:ring-[#55BFA3]/30',
+                  'inline-flex h-7 max-w-[210px] items-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7B5902]/35 dark:focus-visible:ring-[#EEC067]/40',
                   modelOpen
-                    ? 'border-[#B2DDD0] bg-[#E8F5F1] text-[#0C8A6B] dark:border-[#28453E] dark:bg-[#192B27] dark:text-[#55BFA3]'
-                    : 'border-[#D8E2DD] bg-[#F4F7F6] text-[#111D1A] hover:border-[#BCCBC4] hover:bg-[#EEF3F1] dark:border-[#292F30] dark:bg-[#1B1F20] dark:text-[#F1F3F2] dark:hover:border-[#363E40]',
+                    ? 'border-[#E5C98B] bg-[#F7E6C4] text-[#412D00] dark:border-[#6B5014] dark:bg-[#3B2B08] dark:text-[#FFDEA4]'
+                    : 'border-[#D4CCBC] bg-[#F6F2EA] text-[#14213D] hover:border-[#B8AF9D] hover:bg-[#EFE9DD] dark:border-[#293961] dark:bg-[#18264A] dark:text-[#FAF7F2] dark:hover:border-[#3B4F82]',
                 )}
               >
                 {modelBusy ? (
-                  <LoaderCircle size={13} strokeWidth={1.6} className="shrink-0 animate-spin text-[#0C8A6B] dark:text-[#55BFA3]" />
+                  <LoaderCircle size={13} strokeWidth={1.6} className="shrink-0 animate-spin text-[#7B5902] dark:text-[#EEC067]" />
                 ) : (
-                  <Zap size={13} strokeWidth={1.6} className="shrink-0 text-[#0C8A6B] dark:text-[#55BFA3]" />
+                  <Zap size={13} strokeWidth={1.7} className="shrink-0 text-[#7B5902] dark:text-[#EEC067]" />
                 )}
                 <span className="truncate font-mono text-[11px]">{modelLabel}</span>
                 <ChevronDown size={12} strokeWidth={1.6} className="shrink-0 opacity-75" />
               </button>
 
-              {modelOpen && (
-                <div
-                  role="listbox"
-                  aria-label="Select AI model"
-                  className="absolute bottom-[calc(100%+8px)] left-0 z-50 w-64 rounded-2xl border border-[#E1E8E5] bg-white p-1.5 shadow-float dark:border-[#292F30] dark:bg-[#151819] dark:shadow-[0_12px_28px_rgba(0,0,0,0.55)]"
-                >
-                  <div className="px-3 py-1.5 text-[11px] font-medium text-[#687873] dark:text-[#9AA3A0]">
-                    SQL generation provider
-                  </div>
-                  {modelOptions.map(option => (
-                    <button
-                      key={`${option.provider}:${option.model}`}
-                      type="button"
-                      role="option"
-                      aria-selected={selectedProvider === option.provider}
-                      onClick={() =>
-                        void chooseModel({ provider: option.provider, model: option.model })
-                      }
-                      className="flex w-full items-start gap-2 rounded-xl px-3 py-2 text-left transition-colors hover:bg-[#F1F5F3] dark:hover:bg-[#1B1F20]"
-                    >
-                      <span className="mt-0.5 w-4 shrink-0 text-[#0D9B78] dark:text-[#55BFA3]">
-                        {selectedProvider === option.provider && <Check size={14} strokeWidth={1.6} />}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-xs font-medium text-[#172421] dark:text-[#F1F3F2]">
-                          {option.providerLabel}
-                        </span>
-                        <span className="mt-0.5 block truncate font-mono text-[11px] text-[#687873] dark:text-[#9AA3A0]">
-                          {option.label}
-                        </span>
-                        <span className="mt-0.5 block text-[11px] text-[#899791] dark:text-[#6E7875]">
-                          {option.note}
-                        </span>
-                      </span>
-                    </button>
-                  ))}
+              <div
+                role="listbox"
+                aria-label="Select AI model"
+                data-open={modelOpen ? 'true' : 'false'}
+                style={{ transformOrigin: 'bottom left' }}
+                className="origin-menu absolute bottom-[calc(100%+8px)] left-0 z-50 w-64 rounded-md border border-[#D4CCBC] bg-white p-1.5 shadow-float dark:border-[#293961] dark:bg-[#18264A] dark:shadow-[0_12px_28px_rgba(8,14,33,0.65)]"
+              >
+                <div className="px-3 py-1.5 text-[11px] font-semibold text-[#3E4A63] dark:text-[#C7CEDE]">
+                  SQL generation provider
                 </div>
-              )}
+                {modelOptions.map(option => (
+                  <button
+                    key={`${option.provider}:${option.model}`}
+                    type="button"
+                    role="option"
+                    aria-selected={selectedProvider === option.provider}
+                    onClick={() =>
+                      void chooseModel({ provider: option.provider, model: option.model })
+                    }
+                    className="flex w-full items-start gap-2 rounded px-3 py-2 text-left transition-colors hover:bg-[#F6F2EA] dark:hover:bg-[#20315C]"
+                  >
+                    <span className="mt-0.5 w-4 shrink-0 text-[#7B5902] dark:text-[#EEC067]">
+                      {selectedProvider === option.provider && <Check size={14} strokeWidth={1.75} />}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-xs font-semibold text-[#14213D] dark:text-[#FAF7F2]">
+                        {option.providerLabel}
+                      </span>
+                      <span className="mt-0.5 block truncate font-mono text-[11px] text-[#3E4A63] dark:text-[#C7CEDE]">
+                        {option.label}
+                      </span>
+                      <span className="mt-0.5 block text-[11px] text-[#6E778C] dark:text-[#8C98B5]">
+                        {option.note}
+                      </span>
+                    </span>
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 
-          {/* Right: Keyboard Hints + Circular Send / Stop Button */}
+          {/* Right: Circular Send / Stop Button */}
           <div className="ml-auto flex shrink-0 items-center gap-2.5">
-            <span className="hidden items-center gap-1.5 text-[11px] text-[#647671] dark:text-[#6E7875] md:inline-flex">
-              <kbd className="kbd-cap rounded-full px-2">Enter</kbd>
-              <span>send</span>
-              <span aria-hidden="true">·</span>
-              <kbd className="kbd-cap rounded-full px-2">Shift + Enter</kbd>
-              <span>new line</span>
-            </span>
-
             <button
               type="button"
               disabled={!loading && (!input.trim() || !hasSources)}
               onClick={loading ? onStop : submit}
               aria-label={loading ? 'Stop response' : 'Send question'}
               title={loading ? 'Stop response' : 'Send question'}
-              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0C8A6B]/40 disabled:cursor-not-allowed disabled:opacity-40 dark:focus-visible:ring-[#55BFA3]/40 ${
+              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-all duration-state-change active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7B5902]/45 disabled:cursor-not-allowed disabled:opacity-40 dark:focus-visible:ring-[#EEC067]/50 ${
                 loading
-                  ? 'bg-[#C04444] text-white hover:bg-[#A43737] dark:bg-[#D97777] dark:text-[#0B0D0E] dark:hover:bg-[#C45151]'
-                  : 'bg-[#0C8A6B] text-white hover:bg-[#097258] dark:bg-[#55BFA3] dark:text-[#0B0D0E] dark:hover:bg-[#44AA8F]'
+                  ? 'bg-[#BA1A1A] text-white hover:bg-[#93000A] dark:bg-[#FFB4AB] dark:text-[#690005]'
+                  : 'bg-[#14213D] text-[#FAF7F2] hover:bg-[#1E3159] dark:bg-[#FAF7F2] dark:text-[#0B132B] dark:hover:bg-[#EDE7DC]'
               }`}
             >
               {loading ? <Square size={11} fill="currentColor" /> : <ArrowUp size={15} strokeWidth={2.2} />}

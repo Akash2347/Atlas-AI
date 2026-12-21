@@ -1,5 +1,6 @@
 import { Activity, Coins, Hash, Percent, TrendingDown, TrendingUp } from 'lucide-react';
 import type { DashboardWidget } from '../../lib/api';
+import { DASHBOARD_TOKENS, inferMetricPolarity, resolveDeltaTone } from '../../lib/dashboardTokens';
 import { human } from '../../lib/utils';
 import { formatExactValue, formatMetricLabel, formatValue, inferSemantic, type SemanticType } from '../../utils/format_number';
 
@@ -16,25 +17,31 @@ function iconFor(semType: SemanticType, value: number) {
   if (semType === 'currency') {
     return value < 0
       ? { Icon: TrendingDown, accent: 'bg-[#C45151] dark:bg-[#D97777]', cls: 'border-[#F1C5C5] bg-[#FDEEEE] text-[#C45151] dark:border-[#D97777]/35 dark:bg-[#D97777]/15 dark:text-[#D97777]' }
-      : { Icon: Coins, accent: 'bg-[#0D9B78] dark:bg-[#55BFA3]', cls: 'border-[#B7E4D6] bg-[#E2F5EF] text-[#0D9B78] dark:border-[#55BFA3]/35 dark:bg-[#55BFA3]/15 dark:text-[#55BFA3]' };
+      : { Icon: Coins, accent: 'bg-[#14213D] dark:bg-[#EEC067]', cls: 'border-[#B6C6F2] bg-[#D9E2FF] text-[#14213D] dark:border-[#EEC067]/35 dark:bg-[#EEC067]/15 dark:text-[#EEC067]' };
   }
   if (semType === 'percentage' || semType === 'percentage_fraction') {
-    return { Icon: Percent, accent: 'bg-[#0D9B78] dark:bg-[#55BFA3]', cls: 'border-[#B7E4D6] bg-[#E2F5EF] text-[#0D9B78] dark:border-[#55BFA3]/35 dark:bg-[#55BFA3]/15 dark:text-[#55BFA3]' };
+    return { Icon: Percent, accent: 'bg-[#14213D] dark:bg-[#EEC067]', cls: 'border-[#B6C6F2] bg-[#D9E2FF] text-[#14213D] dark:border-[#EEC067]/35 dark:bg-[#EEC067]/15 dark:text-[#EEC067]' };
   }
   if (semType === 'count') {
-    return { Icon: Hash, accent: 'bg-[#0D9B78] dark:bg-[#55BFA3]', cls: 'border-[#B7E4D6] bg-[#E2F5EF] text-[#0D9B78] dark:border-[#55BFA3]/35 dark:bg-[#55BFA3]/15 dark:text-[#55BFA3]' };
+    return { Icon: Hash, accent: 'bg-[#14213D] dark:bg-[#EEC067]', cls: 'border-[#B6C6F2] bg-[#D9E2FF] text-[#14213D] dark:border-[#EEC067]/35 dark:bg-[#EEC067]/15 dark:text-[#EEC067]' };
   }
-  return { Icon: Activity, accent: 'bg-[#0D9B78] dark:bg-[#55BFA3]', cls: 'border-[#E1E8E5] bg-[#F7F9F8] text-[#687873] dark:border-[#363E40] dark:bg-[#1B1F20] dark:text-[#C8CFD1]' };
+  return { Icon: Activity, accent: 'bg-[#14213D] dark:bg-[#EEC067]', cls: 'border-[#D4CCBC] bg-[#FCF9F4] text-[#3E4A63] dark:border-[#3B4F82] dark:bg-[#20315C] dark:text-[#C7CEDE]' };
 }
 
 const DELTA_COL_RE = /(?:^|[\s_-])(?:pct_change|percent_change|change_pct|growth_pct|growth_rate|growth|delta|variance_pct|mom|yoy|qoq)(?:$|[\s_-])/i;
 const PRIOR_COL_RE = /(?:^|[\s_-])(?:prev|previous|prior|last_period|baseline)(?:$|[\s_-])/i;
 
-export default function DashboardKpiWidget({ widget }: { widget: DashboardWidget }) {
+export default function DashboardKpiWidget({
+  widget,
+  highlighted = false,
+}: {
+  widget: DashboardWidget;
+  highlighted?: boolean;
+}) {
   const rows = widget.display_rows ?? widget.rows ?? [];
   const row = rows[0];
   if (!row) {
-    return <p className="text-xs text-[#687873] dark:text-[#A3AAAD]">No metric value returned.</p>;
+    return <p className="text-xs text-[#3E4A63] dark:text-[#C7CEDE]">No metric value returned.</p>;
   }
 
   const cols = widget.columns?.length ? widget.columns : Object.keys(row);
@@ -111,7 +118,7 @@ export default function DashboardKpiWidget({ widget }: { widget: DashboardWidget
     const firstKey = cols[0];
     return (
       <div className="py-1" data-testid={`kpi-widget-${widget.id}`}>
-        <div className="font-display text-xl font-bold text-[#172421] dark:text-[#F2F4F5]">
+        <div className="font-display text-xl font-bold text-[#14213D] dark:text-[#FAF7F2]">
           {row[firstKey] == null ? '—' : String(row[firstKey])}
         </div>
       </div>
@@ -138,18 +145,21 @@ export default function DashboardKpiWidget({ widget }: { widget: DashboardWidget
         .join(' · ')
     : '';
 
+  const polarity = inferMetricPolarity(primary.col, widget.title);
+  const deltaTone = deltaBadge ? resolveDeltaTone(deltaBadge.value, polarity) : 'neutral';
+
   return (
     <div className="flex flex-col justify-between gap-2" data-testid={`kpi-widget-${widget.id}`}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <div
             title={hoverTitle}
-            className="truncate font-display text-2xl font-semibold tracking-[-0.02em] text-[#172421] tabular-nums dark:text-[#F1F3F2] sm:text-[26px]"
+            className={highlighted ? DASHBOARD_TOKENS.kpiValueHero : DASHBOARD_TOKENS.kpiValue}
           >
             {primary.formatted}
           </div>
           {contextLabel && (
-            <div className="mt-0.5 truncate text-xs text-[#687873] dark:text-[#9AA3A0]">
+            <div className="mt-0.5 truncate text-xs text-[#3E4A63] dark:text-[#C7CEDE]">
               {contextLabel}
             </div>
           )}
@@ -162,27 +172,23 @@ export default function DashboardKpiWidget({ widget }: { widget: DashboardWidget
       {deltaBadge && (
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
           <span
-            className={
-              deltaBadge.value > 0
-                ? 'inline-flex items-center gap-1 rounded-full bg-[#E6F6EF] px-2 py-0.5 font-semibold text-[#168B61] dark:bg-[#55B88A]/15 dark:text-[#55B88A]'
-                : deltaBadge.value < 0
-                  ? 'inline-flex items-center gap-1 rounded-full bg-[#FDEEEE] px-2 py-0.5 font-semibold text-[#C45151] dark:bg-[#D97777]/15 dark:text-[#D97777]'
-                  : 'inline-flex items-center gap-1 rounded-full bg-[#F1F5F3] px-2 py-0.5 font-semibold text-[#687873] dark:bg-[#1B1F20] dark:text-[#A3AAAD]'
-            }
+            data-delta-tone={deltaTone}
+            aria-label={`${deltaBadge.formatted} (${deltaTone === 'positive' ? 'favorable' : deltaTone === 'negative' ? 'unfavorable' : 'neutral'} change)`}
+            className={DASHBOARD_TOKENS.toneBadge[deltaTone]}
           >
-            {deltaBadge.value >= 0 ? <TrendingUp size={11} /> : <TrendingDown size={11} />}
+            {deltaBadge.value >= 0 ? <TrendingUp size={11} aria-hidden="true" /> : <TrendingDown size={11} aria-hidden="true" />}
             {deltaBadge.formatted}
           </span>
-          <span className="truncate text-[11px] text-[#687873] dark:text-[#A3AAAD]">{deltaBadge.label}</span>
+          <span className="truncate text-[11px] text-[#3E4A63] dark:text-[#C7CEDE]">{deltaBadge.label}</span>
         </div>
       )}
 
       {secondary.length > 0 && (
-        <div className="flex flex-wrap gap-x-3 gap-y-1 border-t border-[#E1E8E5] pt-2 dark:border-[#292F30]">
+        <div className="flex flex-wrap gap-x-3 gap-y-1 border-t border-[#D4CCBC] pt-2 dark:border-[#293961]">
           {secondary.map(item => (
             <div key={item.col} className="text-[11px]" title={item.exactFormatted}>
-              <span className="text-[#687873] dark:text-[#A3AAAD]">{item.label}: </span>
-              <span className="font-semibold text-[#172421] tabular-nums dark:text-[#F2F4F5]">{item.formatted}</span>
+              <span className="text-[#3E4A63] dark:text-[#C7CEDE]">{item.label}: </span>
+              <span className="font-semibold text-[#14213D] tabular-nums dark:text-[#FAF7F2]">{item.formatted}</span>
             </div>
           ))}
         </div>

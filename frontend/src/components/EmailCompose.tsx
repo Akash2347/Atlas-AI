@@ -84,16 +84,16 @@ export default function EmailCompose({
         aria-label="Email report"
         className="card w-full max-w-xl overflow-hidden shadow-float dark:shadow-[0_16px_40px_rgba(0,0,0,0.6)]"
       >
-        <div className="flex items-center justify-between border-b border-[#E1E8E5] bg-[#F7F9F8] px-6 py-4 dark:border-[#292F30] dark:bg-[#101213]">
+        <div className="flex items-center justify-between border-b border-[#D4CCBC] bg-[#FCF9F4] px-6 py-4 dark:border-[#293961] dark:bg-[#0F1833]">
           <div className="flex items-center gap-3">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E1E8E5] bg-white text-[#687873] dark:border-[#292F30] dark:bg-[#151819] dark:text-[#9AA3A0]">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#D4CCBC] bg-white text-[#3E4A63] dark:border-[#293961] dark:bg-[#18264A] dark:text-[#C7CEDE]">
               <Mail size={16} strokeWidth={1.5} />
             </div>
             <div>
-              <h2 className="font-display text-[15px] font-semibold text-[#172421] dark:text-[#F1F3F2]">
+              <h2 className="font-display text-[15px] font-semibold text-[#14213D] dark:text-[#FAF7F2]">
                 Share analysis
               </h2>
-              <p className="mt-0.5 text-xs text-[#687873] dark:text-[#9AA3A0]">
+              <p className="mt-0.5 text-xs text-[#3E4A63] dark:text-[#C7CEDE]">
                 Email query results with an optional Excel workbook attachment
               </p>
             </div>
@@ -116,7 +116,7 @@ export default function EmailCompose({
         ) : (
           <form className="space-y-4 p-6" onSubmit={send}>
             <label className="block">
-              <span className="mb-1.5 block text-xs font-semibold text-[#3B4D48] dark:text-[#C8CFD1]">
+              <span className="mb-1.5 block text-xs font-semibold text-[#3B4D48] dark:text-[#C7CEDE]">
                 From account
               </span>
               <select
@@ -149,7 +149,7 @@ export default function EmailCompose({
             />
 
             <label className="block">
-              <span className="mb-1.5 block text-xs font-semibold text-[#3B4D48] dark:text-[#C8CFD1]">
+              <span className="mb-1.5 block text-xs font-semibold text-[#3B4D48] dark:text-[#C7CEDE]">
                 Message
               </span>
               <textarea
@@ -159,18 +159,18 @@ export default function EmailCompose({
               />
             </label>
 
-            <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-[#E1E8E5] bg-[#F7F9F8] px-3.5 py-2.5 text-xs font-medium text-[#3B4D48] dark:border-[#292F30] dark:bg-[#101213] dark:text-[#C8CFD1]">
+            <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-[#D4CCBC] bg-[#FCF9F4] px-3.5 py-2.5 text-xs font-medium text-[#3B4D48] dark:border-[#293961] dark:bg-[#0F1833] dark:text-[#C7CEDE]">
               <input
                 type="checkbox"
                 checked={attach}
                 onChange={e => setAttach(e.target.checked)}
-                className="accent-[#0D9B78] dark:accent-[#55BFA3]"
+                className="accent-[#14213D] dark:accent-[#EEC067]"
               />
-              <Paperclip size={15} className="text-[#0D9B78] dark:text-[#55BFA3]" />
+              <Paperclip size={15} className="text-[#14213D] dark:text-[#EEC067]" />
               Attach Excel workbook (`.xlsx`)
             </label>
 
-            <div className="flex justify-end gap-2.5 border-t border-[#E1E8E5] pt-4 dark:border-[#292F30]">
+            <div className="flex justify-end gap-2.5 border-t border-[#D4CCBC] pt-4 dark:border-[#293961]">
               <Button type="button" variant="ghost" onClick={close}>
                 Cancel
               </Button>

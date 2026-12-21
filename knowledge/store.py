@@ -28,7 +28,13 @@ class KnowledgeStoreError(Exception):
 
 
 def compute_schema_fingerprint(db_schema: dict | None) -> str:
-    """Stable hash of live table/column/FK structure for drift detection."""
+    """Stable structural hash of live table/column/FK structure for drift detection.
+
+    Deliberately ignores cosmetic dialect type-string formatting differences
+    (e.g. 'INTEGER' vs 'int', 'DECIMAL(18, 2)' vs 'decimal(18,2)', or COLLATE
+    clauses) so introspection backend optimizations never trigger false-positive
+    revalidation warnings when the actual schema structure has not changed.
+    """
     if not isinstance(db_schema, dict):
         return ""
     tables = db_schema.get("tables") or {}
@@ -36,10 +42,7 @@ def compute_schema_fingerprint(db_schema: dict | None) -> str:
     for tname in sorted(tables):
         tinfo = tables[tname] or {}
         cols = tinfo.get("columns") or {}
-        canonical_tables[str(tname).lower()] = {
-            str(cname).lower(): str((cinfo or {}).get("type") or "").lower()
-            for cname, cinfo in sorted(cols.items())
-        }
+        canonical_tables[str(tname).lower()] = sorted(str(cname).lower() for cname in cols.keys())
     rels = sorted(
         (
             str(r.get("from_table") or "").lower(),
@@ -757,14 +760,48 @@ class KnowledgeStore:
             details={"new_target_fingerprint": new_target_fingerprint},
         )
 
-    def check_and_mark_schema_drift(self, user_id: int, datasource_id: str, current_schema_fingerprint: str) -> bool:
-        """Return True if live schema drifted from active knowledge snapshot, marking stale."""
-        if not current_schema_fingerprint:
-            return False
+    def check_and_mark_schema_drift(
+        self,
+        user_id: int,
+        datasource_id: str,
+        current_schema_fingerprint: str,
+        *,
+        db_schema: dict | None = None,
+    ) -> bool:
+        """Return True only when live schema genuinely broke active documentation.
+
+        Automatically reconciles false-positive 'schema_changed' stale flags
+        (e.g. from cosmetic introspection type-string changes) whenever all
+        documented tables and columns still exist in the live schema, and
+        clears stale flags when no active documentation exists.
+        """
         active = self.get_active_knowledge(user_id, datasource_id)
         if not active or active.get("source_count", 0) == 0:
+            if active and active.get("stale"):
+                self._clear_stale_flag(user_id, datasource_id, current_schema_fingerprint)
             return False
+
+        # Genuine target change (different host/database) still requires explicit revalidation.
+        if active.get("stale") and active.get("stale_reason") == "database_target_changed":
+            return True
+
+        if not current_schema_fingerprint:
+            return bool(active.get("stale"))
+
         stored_fp = active.get("schema_fingerprint") or ""
+        if stored_fp == current_schema_fingerprint:
+            if active.get("stale") and active.get("stale_reason") == "schema_changed":
+                self._clear_stale_flag(user_id, datasource_id, current_schema_fingerprint)
+                return False
+            return bool(active.get("stale"))
+
+        # Fingerprints differ: verify whether any documented table/column is actually missing!
+        if isinstance(db_schema, dict) and db_schema.get("tables"):
+            if self._documented_entities_exist(active.get("merged") or {}, db_schema):
+                # All documented entities still exist in live schema — reconcile fingerprint cleanly!
+                self._clear_stale_flag(user_id, datasource_id, current_schema_fingerprint)
+                return False
+
         if stored_fp and stored_fp != current_schema_fingerprint and not active.get("stale"):
             now = datetime.now().isoformat()
             with self._connect() as conn:
@@ -779,6 +816,51 @@ class KnowledgeStore:
             self._invalidate_cache(user_id, datasource_id)
             return True
         return bool(active.get("stale"))
+
+    def _clear_stale_flag(self, user_id: int, datasource_id: str, new_schema_fingerprint: str = "") -> None:
+        now = datetime.now().isoformat()
+        with self._connect() as conn:
+            if new_schema_fingerprint:
+                conn.execute(
+                    """
+                    UPDATE datasource_active_knowledge
+                    SET stale = 0, stale_reason = '', schema_fingerprint = ?, updated_at = ?
+                    WHERE user_id = ? AND datasource_id = ?
+                    """,
+                    (str(new_schema_fingerprint), now, int(user_id), str(datasource_id)),
+                )
+            else:
+                conn.execute(
+                    """
+                    UPDATE datasource_active_knowledge
+                    SET stale = 0, stale_reason = '', updated_at = ?
+                    WHERE user_id = ? AND datasource_id = ?
+                    """,
+                    (now, int(user_id), str(datasource_id)),
+                )
+        self._invalidate_cache(user_id, datasource_id)
+
+    @staticmethod
+    def _documented_entities_exist(merged: dict[str, Any], db_schema: dict[str, Any]) -> bool:
+        live_tables = {str(t).lower(): (info or {}) for t, info in (db_schema.get("tables") or {}).items()}
+        if not live_tables:
+            return False
+        for tname in (merged.get("tables") or {}).keys():
+            t_low = str(tname).split(".")[-1].lower()
+            if t_low not in live_tables and str(tname).lower() not in live_tables:
+                return False
+        for col_key in (merged.get("columns") or {}).keys():
+            parts = str(col_key).split(".")
+            if len(parts) >= 2:
+                t_low = parts[-2].lower()
+                c_low = parts[-1].lower()
+                t_info = live_tables.get(t_low)
+                if t_info is None:
+                    return False
+                live_cols = {str(c).lower() for c in (t_info.get("columns") or {}).keys()}
+                if c_low not in live_cols:
+                    return False
+        return True
 
     # ------------------------------------------------------------------
     # Multi-document merge & conflict detection

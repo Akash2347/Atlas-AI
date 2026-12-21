@@ -5,6 +5,7 @@ The database account should additionally have SELECT-only permissions.
 """
 from __future__ import annotations
 
+from functools import lru_cache
 import re
 from typing import Any, Iterable
 
@@ -76,6 +77,19 @@ def sql_for_parsing(sql: str, parameter_style: str = "format") -> str:
     return result
 
 
+@lru_cache(maxsize=256)
+def _parse_statements_cached(parse_sql: str, read_dialect: str) -> tuple[exp.Expression, ...]:
+    return tuple(stmt for stmt in parse(parse_sql, read=read_dialect) if stmt is not None)
+
+
+def parse_one_cached(parse_sql: str, read_dialect: str) -> exp.Expression:
+    """Return a defensive copy of a cached sqlglot AST to eliminate redundant parsing across stages."""
+    stmts = _parse_statements_cached(parse_sql, read_dialect)
+    if len(stmts) != 1:
+        return sqlglot.parse_one(parse_sql, read=read_dialect)
+    return stmts[0].copy()
+
+
 def validate_select(
     sql: str,
     allowed_tables: Iterable[str] | None = None,
@@ -116,7 +130,7 @@ def validate_select(
     for match in reversed(occurrences):
         parse_sql = parse_sql[:match.start()] + "NULL" + parse_sql[match.end():]
     try:
-        statements = [stmt for stmt in parse(parse_sql, read=resolve_sql_dialect(dialect)) if stmt is not None]
+        statements = [stmt.copy() for stmt in _parse_statements_cached(parse_sql, resolve_sql_dialect(dialect))]
     except Exception as exc:
         raise ValueError(f"Invalid {dialect} syntax: {str(exc)[:180]}") from exc
     if len(statements) != 1:

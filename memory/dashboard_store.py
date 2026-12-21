@@ -57,6 +57,36 @@ class DashboardStore:
 
     def _create_tables(self) -> None:
         ensure_schema(self.db_path)
+        self._ensure_intelligence_tables()
+
+    def _ensure_intelligence_tables(self) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS dashboard_intelligence_cache (
+                    dashboard_id TEXT NOT NULL,
+                    user_id INTEGER NOT NULL,
+                    cache_key TEXT NOT NULL,
+                    algorithm_version TEXT NOT NULL,
+                    payload_json TEXT NOT NULL,
+                    stale INTEGER NOT NULL DEFAULT 0,
+                    generated_at TEXT NOT NULL,
+                    expires_at REAL NOT NULL,
+                    PRIMARY KEY (dashboard_id, user_id, cache_key)
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS dashboard_intelligence_dismissals (
+                    dashboard_id TEXT NOT NULL,
+                    user_id INTEGER NOT NULL,
+                    recommendation_id TEXT NOT NULL,
+                    dismissed_at TEXT NOT NULL,
+                    PRIMARY KEY (dashboard_id, user_id, recommendation_id)
+                )
+                """
+            )
 
     # =========================================================
     # AUTHORIZATION
@@ -696,13 +726,47 @@ class DashboardStore:
             change_summary=f"Restored version {version_number}",
         )
 
-    def delete_dashboard(self, dashboard_id: str, user_id: int) -> None:
-        self.authorize(dashboard_id, user_id, required_role="owner")
+    def delete_dashboard(self, dashboard_id: str, user_id: int) -> dict[str, Any]:
+        """Permanently delete a dashboard and all dashboard-owned dependent records in one transaction.
+
+        Strictly owner-authorized. Never affects shared resources (datasources,
+        chat history, query history, result snapshots, profile caches, or other dashboards).
+        """
+        dash_id = str(dashboard_id)
         with self._connect() as conn:
-            conn.execute(
-                "UPDATE dashboards SET deleted_at = ?, updated_at = ? WHERE id = ?",
-                (_utc_now_iso(), _utc_now_iso(), str(dashboard_id)),
+            row = conn.execute(
+                "SELECT owner_user_id, deleted_at FROM dashboards WHERE id = ?",
+                (dash_id,),
+            ).fetchone()
+            if row is None or row["deleted_at"] is not None:
+                raise DashboardNotFoundError("Dashboard not found.")
+            if int(row["owner_user_id"]) != int(user_id):
+                raise DashboardAccessError("Only the dashboard owner can delete this dashboard.")
+
+            # Delete dashboard-owned child records first to satisfy foreign-key constraints cleanly.
+            dependent_tables = (
+                "dashboard_filter_cache",
+                "dashboard_intelligence_cache",
+                "dashboard_intelligence_dismissals",
+                "dashboard_refresh_history",
+                "dashboard_user_preferences",
+                "dashboard_permissions",
+                "dashboard_widgets",
+                "dashboard_versions",
             )
+            deleted_counts: dict[str, int] = {}
+            for tbl in dependent_tables:
+                cur = conn.execute(f"DELETE FROM {tbl} WHERE dashboard_id = ?", (dash_id,))
+                deleted_counts[tbl] = int(cur.rowcount or 0)
+
+            cur = conn.execute(
+                "DELETE FROM dashboards WHERE id = ? AND owner_user_id = ?",
+                (dash_id, int(user_id)),
+            )
+            if int(cur.rowcount or 0) != 1:
+                raise DashboardNotFoundError("Dashboard was already deleted.")
+            deleted_counts["dashboards"] = 1
+        return {"dashboard_id": dash_id, "deleted": True, "deleted_counts": deleted_counts}
 
     # =========================================================
     # OWNER-ISOLATED PROFILING CACHE
@@ -895,3 +959,116 @@ class DashboardStore:
                 (effective_tenant, int(user_id), str(scope_key)[:180], _json_dumps(layout), now),
             )
         return {**layout, "updated_at": now}
+
+    # =========================================================
+    # DASHBOARD INTELLIGENCE CACHE & RECOMMENDATION DISMISSALS
+    # =========================================================
+
+    def get_intelligence_cache(
+        self,
+        dashboard_id: str,
+        user_id: int,
+        *,
+        cache_key: str | None = None,
+    ) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            if cache_key:
+                row = conn.execute(
+                    """
+                    SELECT cache_key, algorithm_version, payload_json, stale, generated_at, expires_at
+                    FROM dashboard_intelligence_cache
+                    WHERE dashboard_id = ? AND user_id = ? AND cache_key = ?
+                    """,
+                    (str(dashboard_id), int(user_id), str(cache_key)),
+                ).fetchone()
+            else:
+                row = conn.execute(
+                    """
+                    SELECT cache_key, algorithm_version, payload_json, stale, generated_at, expires_at
+                    FROM dashboard_intelligence_cache
+                    WHERE dashboard_id = ? AND user_id = ?
+                    ORDER BY generated_at DESC
+                    LIMIT 1
+                    """,
+                    (str(dashboard_id), int(user_id)),
+                ).fetchone()
+            if row is None:
+                return None
+            payload = _json_loads(row["payload_json"], None)
+            if not isinstance(payload, dict):
+                return None
+            return {
+                "cache_key": str(row["cache_key"]),
+                "algorithm_version": str(row["algorithm_version"]),
+                "payload": payload,
+                "stale": bool(row["stale"]),
+                "generated_at": str(row["generated_at"]),
+                "expired": time.time() > float(row["expires_at"] or 0.0),
+            }
+
+    def save_intelligence_cache(
+        self,
+        dashboard_id: str,
+        user_id: int,
+        cache_key: str,
+        payload: dict[str, Any],
+        *,
+        ttl_seconds: int = 900,
+    ) -> None:
+        now = _utc_now_iso()
+        expires_at = time.time() + max(30, int(ttl_seconds))
+        algo = str(payload.get("algorithm_version") or "1.0.0")
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO dashboard_intelligence_cache
+                    (dashboard_id, user_id, cache_key, algorithm_version, payload_json, stale, generated_at, expires_at)
+                VALUES (?, ?, ?, ?, ?, 0, ?, ?)
+                ON CONFLICT(dashboard_id, user_id, cache_key) DO UPDATE SET
+                    algorithm_version = excluded.algorithm_version,
+                    payload_json = excluded.payload_json,
+                    stale = 0,
+                    generated_at = excluded.generated_at,
+                    expires_at = excluded.expires_at
+                """,
+                (str(dashboard_id), int(user_id), str(cache_key), algo, _json_dumps(payload), now, expires_at),
+            )
+
+    def invalidate_intelligence_cache(self, dashboard_id: str, user_id: int | None = None) -> None:
+        with self._connect() as conn:
+            if user_id is not None:
+                conn.execute(
+                    "UPDATE dashboard_intelligence_cache SET stale = 1 WHERE dashboard_id = ? AND user_id = ?",
+                    (str(dashboard_id), int(user_id)),
+                )
+            else:
+                conn.execute(
+                    "UPDATE dashboard_intelligence_cache SET stale = 1 WHERE dashboard_id = ?",
+                    (str(dashboard_id),),
+                )
+
+    def dismiss_recommendation(self, dashboard_id: str, user_id: int, recommendation_id: str) -> None:
+        self.authorize(dashboard_id, user_id, required_role="viewer")
+        now = _utc_now_iso()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO dashboard_intelligence_dismissals (dashboard_id, user_id, recommendation_id, dismissed_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(dashboard_id, user_id, recommendation_id) DO UPDATE SET
+                    dismissed_at = excluded.dismissed_at
+                """,
+                (str(dashboard_id), int(user_id), str(recommendation_id)[:180], now),
+            )
+
+    def get_dismissed_recommendations(self, dashboard_id: str, user_id: int) -> list[str]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT recommendation_id
+                FROM dashboard_intelligence_dismissals
+                WHERE dashboard_id = ? AND user_id = ?
+                """,
+                (str(dashboard_id), int(user_id)),
+            ).fetchall()
+            return [str(r["recommendation_id"]) for r in rows]

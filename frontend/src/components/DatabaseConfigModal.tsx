@@ -27,7 +27,8 @@ import type {
 } from '../lib/api';
 import { api } from '../lib/api';
 import { sanitizeErrorMessage } from '../lib/errorSanitizer';
-import { Badge, Button, Input, Loading } from './UI';
+import { AnimatedCheckmark, Badge, Button, CollapsibleDeleteItem, Input, Loading } from './UI';
+import { useDeleteCollapse } from '../lib/useDeleteCollapse';
 
 type Props = {
   db: DatabaseData;
@@ -133,6 +134,7 @@ export default function DatabaseConfigModal({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const replaceInputRef = useRef<HTMLInputElement>(null);
   const modalBodyRef = useRef<HTMLDivElement>(null);
+  const docDelete = useDeleteCollapse();
 
   const currentType = dbTypes.find(kind => kind.id === form.dialect);
 
@@ -374,20 +376,27 @@ export default function DatabaseConfigModal({
   }
 
   async function executeRemoveSource(doc: KnowledgeDocument) {
-    if (busyAction) return;
+    if (busyAction || docDelete.isDeleting(doc.id)) return;
     setBusyAction({ docId: doc.id, kind: 'remove_source' });
     try {
-      const res = await api.removeKnowledgeSource(db.id, doc.id);
-      setPendingConfirmAction(null);
-      const msg = res.message || 'Source file removed — learned knowledge retained.';
-      setUploadAlert({ tone: 'success', message: msg });
-      toast.success(msg);
-      if (inspectDetail?.document.id === doc.id) {
-        setInspectorOpen(false);
-        setInspectDetail(null);
-      }
-      await loadKnowledge();
-      onSaved();
+      await docDelete.runDelete(
+        doc.id,
+        async () => {
+          const res = await api.removeKnowledgeSource(db.id, doc.id);
+          setPendingConfirmAction(null);
+          const msg = res.message || 'Source file removed — learned knowledge retained.';
+          setUploadAlert({ tone: 'success', message: msg });
+          toast.success(msg);
+          if (inspectDetail?.document.id === doc.id) {
+            setInspectorOpen(false);
+            setInspectDetail(null);
+          }
+        },
+        async () => {
+          await loadKnowledge();
+          onSaved();
+        },
+      );
     } catch (err) {
       const msg = sanitizeErrorMessage(err, 'upload');
       setUploadAlert({ tone: 'error', message: msg });
@@ -398,20 +407,27 @@ export default function DatabaseConfigModal({
   }
 
   async function executeDeleteLearned(doc: KnowledgeDocument) {
-    if (busyAction) return;
+    if (busyAction || docDelete.isDeleting(doc.id)) return;
     setBusyAction({ docId: doc.id, kind: 'delete_learned' });
     try {
-      await api.deleteLearnedKnowledge(db.id, doc.id);
-      setPendingConfirmAction(null);
-      const msg = `Learned knowledge deleted for "${doc.original_filename}".`;
-      setUploadAlert({ tone: 'success', message: msg });
-      toast.success(msg);
-      if (inspectDetail?.document.id === doc.id) {
-        setInspectorOpen(false);
-        setInspectDetail(null);
-      }
-      await loadKnowledge();
-      onSaved();
+      await docDelete.runDelete(
+        doc.id,
+        async () => {
+          await api.deleteLearnedKnowledge(db.id, doc.id);
+          setPendingConfirmAction(null);
+          const msg = `Learned knowledge deleted for "${doc.original_filename}".`;
+          setUploadAlert({ tone: 'success', message: msg });
+          toast.success(msg);
+          if (inspectDetail?.document.id === doc.id) {
+            setInspectorOpen(false);
+            setInspectDetail(null);
+          }
+        },
+        async () => {
+          await loadKnowledge();
+          onSaved();
+        },
+      );
     } catch (err) {
       const msg = sanitizeErrorMessage(err, 'upload');
       setUploadAlert({ tone: 'error', message: msg });
@@ -428,23 +444,23 @@ export default function DatabaseConfigModal({
   function renderExtractedMap(title: string, rawObj: unknown, docName: string, docVer: number, kVer: number, statusText: string) {
     const entries = rawObj && typeof rawObj === 'object' ? Object.entries(rawObj as Record<string, string>) : [];
     return (
-      <div className="rounded-lg border border-[#E1E8E5] bg-white p-3 dark:border-[#292F30] dark:bg-[#151819]">
+      <div className="rounded-lg border border-[#D4CCBC] bg-white p-3 dark:border-[#293961] dark:bg-[#18264A]">
         <div className="flex items-center justify-between">
-          <p className="text-xs font-semibold text-[#687873] dark:text-[#9AA3A0]">
+          <p className="text-xs font-semibold text-[#3E4A63] dark:text-[#C7CEDE]">
             {title} ({entries.length})
           </p>
         </div>
         {entries.length === 0 ? (
-          <p className="mt-1 text-xs text-[#899791] dark:text-[#6E7875]">Not documented</p>
+          <p className="mt-1 text-xs text-[#6E778C] dark:text-[#8C98B5]">Not documented</p>
         ) : (
           <div className="mt-1.5 max-h-40 space-y-1.5 overflow-y-auto text-[11px]">
             {entries.map(([k, v]) => (
-              <div key={k} className="border-b border-[#F1F5F3] pb-1 last:border-0 last:pb-0 dark:border-[#292F30]">
+              <div key={k} className="border-b border-[#F6F2EA] pb-1 last:border-0 last:pb-0 dark:border-[#293961]">
                 <div>
-                  <strong className="font-mono text-[#172421] dark:text-[#F2F4F5]">{k}:</strong>{' '}
-                  <span className="text-[#687873] dark:text-[#C8CFD1]">{String(v)}</span>
+                  <strong className="font-mono text-[#14213D] dark:text-[#FAF7F2]">{k}:</strong>{' '}
+                  <span className="text-[#3E4A63] dark:text-[#C7CEDE]">{String(v)}</span>
                 </div>
-                <p className="mt-0.5 text-[10px] text-[#899791]">
+                <p className="mt-0.5 text-[10px] text-[#6E778C]">
                   Source: {docName} (doc v{docVer}
                   {kVer > 0 ? ` · knowledge v${kVer}` : ''} · {statusText})
                 </p>
@@ -459,18 +475,18 @@ export default function DatabaseConfigModal({
   function renderExtractedList(title: string, rawList: unknown, docName: string, docVer: number, kVer: number, statusText: string) {
     const items = Array.isArray(rawList) ? (rawList as string[]) : [];
     return (
-      <div className="rounded-lg border border-[#E1E8E5] bg-white p-3 dark:border-[#292F30] dark:bg-[#151819]">
-        <p className="text-xs font-semibold text-[#687873] dark:text-[#9AA3A0]">
+      <div className="rounded-lg border border-[#D4CCBC] bg-white p-3 dark:border-[#293961] dark:bg-[#18264A]">
+        <p className="text-xs font-semibold text-[#3E4A63] dark:text-[#C7CEDE]">
           {title} ({items.length})
         </p>
         {items.length === 0 ? (
-          <p className="mt-1 text-xs text-[#899791] dark:text-[#6E7875]">Not documented</p>
+          <p className="mt-1 text-xs text-[#6E778C] dark:text-[#8C98B5]">Not documented</p>
         ) : (
-          <ul className="mt-1.5 space-y-1.5 text-[11px] text-[#687873] dark:text-[#C8CFD1]">
+          <ul className="mt-1.5 space-y-1.5 text-[11px] text-[#3E4A63] dark:text-[#C7CEDE]">
             {items.map((item, idx) => (
-              <li key={idx} className="border-b border-[#F1F5F3] pb-1 last:border-0 last:pb-0 dark:border-[#292F30]">
+              <li key={idx} className="border-b border-[#F6F2EA] pb-1 last:border-0 last:pb-0 dark:border-[#293961]">
                 <div>• {item}</div>
-                <p className="mt-0.5 text-[10px] text-[#899791]">
+                <p className="mt-0.5 text-[10px] text-[#6E778C]">
                   Source: {docName} (doc v{docVer}
                   {kVer > 0 ? ` · knowledge v${kVer}` : ''} · {statusText})
                 </p>
@@ -496,12 +512,12 @@ export default function DatabaseConfigModal({
         className="card flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden shadow-float"
       >
         {/* Header */}
-        <div className="flex items-start justify-between border-b border-[#E1E8E5] bg-[#F7F9F8] px-6 py-4 dark:border-[#292F30] dark:bg-[#101213]">
+        <div className="flex items-start justify-between border-b border-[#D4CCBC] bg-[#FCF9F4] px-6 py-4 dark:border-[#293961] dark:bg-[#0F1833]">
           <div className="min-w-0">
-            <h2 className="truncate font-display text-base font-semibold text-[#172421] dark:text-[#F1F3F2]">
+            <h2 className="truncate font-display text-base font-semibold text-[#14213D] dark:text-[#FAF7F2]">
               Configure {db.label}
             </h2>
-            <p className="mt-0.5 text-xs text-[#687873] dark:text-[#9AA3A0]">
+            <p className="mt-0.5 text-xs text-[#3E4A63] dark:text-[#C7CEDE]">
               Edit connection settings or manage optional datasource-specific documentation.
             </p>
           </div>
@@ -511,7 +527,7 @@ export default function DatabaseConfigModal({
         </div>
 
         {/* Tabs */}
-        <div className="flex items-center gap-2 border-b border-[#E1E8E5] bg-white px-6 pt-3 dark:border-[#292F30] dark:bg-[#151819]">
+        <div className="flex items-center gap-2 border-b border-[#D4CCBC] bg-white px-6 pt-3 dark:border-[#293961] dark:bg-[#18264A]">
           <button
             type="button"
             onClick={() => {
@@ -520,8 +536,8 @@ export default function DatabaseConfigModal({
             }}
             className={`inline-flex items-center gap-1.5 border-b-2 px-3 pb-2.5 text-xs font-medium transition-colors ${
               tab === 'connection'
-                ? 'border-[#0D9B78] font-semibold text-[#0D9B78] dark:border-[#55BFA3] dark:text-[#55BFA3]'
-                : 'border-transparent text-[#687873] hover:text-[#172421] dark:text-[#9AA3A0] dark:hover:text-[#F1F3F2]'
+                ? 'border-[#14213D] font-semibold text-[#14213D] dark:border-[#EEC067] dark:text-[#EEC067]'
+                : 'border-transparent text-[#3E4A63] hover:text-[#14213D] dark:text-[#C7CEDE] dark:hover:text-[#FAF7F2]'
             }`}
           >
             <Settings2 size={14} strokeWidth={1.5} /> Connection settings
@@ -531,15 +547,15 @@ export default function DatabaseConfigModal({
             onClick={() => setTab('knowledge')}
             className={`inline-flex items-center gap-1.5 border-b-2 px-3 pb-2.5 text-xs font-medium transition-colors ${
               tab === 'knowledge'
-                ? 'border-[#0D9B78] font-semibold text-[#0D9B78] dark:border-[#55BFA3] dark:text-[#55BFA3]'
-                : 'border-transparent text-[#687873] hover:text-[#172421] dark:text-[#9AA3A0] dark:hover:text-[#F1F3F2]'
+                ? 'border-[#14213D] font-semibold text-[#14213D] dark:border-[#EEC067] dark:text-[#EEC067]'
+                : 'border-transparent text-[#3E4A63] hover:text-[#14213D] dark:text-[#C7CEDE] dark:hover:text-[#FAF7F2]'
             }`}
           >
             <BookOpen size={14} strokeWidth={1.5} /> Database knowledge
             {knowledge?.summary.has_active_knowledge && (
               <Badge tone="good">v{knowledge.summary.knowledge_version}</Badge>
             )}
-            {knowledge?.summary.stale && <Badge tone="warn">Revalidate</Badge>}
+            {knowledge?.summary.has_active_knowledge && knowledge?.summary.stale && <Badge tone="warn">Revalidate</Badge>}
           </button>
         </div>
 
@@ -554,7 +570,7 @@ export default function DatabaseConfigModal({
                   required
                   onChange={e => setForm({ ...form, label: e.target.value })}
                 />
-                <label className="block text-xs font-semibold text-[#3B4D48] dark:text-[#C8CFD1]">
+                <label className="block text-xs font-semibold text-[#3B4D48] dark:text-[#C7CEDE]">
                   Database engine
                   <select
                     className="field mt-1.5"
@@ -614,7 +630,7 @@ export default function DatabaseConfigModal({
               </div>
 
               {form.dialect === 'mssql' && (
-                <label className="block text-xs font-semibold text-[#3B4D48] dark:text-[#C8CFD1]">
+                <label className="block text-xs font-semibold text-[#3B4D48] dark:text-[#C7CEDE]">
                   Authentication
                   <select
                     className="field mt-1.5"
@@ -652,7 +668,7 @@ export default function DatabaseConfigModal({
                   </div>
                 )}
 
-              <p className="text-[11px] text-[#687873] dark:text-[#A3AAAD]">
+              <p className="text-[11px] text-[#3E4A63] dark:text-[#C7CEDE]">
                 Stored passwords are encrypted at rest and never returned to the browser. Changing
                 only the display name preserves all datasource knowledge; changing the database
                 target triggers revalidation.
@@ -662,7 +678,7 @@ export default function DatabaseConfigModal({
                 <div
                   className={`flex items-start gap-2 rounded-xl border px-3.5 py-2.5 text-xs ${
                     testResult.ok
-                      ? 'border-[#B7E4D6] bg-[#E6F6EF] text-[#127250] dark:border-[#55B88A]/35 dark:bg-[#55B88A]/10 dark:text-[#55B88A]'
+                      ? 'border-[#B6C6F2] bg-[#E6F6EF] text-[#127250] dark:border-[#55B88A]/35 dark:bg-[#55B88A]/10 dark:text-[#55B88A]'
                       : 'border-[#F1C5C5] bg-[#FDEEEE] text-[#943939] dark:border-[#D97777]/35 dark:bg-[#D97777]/10 dark:text-[#D97777]'
                   }`}
                 >
@@ -671,17 +687,17 @@ export default function DatabaseConfigModal({
                 </div>
               )}
 
-              <label className="flex items-center gap-2 text-xs text-[#687873] dark:text-[#C8CFD1]">
+              <label className="flex items-center gap-2 text-xs text-[#3E4A63] dark:text-[#C7CEDE]">
                 <input
                   type="checkbox"
                   checked={form.saveDisconnected}
                   onChange={e => setForm({ ...form, saveDisconnected: e.target.checked })}
-                  className="rounded border-[#CBD6D1]"
+                  className="rounded border-[#B8AF9D]"
                 />
                 Save configuration as disconnected (skip live connection test)
               </label>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E1E8E5] pt-4 dark:border-[#292F30]">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#D4CCBC] pt-4 dark:border-[#293961]">
                 <Button
                   type="button"
                   variant="ghost"
@@ -703,7 +719,7 @@ export default function DatabaseConfigModal({
           ) : inspectorOpen ? (
             /* Dedicated Full-Panel Document & Knowledge Inspector */
             <div className="space-y-4">
-              <div className="flex items-center justify-between border-b border-[#E1E8E5] pb-3 dark:border-[#292F30]">
+              <div className="flex items-center justify-between border-b border-[#D4CCBC] pb-3 dark:border-[#293961]">
                 <Button
                   type="button"
                   variant="ghost"
@@ -716,7 +732,7 @@ export default function DatabaseConfigModal({
                 >
                   <ArrowLeft size={14} /> Back to Database Knowledge
                 </Button>
-                <span className="text-xs font-semibold text-[#687873] dark:text-[#A3AAAD]">
+                <span className="text-xs font-semibold text-[#3E4A63] dark:text-[#C7CEDE]">
                   Document &amp; Knowledge Inspector
                 </span>
               </div>
@@ -733,37 +749,37 @@ export default function DatabaseConfigModal({
               ) : inspectDetail ? (
                 <>
                   {/* A. Document Information */}
-                  <section className="rounded-xl border border-[#E1E8E5] bg-[#F7F9F8] p-4 dark:border-[#292F30] dark:bg-[#101213]">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-[#687873] dark:text-[#C8CFD1]">
+                  <section className="rounded-xl border border-[#D4CCBC] bg-[#FCF9F4] p-4 dark:border-[#293961] dark:bg-[#0F1833]">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-[#3E4A63] dark:text-[#C7CEDE]">
                       A. Document Information
                     </h3>
                     <div className="mt-2.5 grid gap-2 text-xs sm:grid-cols-2">
-                      <div><span className="text-[#687873]">Filename:</span> <strong>{inspectDetail.document.original_filename}</strong></div>
-                      <div><span className="text-[#687873]">Format:</span> <strong>{inspectDetail.document.file_format || inspectDetail.document.file_ext.toUpperCase()}</strong></div>
-                      <div><span className="text-[#687873]">File size:</span> <strong>{(inspectDetail.document.file_size / 1024).toFixed(1)} KB</strong></div>
-                      <div><span className="text-[#687873]">Document version:</span> <strong>v{inspectDetail.document.version_number}</strong></div>
-                      <div><span className="text-[#687873]">Uploaded:</span> <strong>{new Date(inspectDetail.document.created_at).toLocaleString()}</strong></div>
-                      <div><span className="text-[#687873]">Last processed:</span> <strong>{inspectDetail.document.last_processed_at ? new Date(inspectDetail.document.last_processed_at).toLocaleString() : 'N/A'}</strong></div>
+                      <div><span className="text-[#3E4A63]">Filename:</span> <strong>{inspectDetail.document.original_filename}</strong></div>
+                      <div><span className="text-[#3E4A63]">Format:</span> <strong>{inspectDetail.document.file_format || inspectDetail.document.file_ext.toUpperCase()}</strong></div>
+                      <div><span className="text-[#3E4A63]">File size:</span> <strong>{(inspectDetail.document.file_size / 1024).toFixed(1)} KB</strong></div>
+                      <div><span className="text-[#3E4A63]">Document version:</span> <strong>v{inspectDetail.document.version_number}</strong></div>
+                      <div><span className="text-[#3E4A63]">Uploaded:</span> <strong>{new Date(inspectDetail.document.created_at).toLocaleString()}</strong></div>
+                      <div><span className="text-[#3E4A63]">Last processed:</span> <strong>{inspectDetail.document.last_processed_at ? new Date(inspectDetail.document.last_processed_at).toLocaleString() : 'N/A'}</strong></div>
                       <div className="flex items-center gap-1.5">
-                        <span className="text-[#687873]">Source status:</span>
+                        <span className="text-[#3E4A63]">Source status:</span>
                         <Badge tone={statusTone(inspectDetail.document.source_status || 'stored')}>
                           {inspectDetail.document.source_removed ? 'Removed' : 'Stored'}
                         </Badge>
                       </div>
                       <div className="flex items-center gap-1.5">
-                        <span className="text-[#687873]">Knowledge status:</span>
+                        <span className="text-[#3E4A63]">Knowledge status:</span>
                         <Badge tone={statusTone(inspectDetail.document.knowledge_status || 'none')}>
                           {formatKnowledgeStatus(inspectDetail.document)}
                         </Badge>
                       </div>
                       <div className="flex items-center gap-1.5">
-                        <span className="text-[#687873]">Match status:</span>
+                        <span className="text-[#3E4A63]">Match status:</span>
                         <Badge tone={statusTone(inspectDetail.document.match_status)}>
                           {formatDocStatus(inspectDetail.document.match_status)}
                         </Badge>
                       </div>
                       <div className="flex items-center gap-1.5">
-                        <span className="text-[#687873]">Processing status:</span>
+                        <span className="text-[#3E4A63]">Processing status:</span>
                         <Badge tone={statusTone(inspectDetail.document.status)}>
                           {formatDocStatus(inspectDetail.document.status)}
                         </Badge>
@@ -772,31 +788,31 @@ export default function DatabaseConfigModal({
                   </section>
 
                   {/* B. Database Matching Report */}
-                  <section className="rounded-xl border border-[#E1E8E5] bg-[#F7F9F8] p-4 dark:border-[#292F30] dark:bg-[#101213]">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-[#687873] dark:text-[#C8CFD1]">
+                  <section className="rounded-xl border border-[#D4CCBC] bg-[#FCF9F4] p-4 dark:border-[#293961] dark:bg-[#0F1833]">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-[#3E4A63] dark:text-[#C7CEDE]">
                       B. Database Matching Report
                     </h3>
                     <div className="mt-2 space-y-2 text-xs">
-                      <p className="text-[#3B4D48] dark:text-[#C8CFD1]">
+                      <p className="text-[#3B4D48] dark:text-[#C7CEDE]">
                         {inspectDetail.document.match_report?.reason || 'No validation notes recorded.'}
                       </p>
                       <div className="grid gap-2 sm:grid-cols-2">
-                        <div><span className="text-[#687873]">Connected datasource:</span> <strong>{inspectDetail.datasource_label || db.label} ({inspectDetail.database_name || db.database})</strong></div>
-                        <div><span className="text-[#687873]">Match confidence score:</span> <strong>{Math.round((inspectDetail.document.match_score || 0) * 100)}%</strong></div>
-                        <div><span className="text-[#687873]">Schema coverage:</span> <strong>{inspectDetail.document.match_report?.coverage?.table_coverage_pct ?? 0}% ({inspectDetail.document.match_report?.coverage?.matched_tables?.length ?? 0}/{inspectDetail.document.match_report?.coverage?.total_live_tables ?? 0} tables)</strong></div>
-                        <div><span className="text-[#687873]">Database / schema name matched:</span> <strong>{inspectDetail.document.match_report?.signals?.database_name_matched ? 'Yes' : 'No'}</strong></div>
+                        <div><span className="text-[#3E4A63]">Connected datasource:</span> <strong>{inspectDetail.datasource_label || db.label} ({inspectDetail.database_name || db.database})</strong></div>
+                        <div><span className="text-[#3E4A63]">Match confidence score:</span> <strong>{Math.round((inspectDetail.document.match_score || 0) * 100)}%</strong></div>
+                        <div><span className="text-[#3E4A63]">Schema coverage:</span> <strong>{inspectDetail.document.match_report?.coverage?.table_coverage_pct ?? 0}% ({inspectDetail.document.match_report?.coverage?.matched_tables?.length ?? 0}/{inspectDetail.document.match_report?.coverage?.total_live_tables ?? 0} tables)</strong></div>
+                        <div><span className="text-[#3E4A63]">Database / schema name matched:</span> <strong>{inspectDetail.document.match_report?.signals?.database_name_matched ? 'Yes' : 'No'}</strong></div>
                       </div>
                       <div>
-                        <span className="font-semibold text-[#687873]">Matching tables: </span>
+                        <span className="font-semibold text-[#3E4A63]">Matching tables: </span>
                         {(inspectDetail.document.match_report?.coverage?.matched_tables?.length ?? 0) > 0
                           ? inspectDetail.document.match_report.coverage?.matched_tables?.join(', ')
-                          : <span className="italic text-[#899791]">None</span>}
+                          : <span className="italic text-[#6E778C]">None</span>}
                       </div>
                       <div>
-                        <span className="font-semibold text-[#687873]">Matching columns: </span>
+                        <span className="font-semibold text-[#3E4A63]">Matching columns: </span>
                         {(inspectDetail.document.match_report?.coverage?.matched_columns?.length ?? 0) > 0
                           ? inspectDetail.document.match_report.coverage?.matched_columns?.slice(0, 25).join(', ')
-                          : <span className="italic text-[#899791]">None</span>}
+                          : <span className="italic text-[#6E778C]">None</span>}
                       </div>
                       {(inspectDetail.document.match_report?.injection_warnings?.length ?? 0) > 0 && (
                         <div className="rounded-lg border border-[#EAD5A7] bg-[#FDF6E7] px-3 py-2 text-[11px] text-[#8E6420] dark:border-[#D6A85C]/35 dark:bg-[#D6A85C]/10 dark:text-[#D6A85C]">
@@ -807,28 +823,28 @@ export default function DatabaseConfigModal({
                   </section>
 
                   {/* D. Relationship Verification */}
-                  <section className="rounded-xl border border-[#E1E8E5] bg-[#F7F9F8] p-4 dark:border-[#292F30] dark:bg-[#101213]">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-[#687873] dark:text-[#C8CFD1]">
+                  <section className="rounded-xl border border-[#D4CCBC] bg-[#FCF9F4] p-4 dark:border-[#293961] dark:bg-[#0F1833]">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-[#3E4A63] dark:text-[#C7CEDE]">
                       C. Relationship Verification ({inspectDetail.relationships.length})
                     </h3>
                     {inspectDetail.relationships.length === 0 ? (
-                      <p className="mt-2 text-xs italic text-[#899791]">Not documented</p>
+                      <p className="mt-2 text-xs italic text-[#6E778C]">Not documented</p>
                     ) : (
                       <div className="mt-2 space-y-2">
                         {inspectDetail.relationships.map((rel, i) => (
-                          <div key={i} className="rounded-lg border border-[#E1E8E5] bg-white p-3 text-xs dark:border-[#292F30] dark:bg-[#151819]">
+                          <div key={i} className="rounded-lg border border-[#D4CCBC] bg-white p-3 text-xs dark:border-[#293961] dark:bg-[#18264A]">
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <code className="font-mono font-semibold text-[#172421] dark:text-[#F2F4F5]">
+                              <code className="font-mono font-semibold text-[#14213D] dark:text-[#FAF7F2]">
                                 {rel.from_table}.{rel.from_column} → {rel.to_table}.{rel.to_column}
                               </code>
                               <Badge tone={statusTone(rel.verification_status)}>{rel.verification_status}</Badge>
                               <Badge tone="neutral">{rel.physical_fk ? 'Physical FK' : 'Business relationship'}</Badge>
-                              {rel.cardinality && <span className="text-[11px] text-[#687873]">{rel.cardinality}</span>}
+                              {rel.cardinality && <span className="text-[11px] text-[#3E4A63]">{rel.cardinality}</span>}
                             </div>
                             {rel.evidence && rel.evidence.length > 0 && (
-                              <p className="mt-1 text-[11px] text-[#687873] dark:text-[#A3AAAD]">{rel.evidence.join(' ')}</p>
+                              <p className="mt-1 text-[11px] text-[#3E4A63] dark:text-[#C7CEDE]">{rel.evidence.join(' ')}</p>
                             )}
-                            <p className="mt-1 text-[10px] text-[#899791]">
+                            <p className="mt-1 text-[10px] text-[#6E778C]">
                               Provenance: {inspectDetail.document.original_filename} (doc v{inspectDetail.document.version_number}
                               {inspectDetail.knowledge_version > 0 ? ` · knowledge v${inspectDetail.knowledge_version}` : ''})
                             </p>
@@ -840,7 +856,7 @@ export default function DatabaseConfigModal({
 
                   {/* C & E. Extracted Knowledge + Provenance */}
                   <section className="space-y-2.5">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-[#687873] dark:text-[#C8CFD1]">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-[#3E4A63] dark:text-[#C7CEDE]">
                       D. Extracted Knowledge &amp; Provenance
                     </h3>
                     {(() => {
@@ -875,27 +891,27 @@ export default function DatabaseConfigModal({
               ) : (
                 <>
                   {/* Summary & Status Banner */}
-                  <div className="rounded-xl border border-[#E1E8E5] bg-[#F7F9F8] p-4 dark:border-[#292F30] dark:bg-[#101213]">
+                  <div className="rounded-xl border border-[#D4CCBC] bg-[#FCF9F4] p-4 dark:border-[#293961] dark:bg-[#0F1833]">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-xs font-bold text-[#172421] dark:text-[#F2F4F5]">
+                          <span className="text-xs font-bold text-[#14213D] dark:text-[#FAF7F2]">
                             Knowledge Status
                           </span>
                           <Badge
                             tone={
-                              knowledge?.summary.stale
+                              knowledge?.summary.has_active_knowledge && knowledge?.summary.stale
                                 ? 'warn'
                                 : knowledge?.summary.has_active_knowledge
                                   ? 'good'
                                   : 'neutral'
                             }
                           >
-                            {knowledge?.summary.stale
+                            {knowledge?.summary.has_active_knowledge && knowledge?.summary.stale
                               ? 'Revalidation Required'
                               : knowledge?.summary.has_active_knowledge
                                 ? `Active · Version ${knowledge.summary.knowledge_version}`
-                                : 'Inactive (standard Atlas pipeline)'}
+                                : 'Optional (standard Atlas pipeline)'}
                           </Badge>
                           {(knowledge?.summary.conflict_count ?? 0) > 0 && (
                             <Badge tone="danger">
@@ -903,7 +919,7 @@ export default function DatabaseConfigModal({
                             </Badge>
                           )}
                         </div>
-                        <p className="mt-1 text-[11px] text-[#687873] dark:text-[#A3AAAD]">
+                        <p className="mt-1 text-[11px] text-[#3E4A63] dark:text-[#C7CEDE]">
                           Documentation is optional and isolated to <strong>{db.database}</strong>.
                           {knowledge?.summary.has_active_knowledge && knowledge.summary.counts
                             ? ` Active items: ${knowledge.summary.counts.tables} tables, ${knowledge.summary.counts.columns} columns, ${knowledge.summary.counts.relationships} relationships, ${knowledge.summary.counts.calculations + knowledge.summary.counts.business_terms} definitions.`
@@ -924,12 +940,12 @@ export default function DatabaseConfigModal({
                           ? 'border-[#F1C5C5] bg-[#FDEEEE] text-[#943939] dark:border-[#D97777]/35 dark:bg-[#D97777]/10 dark:text-[#D97777]'
                           : uploadAlert.tone === 'warn'
                             ? 'border-[#EAD5A7] bg-[#FDF6E7] text-[#8E6420] dark:border-[#D6A85C]/35 dark:bg-[#D6A85C]/10 dark:text-[#D6A85C]'
-                            : 'border-[#B7E4D6] bg-[#E6F6EF] text-[#127250] dark:border-[#55B88A]/35 dark:bg-[#55B88A]/10 dark:text-[#55B88A]'
+                            : 'border-[#B6C6F2] bg-[#E6F6EF] text-[#127250] dark:border-[#55B88A]/35 dark:bg-[#55B88A]/10 dark:text-[#55B88A]'
                       }`}
                     >
                       <div className="flex items-start gap-2">
                         {uploadAlert.tone === 'success' ? (
-                          <CheckCircle2 size={15} className="mt-0.5 shrink-0" />
+                          <AnimatedCheckmark size={16} className="mt-0.5" />
                         ) : (
                           <AlertTriangle size={15} className="mt-0.5 shrink-0" />
                         )}
@@ -966,15 +982,15 @@ export default function DatabaseConfigModal({
                       e.preventDefault();
                       if (e.dataTransfer.files) void handleUploadDocuments(e.dataTransfer.files);
                     }}
-                    className="flex w-full flex-col items-center rounded-xl border-2 border-dashed border-[#CBD6D1] bg-[#F7F9F8] px-5 py-6 text-center transition-colors hover:border-[#0D9B78] hover:bg-[#E2F5EF]/40 disabled:opacity-60 dark:border-[#363E40] dark:bg-[#101213] dark:hover:border-[#55BFA3]"
+                    className="flex w-full flex-col items-center rounded-xl border-2 border-dashed border-[#B8AF9D] bg-[#FCF9F4] px-5 py-6 text-center transition-colors hover:border-[#14213D] hover:bg-[#D9E2FF]/40 disabled:opacity-60 dark:border-[#3B4F82] dark:bg-[#0F1833] dark:hover:border-[#EEC067]"
                   >
-                    <div className="mb-2 flex h-10 w-10 items-center justify-center rounded-xl border border-[#B7E4D6] bg-[#E2F5EF] text-[#0D9B78] dark:border-[#55BFA3]/35 dark:bg-[#55BFA3]/15 dark:text-[#55BFA3]">
+                    <div className="mb-2 flex h-10 w-10 items-center justify-center rounded-xl border border-[#B6C6F2] bg-[#D9E2FF] text-[#14213D] dark:border-[#EEC067]/35 dark:bg-[#EEC067]/15 dark:text-[#EEC067]">
                       {uploadingPhase ? <LoaderCircle size={19} className="animate-spin" /> : <CloudUpload size={19} />}
                     </div>
-                    <div className="text-xs font-bold text-[#172421] dark:text-[#F2F4F5]">
+                    <div className="text-xs font-bold text-[#14213D] dark:text-[#FAF7F2]">
                       {uploadingPhase || 'Upload database documentation (drag & drop or browse)'}
                     </div>
-                    <p className="mt-1 text-[11px] text-[#687873] dark:text-[#A3AAAD]">
+                    <p className="mt-1 text-[11px] text-[#3E4A63] dark:text-[#C7CEDE]">
                       Supported formats: PDF and DOCX · Maximum file size: 20 MB
                     </p>
                     <span className="btn-ghost mt-3 !py-1 !text-xs">
@@ -1040,25 +1056,25 @@ export default function DatabaseConfigModal({
 
                   {/* Accepted Uploaded Source Documents */}
                   <div className="space-y-2.5">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-[#687873] dark:text-[#A3AAAD]">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-[#3E4A63] dark:text-[#C7CEDE]">
                       Uploaded Documents ({uploadedSourceDocs.length})
                     </h3>
                     {uploadedSourceDocs.length === 0 ? (
-                      <p className="rounded-xl border border-[#E1E8E5] px-4 py-5 text-center text-xs text-[#687873] dark:border-[#292F30] dark:text-[#A3AAAD]">
+                      <p className="rounded-xl border border-[#D4CCBC] px-4 py-5 text-center text-xs text-[#3E4A63] dark:border-[#293961] dark:text-[#C7CEDE]">
                         No active source files uploaded for this datasource.
                       </p>
                     ) : (
                       uploadedSourceDocs.map(doc => (
-                        <div
-                          key={doc.id}
-                          className="rounded-xl border border-[#E1E8E5] bg-white p-3.5 dark:border-[#292F30] dark:bg-[#101213]"
-                        >
+                        <CollapsibleDeleteItem key={doc.id} collapsing={docDelete.isCollapsing(doc.id)}>
+                          <div
+                            className="rounded-xl border border-[#D4CCBC] bg-white p-3.5 dark:border-[#293961] dark:bg-[#0F1833]"
+                          >
                           <div className="flex flex-wrap items-start justify-between gap-2">
                             <div className="flex min-w-0 items-start gap-2.5">
-                              <FileText size={16} className="mt-0.5 shrink-0 text-[#0D9B78] dark:text-[#55BFA3]" />
+                              <FileText size={16} className="mt-0.5 shrink-0 text-[#14213D] dark:text-[#EEC067]" />
                               <div className="min-w-0">
                                 <div className="flex flex-wrap items-center gap-1.5">
-                                  <span className="truncate text-xs font-bold text-[#172421] dark:text-[#F2F4F5]">
+                                  <span className="truncate text-xs font-bold text-[#14213D] dark:text-[#FAF7F2]">
                                     {doc.original_filename}
                                   </span>
                                   <Badge tone={statusTone(doc.match_status)}>
@@ -1071,7 +1087,7 @@ export default function DatabaseConfigModal({
                                     Knowledge: {formatKnowledgeStatus(doc)}
                                   </Badge>
                                 </div>
-                                <p className="mt-1 text-[11px] text-[#687873] dark:text-[#A3AAAD]">
+                                <p className="mt-1 text-[11px] text-[#3E4A63] dark:text-[#C7CEDE]">
                                   {doc.file_format || doc.file_ext.toUpperCase()} · {(doc.file_size / 1024).toFixed(1)} KB · Doc v{doc.version_number}
                                   {doc.last_processed_at ? ` · Processed ${new Date(doc.last_processed_at).toLocaleString()}` : ''}
                                 </p>
@@ -1149,7 +1165,8 @@ export default function DatabaseConfigModal({
                               )}
                             </div>
                           </div>
-                        </div>
+                          </div>
+                        </CollapsibleDeleteItem>
                       ))
                     )}
                   </div>
@@ -1157,18 +1174,18 @@ export default function DatabaseConfigModal({
                   {/* Separate Section: Retained Learned Knowledge whose Source File was Removed */}
                   {retainedOnlyDocs.length > 0 && (
                     <div className="space-y-2.5">
-                      <h3 className="text-xs font-bold uppercase tracking-wider text-[#687873] dark:text-[#A3AAAD]">
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-[#3E4A63] dark:text-[#C7CEDE]">
                         Retained Learned Knowledge — Source File Removed ({retainedOnlyDocs.length})
                       </h3>
                       {retainedOnlyDocs.map(doc => (
-                        <div
-                          key={doc.id}
-                          className="rounded-xl border border-[#EAD5A7] bg-[#FDF6E7]/60 p-3.5 dark:border-[#D6A85C]/30 dark:bg-[#101213]"
-                        >
+                        <CollapsibleDeleteItem key={doc.id} collapsing={docDelete.isCollapsing(doc.id)}>
+                          <div
+                            className="rounded-xl border border-[#EAD5A7] bg-[#FDF6E7]/60 p-3.5 dark:border-[#D6A85C]/30 dark:bg-[#0F1833]"
+                          >
                           <div className="flex flex-wrap items-start justify-between gap-2">
                             <div className="min-w-0">
                               <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="truncate text-xs font-bold text-[#172421] dark:text-[#F2F4F5]">
+                                <span className="truncate text-xs font-bold text-[#14213D] dark:text-[#FAF7F2]">
                                   {doc.original_filename}
                                 </span>
                                 <Badge tone="warn">Source: Removed</Badge>
@@ -1176,7 +1193,7 @@ export default function DatabaseConfigModal({
                                   Knowledge: {formatKnowledgeStatus(doc)}
                                 </Badge>
                               </div>
-                              <p className="mt-1 text-[11px] text-[#687873] dark:text-[#A3AAAD]">
+                              <p className="mt-1 text-[11px] text-[#3E4A63] dark:text-[#C7CEDE]">
                                 Source file removed — learned knowledge retained (last valid doc v{doc.last_valid_version}).
                               </p>
                             </div>
@@ -1201,18 +1218,19 @@ export default function DatabaseConfigModal({
                               </Button>
                             </div>
                           </div>
-                        </div>
+                          </div>
+                        </CollapsibleDeleteItem>
                       ))}
                     </div>
                   )}
 
                   {/* Separate Collapsible Rejection History (minimal audit metadata only — never in Uploaded Documents!) */}
                   {recentRejections.length > 0 && (
-                    <div className="border-t border-[#E1E8E5] pt-3 dark:border-[#292F30]">
+                    <div className="border-t border-[#D4CCBC] pt-3 dark:border-[#293961]">
                       <button
                         type="button"
                         onClick={() => setShowRejections(prev => !prev)}
-                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#687873] hover:text-[#172421] dark:text-[#A3AAAD] dark:hover:text-[#F2F4F5]"
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#3E4A63] hover:text-[#14213D] dark:text-[#C7CEDE] dark:hover:text-[#FAF7F2]"
                       >
                         <History size={13} />
                         {showRejections ? 'Hide' : 'Show'} rejection history ({recentRejections.length})
@@ -1222,14 +1240,14 @@ export default function DatabaseConfigModal({
                           {recentRejections.map(rej => (
                             <div
                               key={rej.id}
-                              className="rounded-lg border border-[#E1E8E5] bg-[#F7F9F8] px-3 py-2 text-[11px] dark:border-[#292F30] dark:bg-[#101213]"
+                              className="rounded-lg border border-[#D4CCBC] bg-[#FCF9F4] px-3 py-2 text-[11px] dark:border-[#293961] dark:bg-[#0F1833]"
                             >
                               <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="font-semibold text-[#172421] dark:text-[#F2F4F5]">{rej.filename}</span>
+                                <span className="font-semibold text-[#14213D] dark:text-[#FAF7F2]">{rej.filename}</span>
                                 <Badge tone="danger">Rejected ({rej.match_status})</Badge>
-                                <span className="text-[#899791]">{new Date(rej.created_at).toLocaleString()}</span>
+                                <span className="text-[#6E778C]">{new Date(rej.created_at).toLocaleString()}</span>
                               </div>
-                              <p className="mt-0.5 text-[#687873] dark:text-[#A3AAAD]">{rej.reason}</p>
+                              <p className="mt-0.5 text-[#3E4A63] dark:text-[#C7CEDE]">{rej.reason}</p>
                             </div>
                           ))}
                         </div>

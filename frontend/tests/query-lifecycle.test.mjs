@@ -137,3 +137,60 @@ test('Chat.tsx never aborts or calls stopGeneration on unmount, Schema.tsx cache
   assert.match(composerSrc, /min-h-\[30px\]/);
   assert.match(composerSrc, /space-y-1\.5/);
 });
+
+
+test('ChatRuntimeManager runs multiple chats concurrently, handles out-of-order completion, and cancels independently', async () => {
+  const streams = new Map();
+  const stopCalls = [];
+  const runtime = new ChatRuntimeManager({
+    streamFn: (question, chatId, onEvent, signal, requestId) =>
+      new Promise((resolve, reject) => {
+        streams.set(chatId, { onEvent, resolve, reject, requestId, signal });
+        signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+      }),
+    stopFn: async id => {
+      stopCalls.push(id);
+    },
+  });
+
+  // Two different chats start simultaneously; duplicate submission to Chat 10 is rejected
+  assert.equal(runtime.startQuery('Question for chat 10', 10), true);
+  assert.equal(runtime.startQuery('Duplicate for chat 10', 10), false);
+  assert.equal(runtime.startQuery('Question for chat 20', 20), true);
+  assert.equal(runtime.activeJobCount(), 2);
+
+  // Chat 20 finishes BEFORE Chat 10 (out-of-order completion)
+  const s20 = streams.get(20);
+  s20.onEvent({
+    kind: 'answer',
+    data: { chat_id: 20, message_id: 201, answer: 'Answer 20', result: { rows: [], columns: [], row_count: 0, truncated: false } },
+  });
+  s20.resolve();
+  await new Promise(r => setTimeout(r, 10));
+
+  assert.equal(runtime.getJobForChat(20).status, 'completed');
+  assert.equal(runtime.getJobForChat(20).assistantMessage.content, 'Answer 20');
+  assert.equal(runtime.getJobForChat(10).status, 'running');
+  assert.equal(runtime.activeJobCount(), 1);
+
+  // Start Chat 30 and cancel ONLY Chat 10 -> Chat 30 keeps running!
+  assert.equal(runtime.startQuery('Question for chat 30', 30), true);
+  const req10 = runtime.getJobForChat(10).requestId;
+  runtime.stopJobForChat(10);
+  await new Promise(r => setTimeout(r, 10));
+
+  assert.deepEqual(stopCalls, [req10]);
+  assert.equal(runtime.getJobForChat(10).status, 'stopped');
+  assert.equal(runtime.getJobForChat(30).status, 'running');
+
+  // Complete Chat 30
+  const s30 = streams.get(30);
+  s30.onEvent({
+    kind: 'answer',
+    data: { chat_id: 30, message_id: 301, answer: 'Answer 30', result: { rows: [], columns: [], row_count: 0, truncated: false } },
+  });
+  s30.resolve();
+  await new Promise(r => setTimeout(r, 10));
+  assert.equal(runtime.getJobForChat(30).status, 'completed');
+  assert.equal(runtime.hasRunningJob(), false);
+});

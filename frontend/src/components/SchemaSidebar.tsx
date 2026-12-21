@@ -192,18 +192,18 @@ export default function SchemaSidebar({
   if (!open) return null;
 
   const content = (
-    <div className="flex h-full flex-col bg-white dark:bg-[#101213]">
+    <div className="flex h-full flex-col bg-white dark:bg-[#0F1833]">
       {/* Header */}
-      <div className="flex h-14 shrink-0 items-center justify-between border-b border-[#E1E8E5] px-4 dark:border-[#292F30]">
+      <div className="flex h-14 shrink-0 items-center justify-between border-b border-[#D4CCBC] px-4 dark:border-[#293961]">
         <div className="flex min-w-0 items-center gap-2">
-          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[#E1E8E5] bg-[#F1F5F3] text-[#687873] dark:border-[#292F30] dark:bg-[#1B1F20] dark:text-[#9AA3A0]">
+          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[#D4CCBC] bg-[#F6F2EA] text-[#3E4A63] dark:border-[#293961] dark:bg-[#20315C] dark:text-[#C7CEDE]">
             <BookOpenText size={14} strokeWidth={1.5} />
           </div>
           <div className="min-w-0">
-            <h2 className="truncate text-xs font-semibold text-[#172421] dark:text-[#F1F3F2]">
+            <h2 className="truncate text-xs font-semibold text-[#14213D] dark:text-[#FAF7F2]">
               Schema explorer
             </h2>
-            <p className="truncate font-mono text-[10px] tabular-nums text-[#687873] dark:text-[#9AA3A0]">
+            <p className="truncate font-mono text-[10px] tabular-nums text-[#3E4A63] dark:text-[#C7CEDE]">
               {sources.length} {sources.length === 1 ? 'source' : 'sources'} · {totalTables}{' '}
               {totalTables === 1 ? 'table' : 'tables'}
             </p>
@@ -220,7 +220,7 @@ export default function SchemaSidebar({
           >
             <RefreshCw
               size={14}
-              className={cn(loading && 'animate-spin text-[#0D9B78] dark:text-[#55BFA3]')}
+              className={cn(loading && 'animate-spin text-[#14213D] dark:text-[#EEC067]')}
             />
           </button>
           <button
@@ -246,11 +246,11 @@ export default function SchemaSidebar({
       </div>
 
       {/* Search */}
-      <div className="border-b border-[#E1E8E5] bg-[#F7F9F8] p-3 dark:border-[#292F30] dark:bg-[#101213]">
+      <div className="border-b border-[#D4CCBC] bg-[#FCF9F4] p-3 dark:border-[#293961] dark:bg-[#0F1833]">
         <div className="relative">
           <Search
             size={14}
-            className="absolute left-3 top-1/2 -translate-y-1/2 text-[#899791] dark:text-[#737B7E]"
+            className="absolute left-3 top-1/2 -translate-y-1/2 text-[#6E778C] dark:text-[#737B7E]"
           />
           <input
             type="text"
@@ -258,14 +258,14 @@ export default function SchemaSidebar({
             onChange={e => setQuery(e.target.value)}
             placeholder="Search tables or columns…"
             aria-label="Search schema tables or columns"
-            className="w-full rounded-lg border border-[#E1E8E5] bg-white py-1.5 pl-8 pr-7 text-xs text-[#172421] placeholder:text-[#899791] focus:border-[#0D9B78] dark:border-[#292F30] dark:bg-[#151819] dark:text-[#F2F4F5] dark:placeholder:text-[#737B7E] dark:focus:border-[#55BFA3]"
+            className="w-full rounded-lg border border-[#D4CCBC] bg-white py-1.5 pl-8 pr-7 text-xs text-[#14213D] placeholder:text-[#6E778C] focus:border-[#14213D] dark:border-[#293961] dark:bg-[#18264A] dark:text-[#FAF7F2] dark:placeholder:text-[#737B7E] dark:focus:border-[#EEC067]"
           />
           {query && (
             <button
               type="button"
               onClick={() => setQuery('')}
               aria-label="Clear schema search"
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-[#899791] hover:text-[#687873] dark:hover:text-[#F2F4F5]"
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-[#6E778C] hover:text-[#3E4A63] dark:hover:text-[#FAF7F2]"
             >
               <X size={13} />
             </button>
@@ -276,8 +276,8 @@ export default function SchemaSidebar({
       {/* Tree Content */}
       <div className="min-h-0 flex-1 overflow-y-auto p-2.5">
         {loading && !schema ? (
-          <div className="flex items-center justify-center gap-2 py-12 text-xs text-[#687873] dark:text-[#A3AAAD]">
-            <LoaderCircle size={15} className="animate-spin text-[#0D9B78] dark:text-[#55BFA3]" />
+          <div className="flex items-center justify-center gap-2 py-12 text-xs text-[#3E4A63] dark:text-[#C7CEDE]">
+            <LoaderCircle size={15} className="animate-spin text-[#14213D] dark:text-[#EEC067]" />
             Inspecting connected sources…
           </div>
         ) : error ? (
@@ -287,18 +287,18 @@ export default function SchemaSidebar({
             <button
               type="button"
               onClick={() => void loadSchema(false)}
-              className="mt-2 rounded border border-[#F1C5C5] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#C45151] hover:bg-[#FDEEEE] dark:border-[#D97777]/40 dark:bg-[#151819] dark:text-[#D97777] dark:hover:bg-[#1B1F20]"
+              className="mt-2 rounded border border-[#F1C5C5] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#C45151] hover:bg-[#FDEEEE] dark:border-[#D97777]/40 dark:bg-[#18264A] dark:text-[#D97777] dark:hover:bg-[#20315C]"
             >
               Retry
             </button>
           </div>
         ) : filteredSources.length === 0 ? (
           <div className="px-3 py-10 text-center">
-            <Database size={22} className="mx-auto text-[#899791] dark:text-[#737B7E]" />
-            <p className="mt-2.5 text-xs font-semibold text-[#172421] dark:text-[#F2F4F5]">
+            <Database size={22} className="mx-auto text-[#6E778C] dark:text-[#737B7E]" />
+            <p className="mt-2.5 text-xs font-semibold text-[#14213D] dark:text-[#FAF7F2]">
               {query ? 'No matching tables or columns' : 'No connected schema'}
             </p>
-            <p className="mt-1 text-[11px] leading-4 text-[#687873] dark:text-[#A3AAAD]">
+            <p className="mt-1 text-[11px] leading-4 text-[#3E4A63] dark:text-[#C7CEDE]">
               {query
                 ? 'Try another table or column keyword.'
                 : 'Connect a SQL database or upload an Excel/CSV file to inspect its schema.'}
@@ -312,38 +312,38 @@ export default function SchemaSidebar({
               return (
                 <div
                   key={sourceKey}
-                  className="overflow-hidden rounded-lg border border-[#E1E8E5] bg-white dark:border-[#292F30] dark:bg-[#151819]"
+                  className="overflow-hidden rounded-lg border border-[#D4CCBC] bg-white dark:border-[#293961] dark:bg-[#18264A]"
                 >
                   <button
                     type="button"
                     onClick={() =>
                       setExpandedSources(prev => ({ ...prev, [sourceKey]: !isSourceOpen }))
                     }
-                    className="flex w-full items-center gap-2 bg-[#F7F9F8] px-2.5 py-2 text-left transition-colors hover:bg-[#F1F5F3] dark:bg-[#1B1F20]/70 dark:hover:bg-[#1B1F20]"
+                    className="flex w-full items-center gap-2 bg-[#FCF9F4] px-2.5 py-2 text-left transition-colors hover:bg-[#F6F2EA] dark:bg-[#20315C]/70 dark:hover:bg-[#20315C]"
                   >
                     {isSourceOpen ? (
-                      <ChevronDown size={14} className="shrink-0 text-[#687873] dark:text-[#A3AAAD]" />
+                      <ChevronDown size={14} className="shrink-0 text-[#3E4A63] dark:text-[#C7CEDE]" />
                     ) : (
-                      <ChevronRight size={14} className="shrink-0 text-[#687873] dark:text-[#A3AAAD]" />
+                      <ChevronRight size={14} className="shrink-0 text-[#3E4A63] dark:text-[#C7CEDE]" />
                     )}
                     {source.kind === 'sql' ? (
-                      <Database size={14} className="shrink-0 text-[#0D9B78] dark:text-[#55BFA3]" />
+                      <Database size={14} className="shrink-0 text-[#14213D] dark:text-[#EEC067]" />
                     ) : (
                       <FileSpreadsheet
                         size={14}
                         className="shrink-0 text-[#168B61] dark:text-[#55B88A]"
                       />
                     )}
-                    <span className="min-w-0 flex-1 truncate text-xs font-semibold text-[#172421] dark:text-[#F2F4F5]">
+                    <span className="min-w-0 flex-1 truncate text-xs font-semibold text-[#14213D] dark:text-[#FAF7F2]">
                       {source.label}
                     </span>
-                    <span className="rounded border border-[#E1E8E5] bg-white px-1.5 py-0.5 text-[10px] font-medium text-[#687873] dark:border-[#292F30] dark:bg-[#101213] dark:text-[#A3AAAD]">
+                    <span className="rounded border border-[#D4CCBC] bg-white px-1.5 py-0.5 text-[10px] font-medium text-[#3E4A63] dark:border-[#293961] dark:bg-[#0F1833] dark:text-[#C7CEDE]">
                       {source.tables.length}
                     </span>
                   </button>
 
                   {isSourceOpen && (
-                    <div className="divide-y divide-[#F1F5F3] dark:divide-[#292F30]/70">
+                    <div className="divide-y divide-[#F6F2EA] dark:divide-[#293961]/70">
                       {source.tables.map(table => {
                         const tableKey = `${sourceKey}:${table.name}`;
                         const isTableOpen =
@@ -359,8 +359,8 @@ export default function SchemaSidebar({
                           : colEntries;
 
                         return (
-                          <div key={tableKey} className="bg-white dark:bg-[#151819]">
-                            <div className="group flex items-center gap-1.5 px-2.5 py-1.5 hover:bg-[#F7F9F8] dark:hover:bg-[#1B1F20]/70">
+                          <div key={tableKey} className="bg-white dark:bg-[#18264A]">
+                            <div className="group flex items-center gap-1.5 px-2.5 py-1.5 hover:bg-[#FCF9F4] dark:hover:bg-[#20315C]/70">
                               <button
                                 type="button"
                                 onClick={() =>
@@ -374,25 +374,25 @@ export default function SchemaSidebar({
                                 {isTableOpen ? (
                                   <ChevronDown
                                     size={13}
-                                    className="shrink-0 text-[#899791] dark:text-[#737B7E]"
+                                    className="shrink-0 text-[#6E778C] dark:text-[#737B7E]"
                                   />
                                 ) : (
                                   <ChevronRight
                                     size={13}
-                                    className="shrink-0 text-[#899791] dark:text-[#737B7E]"
+                                    className="shrink-0 text-[#6E778C] dark:text-[#737B7E]"
                                   />
                                 )}
                                 <Table2
                                   size={13}
-                                  className="shrink-0 text-[#687873] dark:text-[#A3AAAD]"
+                                  className="shrink-0 text-[#3E4A63] dark:text-[#C7CEDE]"
                                 />
                                 <span
-                                  className="min-w-0 flex-1 truncate text-xs font-medium text-[#172421] dark:text-[#C8CFD1]"
+                                  className="min-w-0 flex-1 truncate text-xs font-medium text-[#14213D] dark:text-[#C7CEDE]"
                                   title={table.name}
                                 >
                                   {table.name}
                                 </span>
-                                <span className="text-[10px] tabular-nums text-[#899791] dark:text-[#737B7E]">
+                                <span className="text-[10px] tabular-nums text-[#6E778C] dark:text-[#737B7E]">
                                   {colEntries.length}
                                 </span>
                               </button>
@@ -403,7 +403,7 @@ export default function SchemaSidebar({
                                     onAskAboutTable(`Show a summary of records from ${table.name}`)
                                   }
                                   title={`Ask about ${table.name}`}
-                                  className="hidden rounded px-1.5 py-0.5 text-[10px] font-semibold text-[#0D9B78] hover:bg-[#E2F5EF] group-hover:inline-block dark:text-[#55BFA3] dark:hover:bg-[#55BFA3]/15"
+                                  className="hidden rounded px-1.5 py-0.5 text-[10px] font-semibold text-[#14213D] hover:bg-[#D9E2FF] group-hover:inline-block dark:text-[#EEC067] dark:hover:bg-[#EEC067]/15"
                                 >
                                   Ask
                                 </button>
@@ -411,9 +411,9 @@ export default function SchemaSidebar({
                             </div>
 
                             {isTableOpen && (
-                              <div className="border-t border-[#F1F5F3] bg-[#F7F9F8] px-3 py-2 dark:border-[#292F30] dark:bg-[#101213]">
+                              <div className="border-t border-[#F6F2EA] bg-[#FCF9F4] px-3 py-2 dark:border-[#293961] dark:bg-[#0F1833]">
                                 {table.description && (
-                                  <p className="mb-2 rounded-md border border-[#E1E8E5] bg-white px-2.5 py-1.5 text-[11px] leading-4 text-[#687873] dark:border-[#292F30] dark:bg-[#151819] dark:text-[#A3AAAD]">
+                                  <p className="mb-2 rounded-md border border-[#D4CCBC] bg-white px-2.5 py-1.5 text-[11px] leading-4 text-[#3E4A63] dark:border-[#293961] dark:bg-[#18264A] dark:text-[#C7CEDE]">
                                     {table.description}
                                   </p>
                                 )}
@@ -423,7 +423,7 @@ export default function SchemaSidebar({
                                     return (
                                       <div
                                         key={colName}
-                                        className="flex items-center justify-between gap-2 rounded px-1.5 py-1 text-[11px] hover:bg-white dark:hover:bg-[#151819]"
+                                        className="flex items-center justify-between gap-2 rounded px-1.5 py-1 text-[11px] hover:bg-white dark:hover:bg-[#18264A]"
                                       >
                                         <div className="flex min-w-0 items-center gap-1.5">
                                           {colMeta.primary_key && (
@@ -438,20 +438,20 @@ export default function SchemaSidebar({
                                           {fkTargets && (
                                             <span
                                               title={`Foreign Key → ${fkTargets.join(', ')}`}
-                                              className="inline-flex items-center gap-0.5 rounded border border-[#B7E4D6] bg-[#E2F5EF] px-1 py-0.5 text-[9px] font-bold text-[#0D9B78] dark:border-[#55BFA3]/35 dark:bg-[#55BFA3]/15 dark:text-[#55BFA3]"
+                                              className="inline-flex items-center gap-0.5 rounded border border-[#B6C6F2] bg-[#D9E2FF] px-1 py-0.5 text-[9px] font-bold text-[#14213D] dark:border-[#EEC067]/35 dark:bg-[#EEC067]/15 dark:text-[#EEC067]"
                                             >
                                               <Link2 size={9} />
                                               FK
                                             </span>
                                           )}
                                           <span
-                                            className="truncate font-mono text-[11px] text-[#172421] dark:text-[#F2F4F5]"
+                                            className="truncate font-mono text-[11px] text-[#14213D] dark:text-[#FAF7F2]"
                                             title={colName}
                                           >
                                             {colName}
                                           </span>
                                         </div>
-                                        <span className="shrink-0 font-mono text-[10px] uppercase text-[#687873] dark:text-[#A3AAAD]">
+                                        <span className="shrink-0 font-mono text-[10px] uppercase text-[#3E4A63] dark:text-[#C7CEDE]">
                                           {colMeta.type || 'unknown'}
                                         </span>
                                       </div>
@@ -460,20 +460,20 @@ export default function SchemaSidebar({
                                 </div>
 
                                 {table.outgoingRels.length > 0 && (
-                                  <div className="mt-2 border-t border-[#E1E8E5] pt-2 dark:border-[#292F30]">
-                                    <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-[#687873] dark:text-[#A3AAAD]">
+                                  <div className="mt-2 border-t border-[#D4CCBC] pt-2 dark:border-[#293961]">
+                                    <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-[#3E4A63] dark:text-[#C7CEDE]">
                                       Relationships
                                     </div>
                                     <div className="space-y-1">
                                       {table.outgoingRels.map((rel, i) => (
                                         <div
                                           key={i}
-                                          className="flex items-center gap-1 truncate font-mono text-[10px] text-[#687873] dark:text-[#C8CFD1]"
+                                          className="flex items-center gap-1 truncate font-mono text-[10px] text-[#3E4A63] dark:text-[#C7CEDE]"
                                           title={`${rel.from_table}.${rel.from_columns.join(',')} → ${rel.to_table}.${rel.to_columns.join(',')}`}
                                         >
                                           <Link2
                                             size={10}
-                                            className="shrink-0 text-[#0D9B78] dark:text-[#55BFA3]"
+                                            className="shrink-0 text-[#14213D] dark:text-[#EEC067]"
                                           />
                                           <span className="truncate">
                                             {rel.from_columns.join(', ')} → {rel.to_table}.
@@ -505,7 +505,7 @@ export default function SchemaSidebar({
       {/* Desktop Resizable Right Panel */}
       <aside
         style={{ width }}
-        className="relative sticky top-0 hidden h-screen shrink-0 border-l border-[#E1E8E5] bg-white dark:border-[#292F30] dark:bg-[#101213] xl:block"
+        className="relative sticky top-0 hidden h-screen shrink-0 border-l border-[#D4CCBC] bg-white dark:border-[#293961] dark:bg-[#0F1833] xl:block"
         aria-label="Schema Explorer Sidebar"
       >
         <div
@@ -517,7 +517,7 @@ export default function SchemaSidebar({
             document.body.style.cursor = 'col-resize';
             document.body.style.userSelect = 'none';
           }}
-          className="absolute -left-1 top-0 z-20 h-full w-2 cursor-col-resize transition-colors hover:bg-[#0D9B78]/25 dark:hover:bg-[#55BFA3]/35"
+          className="absolute -left-1 top-0 z-20 h-full w-2 cursor-col-resize transition-colors hover:bg-[#14213D]/25 dark:hover:bg-[#EEC067]/35"
         />
         {content}
       </aside>
@@ -530,7 +530,7 @@ export default function SchemaSidebar({
           onClick={onClose}
           className="absolute inset-0 bg-black/45 backdrop-blur-[1px]"
         />
-        <aside className="absolute right-0 top-0 h-full w-full max-w-[340px] border-l border-[#E1E8E5] bg-white shadow-float dark:border-[#292F30] dark:bg-[#101213]">
+        <aside className="absolute right-0 top-0 h-full w-full max-w-[340px] border-l border-[#D4CCBC] bg-white shadow-float dark:border-[#293961] dark:bg-[#0F1833]">
           {content}
         </aside>
       </div>

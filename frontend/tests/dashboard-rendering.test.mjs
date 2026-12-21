@@ -329,7 +329,7 @@ test('centralized Indian financial formatting matches across KPI, axis, tooltip,
 
   // Component-level rendering proof: KPI card, Bar/Line ChartRenderer SVG axes, and Table cells all show crore/lakh
   const DashboardKpiWidget = require('../src/components/dashboard/DashboardKpiWidget.tsx').default;
-  const { ChartRenderer } = require('../src/components/ResultView.tsx');
+  const { ChartRenderer } = require('../src/components/ChartRenderer.tsx');
   const kpiHtml = renderToStaticMarkup(
     React.createElement(DashboardKpiWidget, {
       widget: {

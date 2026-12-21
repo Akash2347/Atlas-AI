@@ -105,11 +105,12 @@ def retrieve_for_datasource(
     if not active or active.get("source_count", 0) == 0:
         return None
 
-    # Enforce schema drift & target change checks
+    # Enforce schema drift & target change checks (with structural auto-reconciliation)
     schema_fp = compute_schema_fingerprint(db_schema)
-    if active.get("stale"):
+    if schema_fp and store.check_and_mark_schema_drift(user_id, datasource_id, schema_fp, db_schema=db_schema):
         return None
-    if schema_fp and store.check_and_mark_schema_drift(user_id, datasource_id, schema_fp):
+    active = store.get_active_knowledge(user_id, datasource_id)
+    if not active or active.get("stale"):
         return None
 
     # Build question + recent follow-up token set

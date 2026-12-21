@@ -337,7 +337,113 @@ def run_benchmark(levels: tuple[int, ...] = (1, 2, 5, 10, 20), *, disable_schema
             adapter.close()
 
 
+def run_sustained_benchmark(*, duration_seconds: float = 3.0, concurrency: int = 5, independent_datasources: bool = False) -> dict:
+    """Run a sustained-load benchmark with meaningful sample sizes for p50/p95/p99."""
+    from metadata.schema_metadata_cache import get_schema_metadata_cache
+    schema_cache = get_schema_metadata_cache()
+    schema_cache.invalidate()
+    schema_cache.reset_stats()
+    proc = psutil.Process(os.getpid())
+    bench_tmp = ROOT / "benchmarks" / ".tmp_bench"
+    bench_tmp.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=bench_tmp, ignore_cleanup_errors=True) as tmp:
+        adapters: list[PythonPipelineAdapter] = []
+        if independent_datasources:
+            for i in range(concurrency):
+                p = _create_bench_db(Path(tmp) / f"sustained_{i}.db")
+                adapters.append(PythonPipelineAdapter(p))
+        else:
+            p = _create_bench_db(Path(tmp) / "sustained_shared.db")
+            adapters.append(PythonPipelineAdapter(p))
+        try:
+            # Warm cache once before steady-state sustained timing
+            for ad in adapters:
+                ad.run_once("warmup", owner="0", scope="warmup")
+            schema_cache.reset_stats()
+            rss_start = proc.memory_info().rss / (1024 * 1024)
+            proc.cpu_percent(interval=None)
+            started = time.perf_counter()
+            stop_at = time.monotonic() + max(0.5, duration_seconds)
+            records: list[dict] = []
+            failed = 0
+            rec_lock = threading.Lock()
+
+            def _worker(idx: int):
+                nonlocal failed
+                ad = adapters[idx % len(adapters)]
+                n = 0
+                while time.monotonic() < stop_at:
+                    n += 1
+                    try:
+                        rec = ad.run_once(f"Show regional sales ({idx}-{n})", owner=str(idx + 1), scope=f"sus_{idx}_{n}")
+                        with rec_lock:
+                            records.append(rec)
+                            if not rec["ok"]:
+                                failed += 1
+                    except Exception:
+                        with rec_lock:
+                            failed += 1
+
+            with ThreadPoolExecutor(max_workers=concurrency) as pool:
+                futs = [pool.submit(_worker, i) for i in range(concurrency)]
+                for f in futs:
+                    f.result(timeout=duration_seconds + 30)
+
+            wall_s = time.perf_counter() - started
+            cpu_pct = proc.cpu_percent(interval=None)
+            rss_end = proc.memory_info().rss / (1024 * 1024)
+            st = schema_cache.stats()
+            totals = [r["total_ms"] for r in records]
+            succeeded = len(records) - failed
+            return {
+                "workload": "sustained_independent_datasources" if independent_datasources else "sustained_shared_datasource",
+                "concurrency": concurrency,
+                "duration_seconds": round(wall_s, 3),
+                "sample_count": len(records),
+                "succeeded": succeeded,
+                "failed": failed,
+                "error_rate": round(failed / max(1, len(records)), 4),
+                "requests_per_minute": round((succeeded / wall_s) * 60.0, 2) if wall_s > 0 else 0.0,
+                "avg_latency_ms": round(sum(totals) / len(totals), 2) if totals else 0.0,
+                "p50_latency_ms": round(_percentile(totals, 50), 2),
+                "p95_latency_ms": round(_percentile(totals, 95), 2),
+                "p99_latency_ms": round(_percentile(totals, 99), 2),
+                "avg_provider_wait_ms": round(sum(r["provider_wait_ms"] for r in records) / len(records), 2) if records else 0.0,
+                "avg_atlas_overhead_ms": round(sum(r["atlas_overhead_ms"] for r in records) / len(records), 2) if records else 0.0,
+                "avg_sql_exec_ms": round(sum(r["sql_exec_ms"] for r in records) / len(records), 2) if records else 0.0,
+                "schema_reflections": st["reflections"],
+                "schema_cache_hits": st["hits"],
+                "cache_hit_rate": round(st["hits"] / max(1, st["hits"] + st["reflections"]), 4),
+                "cpu_percent": round(cpu_pct, 2),
+                "memory_rss_start_mb": round(rss_start, 2),
+                "memory_rss_end_mb": round(rss_end, 2),
+                "memory_growth_mb": round(rss_end - rss_start, 2),
+            }
+        finally:
+            for ad in adapters:
+                ad.close()
+
+
 if __name__ == "__main__":
+    if "--live-provider" in sys.argv and "--confirm-live-api" not in sys.argv:
+        raise SystemExit("Refusing to run live provider benchmark without explicit --confirm-live-api flag.")
+    if "--sustained" in sys.argv:
+        dur = 3.0
+        conc = 5
+        indep = "--independent-datasources" in sys.argv
+        for i, a in enumerate(sys.argv):
+            if a == "--duration" and i + 1 < len(sys.argv):
+                dur = float(sys.argv[i + 1])
+            if a == "--concurrency" and i + 1 < len(sys.argv):
+                conc = int(sys.argv[i + 1])
+        payload = run_sustained_benchmark(duration_seconds=dur, concurrency=conc, independent_datasources=indep)
+        out_dir = ROOT / "benchmarks"
+        out_dir.mkdir(exist_ok=True)
+        fname = "sustained_independent_results.json" if indep else "sustained_shared_results.json"
+        (out_dir / fname).write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        print(json.dumps(payload, indent=2))
+        raise SystemExit(0)
+
     no_cache = "--no-schema-cache" in sys.argv
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     payload = run_benchmark(disable_schema_cache=no_cache)

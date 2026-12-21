@@ -67,7 +67,30 @@ def generate_draft(
     )
 
     try:
-        raw = _provider(provider).generate(DRAFT_SYSTEM_PROMPT, prompt, call_kind="email_content_generation")
+        from agent.inference.rust_transport import is_rust_transport_enabled, get_rust_transport
+        if is_rust_transport_enabled() and str(provider).strip().lower() in {"ollama", "qwen"}:
+            from uuid import uuid4
+            from agent.inference.contracts import InferenceRequest
+            from config import QWEN_MODEL
+            budget = active_budget.get()
+            parent_id = getattr(budget, "request_id", None) or uuid4().hex
+            req = InferenceRequest(
+                provider="qwen",
+                model=QWEN_MODEL,
+                messages=(
+                    {"role": "system", "content": DRAFT_SYSTEM_PROMPT},
+                    {"role": "user", "content": prompt},
+                ),
+                request_id=f"{parent_id}-email-{uuid4().hex[:8]}",
+                correlation_id=str(parent_id),
+                call_kind="email_content_generation",
+                temperature=0.2,
+                max_tokens=300,
+                response_format="text",
+            )
+            raw = get_rust_transport().generate(req).content
+        else:
+            raw = _provider(provider).generate(DRAFT_SYSTEM_PROMPT, prompt, call_kind="email_content_generation")
         subject_match = re.search(r"SUBJECT:\s*(.+)", raw)
         body_match = re.search(r"BODY:\s*(.+)", raw, flags=re.DOTALL)
 

@@ -27,6 +27,10 @@ def cancellation_scope(event: Event) -> Iterator[None]:
         _current_cancel.reset(token)
 
 
+def get_cancel_event() -> Event | None:
+    return _current_cancel.get()
+
+
 def check_cancelled() -> None:
     event = _current_cancel.get()
     if event is not None and event.is_set():

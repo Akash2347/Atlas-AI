@@ -96,6 +96,8 @@ CHATS = ChatHistory(DB_PATH)
 DBS = DatabaseStore(DB_PATH)
 EMAILS = EmailAccountStore(DB_PATH)
 DASHBOARDS = DashboardStore(DB_PATH)
+from agent.dashboard.intelligence import DashboardIntelligenceService
+DASHBOARD_INTELLIGENCE = DashboardIntelligenceService(DASHBOARDS)
 KNOWLEDGE = KnowledgeStore(DB_PATH)
 RESULTS = ResultStore()
 
@@ -141,9 +143,26 @@ async def _lifespan(_app: FastAPI):
             "database_startup_check status=failed error_type=%s", type(exc).__name__
         )
         raise RuntimeError(f"Application database connectivity check failed ({type(exc).__name__}).") from exc
+
+    from agent.inference.rust_transport import is_rust_transport_enabled
+    from agent.inference.rust_process import ensure_rust_inference_running, shutdown_rust_inference
+
+    if is_rust_transport_enabled():
+        rust_status = ensure_rust_inference_running()
+        if rust_status.ready:
+            logging.getLogger("atlas.pipeline").info(
+                "rust_inference_startup_check status=%s pid=%s owned=%s",
+                rust_status.status, rust_status.pid, rust_status.owned,
+            )
+        else:
+            logging.getLogger("atlas.pipeline").error(
+                "rust_inference_startup_check status=failed category=%s message=%s",
+                rust_status.category, rust_status.message,
+            )
     try:
         yield
     finally:
+        shutdown_rust_inference()
         dispose_all_engines()
 
 
@@ -250,8 +269,32 @@ class _KnowledgeUploadStreamLimitMiddleware:
             await _send_413()
 
 
+from starlette.middleware.gzip import GZipMiddleware
+
+
+class _StreamingSafeGZipMiddleware:
+    """Apply GZip compression to large JSON payloads while bypassing SSE streaming routes."""
+
+    def __init__(self, app, minimum_size: int = 1024):
+        self.app = app
+        self._gzip = GZipMiddleware(app, minimum_size=minimum_size)
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+        path = str(scope.get("path") or "")
+        headers = {k.lower(): v for k, v in (scope.get("headers") or [])}
+        accept = headers.get(b"accept", b"").lower()
+        if path.startswith("/api/chat/ask") or b"text/event-stream" in accept:
+            await self.app(scope, receive, send)
+            return
+        await self._gzip(scope, receive, send)
+
+
 app = FastAPI(title="AI Data Analyst API", version="1.0.0", docs_url=None, redoc_url=None, lifespan=_lifespan)
 install_exception_handlers(app)
+app.add_middleware(_StreamingSafeGZipMiddleware, minimum_size=1024)
 app.add_middleware(_KnowledgeUploadStreamLimitMiddleware)
 app.add_middleware(
     CORSMiddleware,
@@ -477,6 +520,9 @@ class Workspace:
     # Dedicated SCHEMA lock: decouples schema discovery/refresh from running chat queries (ws.lock)
     # and prevents overlapping schema refreshes.
     schema_lock: threading.RLock = field(default_factory=threading.RLock)
+    # Per-chat locks: allow the same user to execute multiple independent chats in parallel
+    # while preserving message ordering within a single chat.
+    chat_locks: dict[int, threading.RLock] = field(default_factory=dict)
     cached_schema: dict | None = None
     schema_dirty: bool = True
     # Separate lock: stopping and status checks must never wait for the running SQL/model worker.
@@ -489,6 +535,14 @@ class Workspace:
         "component": "",
         "detail": "Waiting to inspect schema",
     })
+
+    def chat_lock(self, chat_id: int) -> threading.RLock:
+        with self.state_lock:
+            lk = self.chat_locks.get(chat_id)
+            if lk is None:
+                lk = threading.RLock()
+                self.chat_locks[chat_id] = lk
+            return lk
 
 
 def _invalidate_schema_cache(ws: Workspace) -> None:
@@ -544,6 +598,65 @@ def agent_for(ws: Workspace) -> DataAgent:
                 knowledge_store=KNOWLEDGE,
             )
         return ws.agent
+
+
+_DEFAULT_AGENT_FOR = agent_for
+
+
+def isolated_agent_for_request(ws: Workspace) -> DataAgent:
+    """Create a request-scoped DataAgent so concurrent chats from the same user
+    never share mutable callbacks, pipeline instances, or error state.
+
+    Respects test monkeypatches applied to ``server.agent_for``.
+    """
+    if agent_for is not _DEFAULT_AGENT_FOR:
+        return agent_for(ws)
+    import copy as _copy
+    selection = _sync_workspace_provider(ws)
+    with ws.state_lock:
+        connectors_snap = dict(ws.connectors)
+        sheets_snap = dict(ws.sheets)
+        auth_ctx = ws.authorization_context
+        base = ws.agent
+        schema_snap = _copy.deepcopy(base._schema) if (base is not None and base._schema is not None) else None
+        sql_gen_snap = (
+            _copy.deepcopy(base._sql_generation_schema)
+            if (base is not None and base._sql_generation_schema is not None)
+            else None
+        )
+        schema_updated_at = base._schema_updated_at if base is not None else 0.0
+        schema_enriched = base._schema_enriched if base is not None else False
+        schema_res_mode = base.schema_resolution_mode if base is not None else "uninitialized"
+        custom_reasoning = getattr(base, "reasoning_engine", None) if base is not None else None
+
+    req_agent = DataAgent(
+        sql_connectors=connectors_snap,
+        excel_sources=sheets_snap,
+        llm_provider=selection["provider"],
+        sql_model=selection["model"],
+        authorization_context=auth_ctx,
+        knowledge_store=KNOWLEDGE,
+    )
+    if schema_snap is not None:
+        req_agent._schema = schema_snap
+        req_agent._sql_generation_schema = sql_gen_snap
+        req_agent._schema_updated_at = schema_updated_at
+        req_agent._schema_enriched = schema_enriched
+        req_agent.schema_resolution_mode = schema_res_mode
+    if custom_reasoning is not None:
+        req_agent.reasoning_engine = custom_reasoning
+    if base is not None:
+        from agent.gemini_qwen_pipeline import AMDTokenLabClient, GeminiClient, QwenClient
+        base_pipe = getattr(base, "pipeline", None)
+        if base_pipe is not None:
+            if not isinstance(getattr(base_pipe, "sql_provider", None), (AMDTokenLabClient, GeminiClient)):
+                req_agent.pipeline.sql_provider = base_pipe.sql_provider
+                req_agent.pipeline.generator.provider = base_pipe.sql_provider
+            if not isinstance(getattr(base_pipe, "qwen", None), QwenClient):
+                req_agent.pipeline.qwen = base_pipe.qwen
+                req_agent.pipeline.interpreter.qwen = base_pipe.qwen
+                req_agent.pipeline.schema_builder.qwen = base_pipe.qwen
+    return req_agent
 
 
 def _owned_chat(chat_id: int, user: dict):
@@ -699,21 +812,137 @@ def update_model_selection(selection: ModelSelection, user: dict = Depends(_curr
 
 @app.get("/api/model/health")
 def model_health(provider: str = Query(default="", min_length=0), user: dict = Depends(_current_user)):
+    from agent.inference.rust_transport import get_rust_transport, is_rust_transport_enabled
+
     selected = (provider.strip().lower() or USERS.sql_selection(user["id"])["provider"])
+    transport = "rust" if is_rust_transport_enabled() else "python"
+
     if selected == "amd":
         from agent.gemini_qwen_pipeline import AMDTokenLabClient, ModelGatewayError
+        amd_configured = bool(AMD_API_KEY or os.getenv("AMD_API_KEY", "").strip())
         try:
-            return {"provider": selected, **AMDTokenLabClient().check_connection()}
+            res = AMDTokenLabClient().check_connection()
+            configured = bool(res.get("configured"))
+            reachable = bool(res.get("reachable"))
+            model_available = res.get("model_available")
+            provider_available = bool(reachable and (model_available is not False))
+            category = "ok" if provider_available else ("configuration" if not configured else "provider_unavailable")
+            if provider_available:
+                message = "AMD Token Lab is reachable and healthy."
+            elif not configured:
+                message = "AMD Token Lab is not configured."
+            elif transport == "rust":
+                message = "Rust inference service is reachable, but AMD Token Lab is currently unavailable."
+            else:
+                message = "AMD Token Lab is currently unavailable."
+            payload = {
+                "provider": selected,
+                "transport": transport,
+                "service_available": True,
+                "provider_available": provider_available,
+                "configured": configured,
+                "reachable": reachable,
+                "model_available": model_available,
+                "category": category,
+                "message": message,
+            }
+            if not provider_available:
+                payload["error"] = category
+            return payload
         except ModelGatewayError as exc:
-            return {"provider": selected, "configured": exc.category != "configuration",
-                    "reachable": False, "error": exc.category}
+            is_rust_service_err = transport == "rust" and (
+                exc.provider == "runtime"
+                or exc.category in {"rust_service_unavailable", "rust_service_timeout", "rust_transport_error"}
+            )
+            if is_rust_service_err:
+                service_reachable = exc.category == "authentication_failed"
+                if exc.category == "authentication_failed":
+                    msg = "Rust inference service rejected internal authentication."
+                elif exc.category == "configuration":
+                    msg = "Rust inference service is missing required configuration."
+                elif exc.category == "rust_service_timeout":
+                    msg = "Rust inference service did not respond in time."
+                else:
+                    msg = "Rust inference service is unavailable; provider health cannot be determined."
+                return {
+                    "provider": selected,
+                    "transport": transport,
+                    "service_available": service_reachable,
+                    "provider_available": None,
+                    "configured": amd_configured,
+                    "reachable": None,
+                    "model_available": None,
+                    "category": exc.category,
+                    "error": exc.category,
+                    "message": msg,
+                }
+            return {
+                "provider": selected,
+                "transport": transport,
+                "service_available": True,
+                "provider_available": False,
+                "configured": exc.category != "configuration",
+                "reachable": False,
+                "model_available": False if exc.category == "unavailable_model" else None,
+                "category": exc.category,
+                "error": exc.category,
+                "message": (
+                    "AMD Token Lab is not configured."
+                    if exc.category == "configuration"
+                    else "AMD Token Lab is currently unavailable."
+                ),
+            }
+        except Exception as exc:
+            logging.getLogger("atlas.errors").error(
+                "model_health_unexpected_error provider=%s transport=%s error_type=%s",
+                selected, transport, type(exc).__name__,
+            )
+            return {
+                "provider": selected,
+                "transport": transport,
+                "service_available": False if transport == "rust" else True,
+                "provider_available": None,
+                "configured": amd_configured,
+                "reachable": None,
+                "model_available": None,
+                "category": "rust_service_unavailable" if transport == "rust" else "unexpected_error",
+                "error": "rust_service_unavailable" if transport == "rust" else "unexpected_error",
+                "message": "Unable to verify model health right now. Please try again.",
+            }
+
     if selected == "gemini":
         configured = bool(SQL_PROVIDER_MODELS.get("gemini") and (GEMINI_API_KEY or os.getenv("GEMINI_API_KEY", "").strip()))
+        service_available = True
+        if transport == "rust":
+            try:
+                r = get_rust_transport().ready()
+                service_available = bool(isinstance(r, dict) and r.get("ready"))
+            except Exception:
+                service_available = False
+        if transport == "rust" and not service_available:
+            return {
+                "provider": selected,
+                "transport": transport,
+                "service_available": False,
+                "provider_available": None,
+                "configured": configured,
+                "reachable": None,
+                "model_available": None,
+                "category": "rust_service_unavailable",
+                "error": "rust_service_unavailable",
+                "message": "Rust inference service is unavailable; provider health cannot be determined.",
+            }
         return {
             "provider": selected,
+            "transport": transport,
+            "service_available": service_available,
+            "provider_available": True if configured else False,
             "configured": configured,
             "reachable": True if configured else False,
             "model_available": True if configured else False,
+            "category": "ok" if configured else "configuration",
+            "message": "Google Gemini is configured and ready." if configured else "Google Gemini is not configured.",
+            **({} if configured else {"error": "configuration"}),
         }
     raise HTTPException(400, "Unsupported AI provider. Choose AMD Token Lab or Google Gemini.")
 
@@ -785,14 +1014,14 @@ def databases(user: dict = Depends(_current_user)):
     ws = workspace(user["id"])
     with ws.state_lock:
         active = set(ws.connectors)
-    entries = [
-        {
+    entries = []
+    for row in DBS.list_connections(user["id"]):
+        _reconcile_knowledge_if_stale(user["id"], row["id"])
+        entries.append({
             **row,
             "connected": row["id"] in active,
             "knowledge": KNOWLEDGE.datasource_knowledge_summary(user["id"], row["id"]),
-        }
-        for row in DBS.list_connections(user["id"])
-    ]
+        })
     return entries
 
 
@@ -1050,9 +1279,38 @@ def database_delete(connection_id: str, user: dict = Depends(_current_user)):
 # Optional Datasource-Specific Database Knowledge Management Endpoints
 # -----------------------------------------------------------------------------
 
+def _reconcile_knowledge_if_stale(user_id: int, connection_id: str) -> None:
+    """Reconcile false-positive schema_changed stale flags against live/cached schema (zero cost when clean)."""
+    active = KNOWLEDGE.get_active_knowledge(user_id, connection_id)
+    if not active or not active.get("stale"):
+        return
+    if active.get("source_count", 0) == 0:
+        KNOWLEDGE.check_and_mark_schema_drift(user_id, connection_id, "")
+        return
+    if active.get("stale_reason") != "schema_changed":
+        return
+    try:
+        from knowledge.store import compute_schema_fingerprint
+        ws = workspace(user_id)
+        db_schema = None
+        if ws.agent and isinstance(getattr(ws.agent, "_schema", None), dict):
+            sources = (ws.agent._schema or {}).get("sources") or {}
+            db_schema = sources.get(connection_id) or sources.get(f"db:{connection_id}")
+        if not db_schema:
+            connector = DBS.build_connector(user_id, connection_id)
+            if connector is not None:
+                db_schema = inspect_sql_database_cached(connector, source_id=connection_id)
+        if isinstance(db_schema, dict) and db_schema.get("tables"):
+            fp = compute_schema_fingerprint(db_schema)
+            KNOWLEDGE.check_and_mark_schema_drift(user_id, connection_id, fp, db_schema=db_schema)
+    except Exception:
+        pass
+
+
 @app.get("/api/databases/{connection_id}/knowledge")
 def database_knowledge_overview(connection_id: str, user: dict = Depends(_current_user)):
     creds = _require_owned_connection(user["id"], connection_id)
+    _reconcile_knowledge_if_stale(user["id"], connection_id)
     active = KNOWLEDGE.get_active_knowledge(user["id"], connection_id)
     return {
         "datasource_id": connection_id,
@@ -1718,6 +1976,12 @@ def chat_stop(payload: StopInput, user: dict = Depends(_current_user)):
             job["updated_at"] = time.time()
     if event is not None:
         event.set()
+        try:
+            from agent.inference.rust_transport import is_rust_transport_enabled, get_rust_transport
+            if is_rust_transport_enabled():
+                get_rust_transport().cancel_for_parent(str(payload.request_id))
+        except Exception:
+            pass
     return {"ok": True, "stopped": event is not None}
 
 
@@ -1809,22 +2073,23 @@ async def chat_ask(payload: ChatInput, request: Request, user: dict = Depends(_c
         final_state = "failed"
         try:
             with cancellation_scope(cancel_event):
-                with budgeted_lock(ws.lock, request_budget):
+                check_cancelled()
+                _restore_sheets(ws, user_id)
+                check_cancelled()
+                with ws.state_lock:
+                    has_sources = bool(ws.connectors or ws.sheets)
+                if not has_sources:
+                    send("error", {
+                        "message": "Connect a database or upload a file to ask questions.",
+                        "code": "NO_DATASOURCE",
+                        "correlation_id": correlation_id,
+                    })
+                    return
+                chat_id = payload.chat_id or CHATS.create_chat(payload.question[:80], user_id)
+                _update_job(chat_id=chat_id)
+                with budgeted_lock(ws.chat_lock(chat_id), request_budget):
                     check_cancelled()
-                    _restore_sheets(ws, user_id)
-                    check_cancelled()
-                    with ws.state_lock:
-                        has_sources = bool(ws.connectors or ws.sheets)
-                    if not has_sources:
-                        send("error", {
-                            "message": "Connect a database or upload a file to ask questions.",
-                            "code": "NO_DATASOURCE",
-                            "correlation_id": correlation_id,
-                        })
-                        return
                     t_ctx = time.perf_counter()
-                    chat_id = payload.chat_id or CHATS.create_chat(payload.question[:80], user_id)
-                    _update_job(chat_id=chat_id)
                     if payload.chat_id is not None:
                         current = CHATS.get_messages(chat_id, user_id)
                         history = [{"role": m["role"], "content": m["content"],
@@ -1843,7 +2108,7 @@ async def chat_ask(payload: ChatInput, request: Request, user: dict = Depends(_c
                     )
                     check_cancelled()
                     CHATS.add_message(chat_id, "user", payload.question)
-                    agent = agent_for(ws)
+                    agent = isolated_agent_for_request(ws)
                     agent.activity_callback = lambda component, phase, detail: send("progress", {
                         "component": component, "phase": phase, "detail": detail,
                     })
@@ -1865,7 +2130,7 @@ async def chat_ask(payload: ChatInput, request: Request, user: dict = Depends(_c
                             raw_answer = getattr(plan, "answer", None) or err_obj.get("message") or ""
                             is_provider_err = (
                                 err_stage == "model_gateway"
-                                or any(k in err_code.lower() or k in err_category.lower() for k in ("model", "provider", "llm", "gateway", "auth", "nvidia", "gemini", "openai", "amd", "qwen"))
+                                or any(k in err_code.lower() or k in err_category.lower() for k in ("model", "provider", "llm", "gateway", "auth", "nvidia", "gemini", "openai", "amd", "qwen", "rate", "timeout", "transport", "invalid_output", "backpressure"))
                             )
                             is_db_err = any(k in err_code.lower() or k in err_category.lower() for k in ("sql", "db", "database", "query"))
                             fallback_msg = (
@@ -2238,6 +2503,24 @@ def dashboard_get(dashboard_id: str, version: int | None = Query(default=None, g
     return public_dashboard(hydrated)
 
 
+@app.get("/api/dashboards/{dashboard_id}/quality")
+def dashboard_quality_get(dashboard_id: str, version: int | None = Query(default=None, ge=1), user: dict = Depends(_current_user)):
+    try:
+        record = DASHBOARDS.get_dashboard(dashboard_id, user["id"], version=version)
+    except DashboardAccessError as exc:
+        raise HTTPException(403, str(exc)) from exc
+    except DashboardNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    ws = workspace(user["id"])
+    cached_schema = getattr(ws.agent, "_schema", None) if ws.agent else None
+    from agent.dashboard.orchestrator import DashboardOrchestrator
+    from agent.dashboard.quality_validator import validate_dashboard_quality
+    hydrated = DashboardOrchestrator(None, store=DASHBOARDS, result_store=RESULTS).hydrate_dashboard(
+        record, user["id"], schema=cached_schema
+    )
+    return hydrated.get("quality") or validate_dashboard_quality(hydrated, apply_safe_corrections=False).to_dict()
+
+
 @app.patch("/api/dashboards/{dashboard_id}")
 def dashboard_patch(dashboard_id: str, payload: DashboardPatchInput, user: dict = Depends(_current_user)):
     from agent.dashboard.orchestrator import DashboardOrchestrator
@@ -2289,6 +2572,7 @@ def dashboard_patch(dashboard_id: str, payload: DashboardPatchInput, user: dict 
         raise HTTPException(403, str(exc)) from exc
     except DashboardNotFoundError as exc:
         raise HTTPException(404, str(exc)) from exc
+    DASHBOARDS.invalidate_intelligence_cache(dashboard_id)
     hydrated = DashboardOrchestrator(None, store=DASHBOARDS, result_store=RESULTS).hydrate_dashboard(updated, user["id"])
     return public_dashboard(hydrated)
 
@@ -2531,10 +2815,572 @@ def dashboard_export(
 @app.delete("/api/dashboards/{dashboard_id}")
 def dashboard_delete(dashboard_id: str, user: dict = Depends(_current_user)):
     try:
-        DASHBOARDS.delete_dashboard(dashboard_id, user["id"])
+        result = DASHBOARDS.delete_dashboard(dashboard_id, user["id"])
+    except DashboardNotFoundError as exc:
+        raise HTTPException(404, "Dashboard not found.") from exc
+    except DashboardAccessError as exc:
+        raise HTTPException(403, "You do not have permission to delete this dashboard.") from exc
+    return {"ok": True, "dashboard_id": result["dashboard_id"], "deleted": True}
+
+
+class DashboardIntelligenceRefreshInput(BaseModel):
+    filters: list[dict[str, Any]] | None = None
+    use_qwen: bool = False
+
+
+class DashboardRecommendationDismissInput(BaseModel):
+    recommendation_id: str = Field(min_length=1, max_length=180)
+
+
+class DashboardAskInput(BaseModel):
+    question: str = Field(min_length=1, max_length=2000)
+    widget_id: str | None = None
+    filters: list[dict[str, Any]] | None = None
+    conversation: list[dict[str, Any]] | None = None
+
+
+@app.get("/api/dashboards/{dashboard_id}/intelligence")
+def dashboard_intelligence_get(
+    dashboard_id: str,
+    use_qwen: bool = Query(default=False),
+    user: dict = Depends(_current_user),
+):
+    try:
+        record = DASHBOARDS.get_dashboard(dashboard_id, user["id"])
     except DashboardAccessError as exc:
         raise HTTPException(403, str(exc)) from exc
-    return {"ok": True}
+    except DashboardNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    ws = workspace(user["id"])
+    cached_schema = getattr(ws.agent, "_schema", None) if ws.agent else None
+    from agent.dashboard.orchestrator import DashboardOrchestrator
+    hydrated = DashboardOrchestrator(None, store=DASHBOARDS, result_store=RESULTS).hydrate_dashboard(
+        record, user["id"], schema=cached_schema
+    )
+    qwen_client = getattr(getattr(ws.agent, "pipeline", None), "qwen", None) if ws.agent else None
+    return DASHBOARD_INTELLIGENCE.get_or_refresh(
+        hydrated,
+        user["id"],
+        filters=hydrated.get("filters"),
+        force_refresh=False,
+        use_qwen=use_qwen,
+        qwen=qwen_client,
+        schedule_background_qwen=bool(qwen_client is not None),
+    )
+
+
+@app.post("/api/dashboards/{dashboard_id}/intelligence/refresh")
+def dashboard_intelligence_refresh(
+    dashboard_id: str,
+    payload: DashboardIntelligenceRefreshInput,
+    user: dict = Depends(_current_user),
+):
+    try:
+        record = DASHBOARDS.get_dashboard(dashboard_id, user["id"])
+    except DashboardAccessError as exc:
+        raise HTTPException(403, str(exc)) from exc
+    except DashboardNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    ws = workspace(user["id"])
+    cached_schema = getattr(ws.agent, "_schema", None) if ws.agent else None
+    from agent.dashboard.orchestrator import DashboardOrchestrator
+    hydrated = DashboardOrchestrator(None, store=DASHBOARDS, result_store=RESULTS).hydrate_dashboard(
+        record, user["id"], schema=cached_schema
+    )
+    active_filters = payload.filters if payload.filters is not None else hydrated.get("filters")
+    qwen_client = getattr(getattr(ws.agent, "pipeline", None), "qwen", None) if ws.agent else None
+    return DASHBOARD_INTELLIGENCE.get_or_refresh(
+        hydrated,
+        user["id"],
+        filters=active_filters,
+        force_refresh=True,
+        use_qwen=payload.use_qwen,
+        qwen=qwen_client,
+        schedule_background_qwen=bool(qwen_client is not None and not payload.use_qwen),
+    )
+
+
+@app.post("/api/dashboards/{dashboard_id}/intelligence/dismiss")
+def dashboard_intelligence_dismiss(
+    dashboard_id: str,
+    payload: DashboardRecommendationDismissInput,
+    user: dict = Depends(_current_user),
+):
+    try:
+        DASHBOARDS.dismiss_recommendation(dashboard_id, user["id"], payload.recommendation_id)
+    except DashboardAccessError as exc:
+        raise HTTPException(403, str(exc)) from exc
+    except DashboardNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    return {"ok": True, "recommendation_id": payload.recommendation_id}
+
+
+def _dashboard_referenced_source_ids(record: dict) -> list[str]:
+    ordered: list[str] = []
+    seen: set[str] = set()
+    for raw_sid in (record.get("source_ids") or []):
+        sid = str(raw_sid or "").strip()
+        if sid and sid not in seen:
+            seen.add(sid)
+            ordered.append(sid)
+    for w in (record.get("widgets") or []):
+        if not isinstance(w, dict):
+            continue
+        sid = str(w.get("source_id") or "").strip()
+        if sid and sid not in seen:
+            seen.add(sid)
+            ordered.append(sid)
+    return ordered
+
+
+def _schema_covers_sources(schema: Any, required_source_ids: list[str]) -> bool:
+    from agent.gemini_qwen_pipeline import SchemaUnavailableError, validate_analytical_schema
+
+    try:
+        valid = validate_analytical_schema(schema)
+    except SchemaUnavailableError:
+        return False
+    if not required_source_ids:
+        return True
+    sql_dbs = (valid.get("sql") or {}).get("databases") or {}
+    excel_srcs = valid.get("excel") or {}
+    available = {
+        str(k) for k, v in sql_dbs.items()
+        if isinstance(v, dict) and isinstance(v.get("tables"), dict) and v["tables"]
+    } | {
+        str(k) for k, v in excel_srcs.items()
+        if isinstance(v, dict) and isinstance(v.get("columns"), dict) and v["columns"]
+    }
+    return any(sid in available for sid in required_source_ids)
+
+
+def _resolve_dashboard_ask_agent_and_schema(
+    ws: Workspace,
+    user_id: int,
+    record: dict,
+    *,
+    correlation_id: str,
+) -> tuple[DataAgent, dict]:
+    """Ensure authorized dashboard datasources are connected and a valid schema is loaded.
+
+    Never reuses another user's schema/connector, never silently continues with an empty
+    or None schema, and respects existing SchemaMetadataCache single-flight guarantees.
+    """
+    from agent.gemini_qwen_pipeline import (
+        SCHEMA_UNAVAILABLE_MESSAGE,
+        SchemaUnavailableError,
+        validate_analytical_schema,
+    )
+
+    _restore_sheets(ws, user_id)
+    required_sources = _dashboard_referenced_source_ids(record)
+    unauthorized_sources: list[str] = []
+
+    # Check and reconnect any authorized SQL datasource referenced by the dashboard
+    # (for example, right after an application restart before the user opens Sources).
+    if required_sources:
+        owned_rows = DBS.list_connections(user_id)
+        owned_ids = {str(r["id"]) for r in owned_rows}
+        for sid in required_sources:
+            with ws.state_lock:
+                already_present = (sid in ws.connectors) or (sid in ws.sheets)
+            if already_present:
+                continue
+            if sid in owned_ids:
+                try:
+                    connector = DBS.build_connector(user_id, sid)
+                    with ws.state_lock:
+                        if sid in ws.connectors:
+                            # Another concurrent request attached it first; close extra engine.
+                            extra = connector
+                        else:
+                            ws.connectors[sid] = connector
+                            extra = None
+                            ws.agent = None
+                    if extra is not None:
+                        try:
+                            extra.close()
+                        except Exception:
+                            pass
+                except Exception as exc:
+                    logging.getLogger("atlas.pipeline").warning(
+                        "dashboard_ask_datasource_reconnect_failed correlation_id=%s source_id=%s error_type=%s",
+                        correlation_id, sid, type(exc).__name__,
+                    )
+            else:
+                # Verify whether this datasource belongs to another user (strict isolation).
+                try:
+                    with DBS._connect() as conn:
+                        exists_elsewhere = conn.execute(
+                            "SELECT 1 FROM database_connections WHERE id = ? AND user_id != ?",
+                            (sid, user_id),
+                        ).fetchone()
+                    if exists_elsewhere:
+                        unauthorized_sources.append(sid)
+                except Exception:
+                    pass
+
+    if unauthorized_sources:
+        # Strict authorization: reject mixed authorized/unauthorized datasource references
+        # rather than silently processing only the authorized subset.
+        logging.getLogger("atlas.errors").warning(
+            "dashboard_ask_unauthorized_datasource correlation_id=%s user_id=%s dashboard_id=%s unauthorized_count=%d",
+            correlation_id, user_id, record.get("dashboard_id"), len(unauthorized_sources),
+        )
+        raise HTTPException(403, "You do not have permission to access one or more datasources referenced by this dashboard.")
+
+    agent_instance = isolated_agent_for_request(ws)
+    # Use cached schema only when present, valid, and covering the dashboard's sources.
+    schema = getattr(agent_instance, "_schema", None)
+    if not _schema_covers_sources(schema, required_sources):
+        has_sources = bool(getattr(agent_instance, "sql_connectors", None) or getattr(agent_instance, "excel_sources", None))
+        if not has_sources:
+            raise SchemaUnavailableError(SCHEMA_UNAVAILABLE_MESSAGE, reason="no_connected_datasource")
+        try:
+            schema = agent_instance.build_schema_context(force=True, enrich=True)
+        except Exception as exc:
+            logging.getLogger("atlas.errors").error(
+                "dashboard_ask_schema_reload_failed correlation_id=%s dashboard_id=%s error_type=%s",
+                correlation_id, record.get("dashboard_id"), type(exc).__name__,
+            )
+            raise SchemaUnavailableError(SCHEMA_UNAVAILABLE_MESSAGE, reason="schema_reload_failed") from exc
+
+        # Validate reloaded schema before exposing to pipeline or caching back on workspace.
+        schema = validate_analytical_schema(schema)
+        if required_sources and not _schema_covers_sources(schema, required_sources):
+            raise SchemaUnavailableError(SCHEMA_UNAVAILABLE_MESSAGE, reason="dashboard_source_schema_unavailable")
+
+        # Safely warm this user's own workspace agent snapshot so subsequent requests reuse it.
+        import copy as _copy
+        with ws.state_lock:
+            if ws.agent is None:
+                ws.agent = DataAgent(
+                    sql_connectors=dict(ws.connectors),
+                    excel_sources=dict(ws.sheets),
+                    llm_provider=agent_instance.llm_provider,
+                    sql_model=agent_instance.sql_model,
+                    authorization_context=ws.authorization_context,
+                    knowledge_store=KNOWLEDGE,
+                )
+            if (
+                ws.agent is not None
+                and ws.agent.llm_provider == agent_instance.llm_provider
+                and ws.agent.sql_model == agent_instance.sql_model
+            ):
+                ws.agent._schema = _copy.deepcopy(schema)
+                if agent_instance._sql_generation_schema is not None:
+                    ws.agent._sql_generation_schema = _copy.deepcopy(agent_instance._sql_generation_schema)
+                ws.agent._schema_updated_at = agent_instance._schema_updated_at
+                ws.agent._schema_enriched = agent_instance._schema_enriched
+                ws.agent.schema_resolution_mode = agent_instance.schema_resolution_mode
+
+    schema = validate_analytical_schema(schema)
+    return agent_instance, schema
+
+
+def _dashboard_evidence_can_answer(
+    question: str,
+    hydrated: dict[str, Any],
+    *,
+    requested_filters: list[dict[str, Any]] | None,
+    focused_widget: dict[str, Any] | None,
+    conversation: list[dict[str, Any]],
+) -> tuple[bool, str, list[dict[str, Any]]]:
+    """Decide whether existing hydrated widget evidence can answer `question` without SQL generation.
+
+    Returns (can_answer, scope_mode, target_widgets).
+    Conservative by design: never fabricates answers when requested dimensions, filters,
+    or rankings are missing from hydrated widget rows.
+    """
+    ready_widgets = [
+        w for w in (hydrated.get("widgets") or [])
+        if isinstance(w, dict)
+        and w.get("status") == "ready"
+        and len(w.get("display_rows") or w.get("rows") or []) > 0
+    ]
+    if not ready_widgets:
+        return False, "no_hydrated_widgets", []
+
+    # If the caller supplied filter values that differ from the hydrated dashboard filters,
+    # hydrated widget rows do not reflect those filters -> require SQL execution.
+    if requested_filters is not None:
+        def _norm_filters(flist):
+            return {
+                str(f.get("id") or f.get("column") or ""): f.get("value")
+                for f in (flist or [])
+                if isinstance(f, dict) and f.get("value") not in (None, "", [])
+            }
+        if _norm_filters(requested_filters) != _norm_filters(hydrated.get("filters")):
+            return False, "filters_changed", []
+
+    lower = question.casefold()
+    # Explicit requests for a specific dimension/breakdown ("which cities...", "by customer", "by broker", etc.):
+    # verify that at least one ready widget actually contains that dimension in its columns/title!
+    dim_match = re.search(
+        r"\b(?:which|by|per|across|for\s+each)\s+([a-z][a-z0-9_]{2,24})\b",
+        lower,
+    )
+    requested_dim_stem = ""
+    if dim_match:
+        cand = dim_match.group(1).strip()
+        if cand not in {"widget", "chart", "metric", "dashboard", "the", "this", "that", "top", "most", "highest", "lowest", "best", "worst", "total", "sales", "revenue"}:
+            # Handle simple plural -> singular ("cities" -> "cit", "projects" -> "project")
+            requested_dim_stem = cand[:-3] if cand.endswith("ies") and len(cand) > 4 else cand.rstrip("s")
+
+    def _widget_covers_dim(w: dict[str, Any], stem: str) -> bool:
+        if not stem:
+            return True
+        cols = w.get("columns") or []
+        hay = f"{w.get('title', '')} {' '.join(str(c) for c in cols)}".casefold()
+        return stem in hay
+
+    # If user explicitly asks for a specific top-N ranking ("top 5 projects", "top 10 cities")
+    # check if a multi-row widget already has that dimension and enough rows.
+    top_n_match = re.search(r"\btop\s+(\d+)\b", lower)
+    requested_top_n = int(top_n_match.group(1)) if top_n_match else 0
+
+    from agent.dashboard.orchestrator import DashboardOrchestrator
+    orch = DashboardOrchestrator(None, store=DASHBOARDS, result_store=RESULTS)
+
+    if focused_widget is not None and focused_widget in ready_widgets:
+        rows = focused_widget.get("display_rows") or focused_widget.get("rows") or []
+        if _widget_covers_dim(focused_widget, requested_dim_stem) and (not requested_top_n or len(rows) >= requested_top_n):
+            return True, "widget", [focused_widget]
+
+    resolution = orch._resolve_explain_targets(question, hydrated, conversation)
+    mode = resolution.get("mode")
+    targets = [w for w in (resolution.get("widgets") or []) if w in ready_widgets]
+    if mode not in {"widget", "widget_with_context", "dashboard"} or not targets:
+        return False, str(mode or "fallback_to_sql"), []
+
+    if requested_dim_stem:
+        matching = [w for w in targets if _widget_covers_dim(w, requested_dim_stem) and len(w.get("display_rows") or w.get("rows") or []) >= max(2, requested_top_n)]
+        if not matching:
+            return False, "missing_requested_dimension", []
+        return True, "widget" if len(matching) == 1 else "dashboard", matching
+
+    # General contributor / overview / explain question (e.g. "What are the top contributors in Real Estate Business Overview?"):
+    # require at least one multi-row contributor widget with real data.
+    multi_row_targets = [w for w in targets if len(w.get("display_rows") or w.get("rows") or []) >= 2]
+    if not multi_row_targets:
+        return False, "no_multi_row_evidence", []
+    if requested_top_n and not any(len(w.get("display_rows") or w.get("rows") or []) >= requested_top_n for w in multi_row_targets):
+        return False, "insufficient_rows_for_top_n", []
+    return True, "widget" if len(multi_row_targets) == 1 else "dashboard", multi_row_targets
+
+
+@app.post("/api/dashboards/{dashboard_id}/ask")
+def dashboard_ask(
+    dashboard_id: str,
+    payload: DashboardAskInput,
+    request: Request,
+    user: dict = Depends(_current_user),
+):
+    """Dashboard-aware conversational analysis using evidence-first routing and Atlas's authoritative SQL/inference pipeline."""
+    started = time.perf_counter()
+    correlation_id = getattr(request.state, "correlation_id", None) or new_correlation_id("req")
+    stages_ms: dict[str, float] = {}
+    perf_log = logging.getLogger("atlas.performance")
+
+    try:
+        record = DASHBOARDS.get_dashboard(dashboard_id, user["id"])
+    except DashboardAccessError as exc:
+        raise HTTPException(403, str(exc)) from exc
+    except DashboardNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+    ws = workspace(user["id"])
+    t_schema = time.perf_counter()
+    agent_instance, schema = _resolve_dashboard_ask_agent_and_schema(
+        ws, user["id"], record, correlation_id=correlation_id
+    )
+    stages_ms["schema_and_auth_ms"] = round((time.perf_counter() - t_schema) * 1000.0, 2)
+
+    from agent.dashboard.orchestrator import DashboardOrchestrator
+    from agent.dashboard.intelligence import build_dashboard_intelligence_context
+    from agent.inference.rust_transport import is_rust_transport_enabled
+
+    t_ctx = time.perf_counter()
+    orch = DashboardOrchestrator(None, store=DASHBOARDS, result_store=RESULTS)
+    hydrated = orch.hydrate_dashboard(record, user["id"], schema=schema)
+    active_filters = payload.filters if payload.filters is not None else hydrated.get("filters")
+    dash_ctx = build_dashboard_intelligence_context(hydrated, filters=active_filters, schema=schema)
+    focused_widget = None
+    if payload.widget_id:
+        focused_widget = next((w for w in hydrated.get("widgets") or [] if str(w.get("id")) == str(payload.widget_id)), None)
+    stages_ms["dashboard_context_ms"] = round((time.perf_counter() - t_ctx) * 1000.0, 2)
+
+    # Sanitize conversation history while preserving prior dashboard analytical context for follow-ups.
+    clean_conv = []
+    for msg in (payload.conversation or [])[-8:]:
+        if isinstance(msg, dict) and msg.get("role") in {"user", "assistant"}:
+            entry = {"role": msg["role"], "content": str(msg.get("content") or "")[:1000]}
+            if isinstance(msg.get("result"), dict):
+                r = msg["result"]
+                entry["result"] = {k: v for k, v in r.items() if k in {"sql", "columns", "analysis_context", "provenance"}}
+            clean_conv.append(entry)
+
+    provider_name = getattr(agent_instance, "llm_provider", ws.sql_provider)
+    model_name = getattr(agent_instance, "sql_model", ws.sql_model)
+    transport_name = "rust" if is_rust_transport_enabled() else "python"
+
+    # Evidence-first check: answer directly from hydrated widget rows when sufficient (zero SQL calls).
+    t_ev = time.perf_counter()
+    can_answer_from_evidence, ev_mode, ev_targets = _dashboard_evidence_can_answer(
+        payload.question,
+        hydrated,
+        requested_filters=payload.filters,
+        focused_widget=focused_widget,
+        conversation=clean_conv,
+    )
+    stages_ms["evidence_evaluation_ms"] = round((time.perf_counter() - t_ev) * 1000.0, 2)
+
+    if can_answer_from_evidence and ev_targets:
+        t_exp = time.perf_counter()
+        explanation = orch._build_business_explanation(
+            payload.question,
+            hydrated,
+            ev_targets,
+            scope=ev_mode,
+            conversation=clean_conv,
+        )
+        stages_ms["evidence_interpretation_ms"] = round((time.perf_counter() - t_exp) * 1000.0, 2)
+        stages_ms["total_ms"] = round((time.perf_counter() - started) * 1000.0, 2)
+        primary = ev_targets[0]
+        primary_rows = (primary.get("display_rows") or primary.get("rows") or [])[:50]
+        primary_cols = primary.get("columns") or (list(primary_rows[0]) if primary_rows else [])
+        perf_log.info(
+            "DASHBOARD_ASK_COMPLETED correlation_id=%s dashboard_id=%s route=dashboard_evidence mode=%s "
+            "targets=%d provider=%s model=%s transport=%s model_calls=0 total_ms=%.2f",
+            correlation_id, dashboard_id, ev_mode, len(ev_targets),
+            provider_name, model_name, transport_name, stages_ms["total_ms"],
+        )
+        from agent.followup_suggestions import generate_dashboard_follow_up_suggestions
+        dash_followups = generate_dashboard_follow_up_suggestions(
+            hydrated,
+            question=payload.question,
+            targets=ev_targets,
+            active_filters=dash_ctx.get("active_filters"),
+            max_suggestions=4,
+        )
+        return {
+            "dashboard_id": dashboard_id,
+            "widget_id": payload.widget_id or primary.get("id"),
+            "question": payload.question,
+            "answer": explanation,
+            "description": f"Answered directly from hydrated widget evidence ({primary.get('title')}).",
+            "sql": None,
+            "columns": primary_cols,
+            "rows": primary_rows,
+            "row_count": len(primary.get("display_rows") or primary.get("rows") or []),
+            "visualization": primary.get("visualization") or {"recommended": False},
+            "limitations": [],
+            "follow_up_suggestions": dash_followups,
+            "applied_filters": dash_ctx["active_filters"],
+            "route": "dashboard_evidence",
+            "correlation_id": correlation_id,
+            "performance": {
+                "route": "dashboard_evidence",
+                "provider": provider_name,
+                "model": model_name,
+                "transport": transport_name,
+                "model_calls": 0,
+                "stages_ms": stages_ms,
+                "total_seconds": round(stages_ms["total_ms"] / 1000.0, 4),
+            },
+            "error": None,
+        }
+
+    # Otherwise invoke Atlas's authoritative SQL + verification + interpretation pipeline with
+    # the EXACT same ExecutionBudget, cancellation_scope, and correlation_id as normal chat.
+    extra_context = {
+        "dashboard_intelligence_context": {
+            "dashboard_id": dash_ctx["dashboard_id"],
+            "dashboard_title": dash_ctx["title"],
+            "display_currency": dash_ctx["display_currency"],
+            "active_filters": dash_ctx["active_filters"],
+            "widgets": [
+                {
+                    "id": w["id"],
+                    "title": w["title"],
+                    "metrics": [m["column"] for m in w["numeric_metrics"]],
+                    "dimensions": w["dimensions"],
+                    "source_id": w["source_id"],
+                }
+                for w in dash_ctx["widgets"]
+            ],
+            "focused_widget": (
+                {
+                    "id": focused_widget.get("id"),
+                    "title": focused_widget.get("title"),
+                    "sql": focused_widget.get("sql"),
+                    "columns": focused_widget.get("columns"),
+                }
+                if focused_widget
+                else None
+            ),
+        }
+    }
+
+    request_budget = ExecutionBudget.configured()
+    request_budget.request_id = correlation_id
+    cancel_event = threading.Event()
+    budget_token = active_budget.set(request_budget)
+    try:
+        with cancellation_scope(cancel_event):
+            plan, result, timing = agent_instance.pipeline.run(
+                payload.question,
+                schema,
+                owner=str(user["id"]),
+                scope=f"dashboard_{dashboard_id}",
+                conversation=clean_conv,
+                sql_generation_schema=getattr(agent_instance, "_sql_generation_schema", None),
+                schema_resolution_mode=getattr(agent_instance, "schema_resolution_mode", None),
+                extra_context=extra_context,
+            )
+    finally:
+        active_budget.reset(budget_token)
+
+    stages_ms["pipeline_ms"] = round((timing or {}).get("total_seconds", 0.0) * 1000.0, 2)
+    stages_ms["total_ms"] = round((time.perf_counter() - started) * 1000.0, 2)
+    err_obj = result.get("error")
+    if isinstance(err_obj, dict):
+        err_obj = {**err_obj, "correlation_id": correlation_id}
+    perf_log.info(
+        "DASHBOARD_ASK_COMPLETED correlation_id=%s dashboard_id=%s route=analytical_sql reason=%s "
+        "provider=%s model=%s transport=%s model_calls=%s error_code=%s total_ms=%.2f",
+        correlation_id, dashboard_id, ev_mode, provider_name, model_name, transport_name,
+        (timing or {}).get("model_calls", 0),
+        err_obj.get("code") if isinstance(err_obj, dict) else None,
+        stages_ms["total_ms"],
+    )
+    return {
+        "dashboard_id": dashboard_id,
+        "widget_id": payload.widget_id,
+        "question": payload.question,
+        "answer": str(getattr(plan, "answer", "") or result.get("answer") or ""),
+        "description": str(result.get("description") or ""),
+        "sql": result.get("sql"),
+        "columns": result.get("columns") or [],
+        "rows": (result.get("display_rows") or result.get("rows") or [])[:50],
+        "row_count": result.get("row_count", len(result.get("rows") or [])),
+        "visualization": result.get("visualization") or {"recommended": False},
+        "limitations": result.get("limitations") or [],
+        "follow_up_suggestions": result.get("follow_up_suggestions") or [],
+        "applied_filters": dash_ctx["active_filters"],
+        "route": "analytical_sql",
+        "correlation_id": correlation_id,
+        "performance": {
+            **(timing or {}),
+            "route": "analytical_sql",
+            "fallback_reason": ev_mode,
+            "provider": provider_name,
+            "model": model_name,
+            "transport": transport_name,
+            "stages_ms": stages_ms,
+        },
+        "error": err_obj,
+    }
 
 
 @app.get("/api/email/accounts")

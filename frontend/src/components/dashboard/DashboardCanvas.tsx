@@ -1,33 +1,46 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  CheckCircle2,
   Download,
   LayoutDashboard,
   LoaderCircle,
   Maximize2,
   Minimize2,
+  MoreVertical,
   Plus,
   RefreshCw,
+  ShieldAlert,
+  Trash2,
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   api,
+  type DashboardAnomaly,
+  type DashboardAskResponse,
   type DashboardData,
   type DashboardDrilldownResult,
   type DashboardFilter,
+  type DashboardIntelligence,
   type DashboardWidget,
 } from '../../lib/api';
 import type { ChartType } from '../../lib/chartContract';
+import { DASHBOARD_TOKENS, type DashboardLayer } from '../../lib/dashboardTokens';
 import { sanitizeErrorMessage } from '../../lib/errorSanitizer';
 import { downloadCsv, human } from '../../lib/utils';
 import { formatExactValue, formatValue, inferSemantic } from '../../utils/format_number';
+import { AnimatedCheckmark, SegmentedTabs } from '../UI';
+import { useDeleteCollapse } from '../../lib/useDeleteCollapse';
 import AddWidgetModal from './AddWidgetModal';
 import DashboardFilterBar from './DashboardFilterBar';
+import DashboardIntelligencePanel from './DashboardIntelligencePanel';
+import DeleteDashboardModal from './DeleteDashboardModal';
 import WidgetCard, { resolveEffectiveWidgetType } from './WidgetCard';
 
 type Props = {
   initialDashboard: DashboardData;
+  onDeleted?: (dashboardId: string) => void;
 };
 
 function filterFingerprint(list: DashboardFilter[]): string {
@@ -58,18 +71,54 @@ export function affectedWidgetsForFilters(widgets: DashboardWidget[], changedIds
     .map(w => w.id);
 }
 
-export default function DashboardCanvas({ initialDashboard }: Props) {
+export default function DashboardCanvas({ initialDashboard, onDeleted }: Props) {
   const [dashboard, setDashboard] = useState<DashboardData>(initialDashboard);
   const [filters, setFilters] = useState<DashboardFilter[]>(initialDashboard.filters ?? []);
   const [refreshingAll, setRefreshingAll] = useState(false);
   const [refreshingWidgets, setRefreshingWidgets] = useState<Record<string, boolean>>({});
   const [addingWidget, setAddingWidget] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
+  const [showActionsMenu, setShowActionsMenu] = useState(false);
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [deletingDashboard, setDeletingDashboard] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deletedSelf, setDeletedSelf] = useState(false);
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const savedTimerRef = useRef<number | null>(null);
+  const widgetDelete = useDeleteCollapse();
+
+  function flashSaved(label = 'Saved') {
+    setSavedNotice(label);
+    if (savedTimerRef.current !== null && typeof window !== 'undefined') {
+      window.clearTimeout(savedTimerRef.current);
+    }
+    if (typeof window !== 'undefined') {
+      savedTimerRef.current = window.setTimeout(() => {
+        setSavedNotice(null);
+        savedTimerRef.current = null;
+      }, 2600);
+    }
+  }
   const [fullscreen, setFullscreen] = useState(false);
+  const [activeLayer, setActiveLayer] = useState<DashboardLayer>('all');
   const [draggedWidgetId, setDraggedWidgetId] = useState<string | null>(null);
   const [switchingCurrency, setSwitchingCurrency] = useState(false);
   const [drilldown, setDrilldown] = useState<DashboardDrilldownResult | null>(null);
   const [drillLoading, setDrillLoading] = useState(false);
+
+  // Dashboard Intelligence state (non-blocking hybrid lifecycle)
+  const [intelligence, setIntelligence] = useState<DashboardIntelligence | null>(null);
+  const [intelLoading, setIntelLoading] = useState(false);
+  const [intelRefreshing, setIntelRefreshing] = useState(false);
+  const [intelError, setIntelError] = useState<string | null>(null);
+  const [intelCollapsed, setIntelCollapsed] = useState(false);
+  const [intelTab, setIntelTab] = useState<'insights' | 'anomalies' | 'cross_widget' | 'recommendations' | 'ask'>('insights');
+  const [focusedWidget, setFocusedWidget] = useState<DashboardWidget | null>(null);
+  const [askDraft, setAskDraft] = useState('');
+  const [askResponse, setAskResponse] = useState<DashboardAskResponse | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [askHistory, setAskHistory] = useState<Array<{ role: string; content: string; result?: unknown }>>([]);
+  const intelSeqRef = useRef(0);
 
   const filterSeqRef = useRef(0);
   const filterAbortRef = useRef<AbortController | null>(null);
@@ -83,6 +132,98 @@ export default function DashboardCanvas({ initialDashboard }: Props) {
     lastAppliedFingerprintRef.current = filterFingerprint(initialDashboard.filters ?? []);
   }, [initialDashboard]);
 
+  // Non-blocking intelligence fetch on dashboard open, version, currency, or filter change
+  useEffect(() => {
+    const controller = new AbortController();
+    const seq = ++intelSeqRef.current;
+    setIntelLoading(true);
+    setIntelError(null);
+    api
+      .dashboardIntelligence(dashboard.dashboard_id, false, controller.signal)
+      .then(data => {
+        if (seq !== intelSeqRef.current || controller.signal.aborted) return;
+        setIntelligence(data);
+      })
+      .catch(err => {
+        if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) return;
+        if (seq !== intelSeqRef.current) return;
+        setIntelError(sanitizeErrorMessage(err, 'dashboard'));
+      })
+      .finally(() => {
+        if (seq === intelSeqRef.current) setIntelLoading(false);
+      });
+    return () => controller.abort();
+  }, [dashboard.dashboard_id, dashboard.version, dashboard.display_currency]);
+
+  async function handleRefreshIntelligence() {
+    if (intelRefreshing) return;
+    const seq = ++intelSeqRef.current;
+    setIntelRefreshing(true);
+    setIntelError(null);
+    try {
+      const data = await api.refreshDashboardIntelligence(dashboard.dashboard_id, {
+        filters,
+        use_qwen: false,
+      });
+      if (seq !== intelSeqRef.current) return;
+      setIntelligence(data);
+    } catch (err) {
+      if (seq !== intelSeqRef.current) return;
+      setIntelError(sanitizeErrorMessage(err, 'dashboard'));
+      setIntelligence(prev => (prev ? { ...prev, stale: true } : prev));
+    } finally {
+      if (seq === intelSeqRef.current) setIntelRefreshing(false);
+    }
+  }
+
+  async function handleDismissRecommendation(recId: string) {
+    setIntelligence(prev =>
+      prev ? { ...prev, recommendations: prev.recommendations.filter(r => r.id !== recId) } : prev,
+    );
+    try {
+      await api.dismissDashboardRecommendation(dashboard.dashboard_id, recId);
+    } catch (err) {
+      toast.error(sanitizeErrorMessage(err, 'dashboard'));
+    }
+  }
+
+  async function handleAskDashboard(question: string, widgetId?: string) {
+    setAsking(true);
+    try {
+      const res = await api.askDashboard(dashboard.dashboard_id, {
+        question,
+        widget_id: widgetId,
+        filters,
+        conversation: askHistory,
+      });
+      setAskResponse(res);
+      setAskHistory(prev => [
+        ...prev.slice(-6),
+        { role: 'user', content: question },
+        { role: 'assistant', content: res.answer, result: { sql: res.sql, columns: res.columns } },
+      ]);
+    } catch (err) {
+      toast.error(sanitizeErrorMessage(err, 'chat'));
+    } finally {
+      setAsking(false);
+    }
+  }
+
+  function handleJumpToAsk(question: string, widgetId?: string) {
+    const target = widgetId ? dashboard.widgets.find(w => w.id === widgetId) ?? null : null;
+    setFocusedWidget(target);
+    setAskDraft(question);
+    setIntelCollapsed(false);
+    setIntelTab('ask');
+  }
+
+  const anomaliesByWidget = new Map<string, DashboardAnomaly[]>();
+  for (const a of intelligence?.anomalies ?? []) {
+    const list = anomaliesByWidget.get(a.widget_id) ?? [];
+    list.push(a);
+    anomaliesByWidget.set(a.widget_id, list);
+  }
+
   useEffect(
     () => () => {
       if (filterTimerRef.current !== null) window.clearTimeout(filterTimerRef.current);
@@ -92,6 +233,30 @@ export default function DashboardCanvas({ initialDashboard }: Props) {
   );
 
   const canEdit = dashboard.role === 'owner' || dashboard.role === 'editor';
+  const canDelete = dashboard.role === 'owner';
+
+  async function handleConfirmDelete() {
+    if (deletingDashboard) return;
+    setDeletingDashboard(true);
+    setDeleteError(null);
+    try {
+      await api.deleteDashboard(dashboard.dashboard_id);
+      setShowDeleteModal(false);
+      setShowActionsMenu(false);
+      toast.success(`Deleted dashboard "${dashboard.title}".`);
+      if (onDeleted) {
+        onDeleted(dashboard.dashboard_id);
+      } else {
+        setDeletedSelf(true);
+      }
+    } catch (err) {
+      const safe = sanitizeErrorMessage(err, 'dashboard');
+      setDeleteError(safe);
+      toast.error(safe);
+    } finally {
+      setDeletingDashboard(false);
+    }
+  }
   const failedCount = dashboard.widgets.filter(w => w.status === 'error' || w.status === 'unavailable').length;
   const anyWidgetRefreshing = refreshingAll || Object.values(refreshingWidgets).some(Boolean);
   const hasMonetaryWidgets = dashboard.widgets.some(w =>
@@ -139,6 +304,7 @@ export default function DashboardCanvas({ initialDashboard }: Props) {
         change_summary: changeSummary,
       });
       setDashboard(saved);
+      flashSaved('Saved');
     } catch (err) {
       setDashboard(prev);
       toast.error(sanitizeErrorMessage(err, 'dashboard'));
@@ -284,7 +450,32 @@ export default function DashboardCanvas({ initialDashboard }: Props) {
       return;
     }
     const next = dashboard.widgets.filter(w => w.id !== widgetId);
-    void persistWidgets(next, `Removed widget ${widgetId}`);
+    let savedResult: DashboardData | null = null;
+    void widgetDelete
+      .runDelete(
+        widgetId,
+        async () => {
+          savedResult = await api.patchDashboard(dashboard.dashboard_id, {
+            widgets: next.map(w => ({
+              id: w.id,
+              title: w.title,
+              description: w.description,
+              widget_type: w.widget_type,
+              visualization: w.visualization,
+              config: w.config,
+              layout: w.layout,
+            })),
+            change_summary: `Removed widget ${widgetId}`,
+          });
+        },
+        () => {
+          if (savedResult) setDashboard(savedResult);
+          flashSaved('Widget removed');
+        },
+      )
+      .catch(err => {
+        toast.error(sanitizeErrorMessage(err, 'dashboard'));
+      });
   }
 
   function handleChartTypeChange(widgetId: string, chartType: ChartType) {
@@ -353,8 +544,21 @@ export default function DashboardCanvas({ initialDashboard }: Props) {
   }
 
   const containerCls = fullscreen
-    ? 'fixed inset-0 z-40 overflow-y-auto bg-[#F7F9F8] p-5 dark:bg-[#0B0D0E]'
-    : 'mt-4 rounded-2xl border border-[#CBD6D1] bg-[#F7F9F8]/80 p-4 dark:border-[#292F30] dark:bg-[#0B0D0E]/60';
+    ? DASHBOARD_TOKENS.shellFullscreen
+    : `mt-4 ${DASHBOARD_TOKENS.shell}`;
+  const quality = dashboard.quality;
+  const qualityStatus = quality?.overall_status ?? null;
+
+  if (deletedSelf) {
+    return (
+      <section
+        data-testid="dashboard-deleted-banner"
+        className="mt-4 rounded-xl border border-[#D4CCBC] bg-[#FCF9F4] px-4 py-3 text-xs text-[#3E4A63] dark:border-[#293961] dark:bg-[#0B132B] dark:text-[#C7CEDE]"
+      >
+        Dashboard &ldquo;{dashboard.title}&rdquo; has been permanently deleted.
+      </section>
+    );
+  }
 
   return (
     <section className={containerCls} data-testid="atlas-bi-dashboard" aria-label={dashboard.title}>
@@ -374,23 +578,47 @@ export default function DashboardCanvas({ initialDashboard }: Props) {
       <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-[#0D9B78] text-white dark:bg-[#55BFA3]">
-              <LayoutDashboard size={14} />
+            <span className="inline-flex h-8 w-8 items-center justify-center rounded bg-[#14213D] text-[#FAF7F2] dark:bg-[#FAF7F2] dark:text-[#0B132B]">
+              <LayoutDashboard size={15} />
             </span>
-            <h3 className="truncate font-display text-base font-semibold text-[#172421] dark:text-[#F1F3F2]">
+            <h3 className="truncate font-display text-lg font-bold text-[#14213D] dark:text-[#FAF7F2]">
               {dashboard.title}
             </h3>
-            <span className="rounded-md border border-[#B7E4D6] bg-[#E6F5F0] px-2 py-0.5 font-mono text-[11px] font-medium text-[#0D9B78] dark:border-[#28453E] dark:bg-[#192B27] dark:text-[#55BFA3]">
+            <span className="rounded-sm border border-[#B6C6F2] bg-[#D9E2FF] px-2 py-0.5 font-mono text-[11px] font-semibold text-[#0D1B36] dark:border-[#2E457D] dark:bg-[#1E2F5A] dark:text-[#EDF0FF]">
               v{dashboard.version}
             </span>
-            <span className="font-mono text-[11px] tabular-nums text-[#687873] dark:text-[#9AA3A0]">
+            <span className="font-mono text-[11px] tabular-nums text-[#3E4A63] dark:text-[#C7CEDE]">
               {dashboard.widgets.length} widget{dashboard.widgets.length === 1 ? '' : 's'}
             </span>
+            {quality && qualityStatus && (
+              <span
+                data-testid="dashboard-quality-badge"
+                title={`Data integrity: ${quality.data_integrity_score}/100 · Design quality: ${quality.design_quality_score}/100 (${quality.dimensions_evaluated.length} checks)`}
+                className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[11px] font-medium ${DASHBOARD_TOKENS.qualityBadge[qualityStatus]}`}
+              >
+                {qualityStatus === 'verified' ? (
+                  <CheckCircle2 size={11} aria-hidden="true" />
+                ) : (
+                  <ShieldAlert size={11} aria-hidden="true" />
+                )}
+                {qualityStatus === 'verified' ? 'Verified' : qualityStatus === 'needs_review' ? 'Review' : 'Unverified'}
+              </span>
+            )}
+            {savedNotice && (
+              <span
+                role="status"
+                data-testid="dashboard-saved-checkmark"
+                className="inline-flex items-center gap-1 rounded-sm border border-[#B7DFC2] bg-[#E6F4EA] px-2 py-0.5 text-[11px] font-semibold text-[#166534] dark:border-[#1F5C44] dark:bg-[#102B22] dark:text-[#4ADE80]"
+              >
+                <AnimatedCheckmark size={13} />
+                {savedNotice}
+              </span>
+            )}
             {isConverted && activeRateMeta?.rate && (
               <span
                 data-testid="dashboard-currency-rate-badge"
                 title={`Exchange rate source: ${activeRateMeta.provider ?? 'FX service'}${activeRateMeta.effective_date ? ` (${activeRateMeta.effective_date})` : ''}. Original database values remain unchanged.`}
-                className="rounded-md border border-[#B7E4D6] bg-[#E6F6EF] px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums text-[#127250] dark:border-[#55B88A]/30 dark:bg-[#55B88A]/12 dark:text-[#55B88A]"
+                className="rounded-sm border border-[#B7DFC2] bg-[#E6F4EA] px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-[#166534] dark:border-[#1F5C44] dark:bg-[#102B22] dark:text-[#4ADE80]"
               >
                 {activeCurrency} · 1 {activeRateMeta.source_currency ?? 'INR'} = {Number(activeRateMeta.rate).toFixed(4)} {activeCurrency}
                 {activeRateMeta.effective_date ? ` (${activeRateMeta.effective_date})` : ''}
@@ -398,14 +626,14 @@ export default function DashboardCanvas({ initialDashboard }: Props) {
             )}
           </div>
           {dashboard.description && (
-            <p className="mt-1 text-xs text-[#687873] dark:text-[#9AA3A0]">{dashboard.description}</p>
+            <p className="mt-1 text-xs text-[#3E4A63] dark:text-[#C7CEDE]">{dashboard.description}</p>
           )}
         </div>
 
         {/* Global Dashboard Actions */}
         <div className="flex flex-wrap items-center gap-1.5">
           {hasMonetaryWidgets && (
-            <label className="inline-flex items-center gap-1.5 rounded-lg border border-[#E1E8E5] bg-white px-2.5 py-1 text-xs font-medium text-[#687873] dark:border-[#292F30] dark:bg-[#151819] dark:text-[#9AA3A0]" title="Display currency (original database values remain unchanged)">
+            <label className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4CCBC] bg-white px-2.5 py-1 text-xs font-medium text-[#3E4A63] dark:border-[#293961] dark:bg-[#18264A] dark:text-[#C7CEDE]" title="Display currency (original database values remain unchanged)">
               <span className="text-[11px]">Currency</span>
               <select
                 aria-label="Display currency"
@@ -413,10 +641,10 @@ export default function DashboardCanvas({ initialDashboard }: Props) {
                 value={activeCurrency}
                 disabled={switchingCurrency}
                 onChange={e => void handleCurrencyChange(e.target.value)}
-                className="cursor-pointer bg-transparent text-xs font-semibold text-[#172421] focus:outline-none disabled:opacity-50 dark:text-[#F1F3F2]"
+                className="cursor-pointer bg-transparent text-xs font-semibold text-[#14213D] focus:outline-none disabled:opacity-50 dark:text-[#FAF7F2]"
               >
                 {['INR', 'USD', 'EUR', 'GBP', 'AED', 'JPY', 'CAD', 'AUD'].map(code => (
-                  <option key={code} value={code} className="bg-white text-[#172421] dark:bg-[#151819] dark:text-[#F1F3F2]">
+                  <option key={code} value={code} className="bg-white text-[#14213D] dark:bg-[#18264A] dark:text-[#FAF7F2]">
                     {code}
                   </option>
                 ))}
@@ -427,7 +655,7 @@ export default function DashboardCanvas({ initialDashboard }: Props) {
             <button
               type="button"
               onClick={() => setShowAddModal(true)}
-              className="inline-flex items-center gap-1 rounded-lg border border-[#B7E4D6] bg-[#E6F5F0] px-2.5 py-1.5 text-xs font-medium text-[#0D9B78] transition-colors hover:bg-[#D1EFE5] dark:border-[#28453E] dark:bg-[#192B27] dark:text-[#55BFA3] dark:hover:bg-[#192B27]/80"
+              className="inline-flex items-center gap-1 rounded-lg border border-[#B6C6F2] bg-[#D9E2FF] px-2.5 py-1.5 text-xs font-medium text-[#14213D] transition-colors hover:bg-[#C7D4FA] dark:border-[#2E457D] dark:bg-[#1E2F5A] dark:text-[#EEC067] dark:hover:bg-[#1E2F5A]/80"
             >
               <Plus size={13} strokeWidth={1.5} />
               Add widget
@@ -437,7 +665,7 @@ export default function DashboardCanvas({ initialDashboard }: Props) {
             type="button"
             disabled={refreshingAll}
             onClick={() => void handleRefreshAll()}
-            className="inline-flex items-center gap-1 rounded-lg border border-[#E1E8E5] bg-white px-2.5 py-1.5 text-xs font-medium text-[#172421] transition-colors hover:bg-[#F1F5F3] disabled:opacity-50 dark:border-[#292F30] dark:bg-[#151819] dark:text-[#F1F3F2] dark:hover:bg-[#1B1F20]"
+            className="inline-flex items-center gap-1 rounded-lg border border-[#D4CCBC] bg-white px-2.5 py-1.5 text-xs font-medium text-[#14213D] transition-colors hover:bg-[#F6F2EA] disabled:opacity-50 dark:border-[#293961] dark:bg-[#18264A] dark:text-[#FAF7F2] dark:hover:bg-[#20315C]"
           >
             <RefreshCw size={12} strokeWidth={1.5} className={refreshingAll ? 'animate-spin' : ''} />
             {refreshingAll ? 'Refreshing...' : 'Refresh'}
@@ -446,7 +674,7 @@ export default function DashboardCanvas({ initialDashboard }: Props) {
             href={`/api/dashboards/${encodeURIComponent(dashboard.dashboard_id)}/export${isConverted ? '?converted=true' : ''}`}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 rounded-lg border border-[#E1E8E5] bg-white px-2.5 py-1.5 text-xs font-medium text-[#172421] transition-colors hover:bg-[#F1F5F3] dark:border-[#292F30] dark:bg-[#151819] dark:text-[#F1F3F2] dark:hover:bg-[#1B1F20]"
+            className="inline-flex items-center gap-1 rounded-lg border border-[#D4CCBC] bg-white px-2.5 py-1.5 text-xs font-medium text-[#14213D] transition-colors hover:bg-[#F6F2EA] dark:border-[#293961] dark:bg-[#18264A] dark:text-[#FAF7F2] dark:hover:bg-[#20315C]"
           >
             <Download size={12} strokeWidth={1.5} />
             {isConverted ? `Export (${activeCurrency})` : 'Export'}
@@ -455,10 +683,47 @@ export default function DashboardCanvas({ initialDashboard }: Props) {
             type="button"
             onClick={() => setFullscreen(f => !f)}
             title={fullscreen ? 'Exit fullscreen' : 'Expand dashboard'}
-            className="rounded-lg border border-[#E1E8E5] bg-white p-1.5 text-[#687873] transition-colors hover:bg-[#F1F5F3] hover:text-[#172421] dark:border-[#292F30] dark:bg-[#151819] dark:text-[#9AA3A0] dark:hover:bg-[#1B1F20] dark:hover:text-[#F1F3F2]"
+            className="rounded-lg border border-[#D4CCBC] bg-white p-1.5 text-[#3E4A63] transition-colors hover:bg-[#F6F2EA] hover:text-[#14213D] dark:border-[#293961] dark:bg-[#18264A] dark:text-[#C7CEDE] dark:hover:bg-[#20315C] dark:hover:text-[#FAF7F2]"
           >
             {fullscreen ? <Minimize2 size={13} strokeWidth={1.5} /> : <Maximize2 size={13} strokeWidth={1.5} />}
           </button>
+          {canDelete && (
+            <div className="relative">
+              <button
+                type="button"
+                aria-label="Dashboard actions"
+                aria-haspopup="menu"
+                aria-expanded={showActionsMenu}
+                data-testid="dashboard-actions-menu-btn"
+                onClick={() => setShowActionsMenu(m => !m)}
+                className="rounded-lg border border-[#D4CCBC] bg-white p-1.5 text-[#3E4A63] transition-colors hover:bg-[#F6F2EA] hover:text-[#14213D] dark:border-[#293961] dark:bg-[#18264A] dark:text-[#C7CEDE] dark:hover:bg-[#20315C] dark:hover:text-[#FAF7F2]"
+              >
+                <MoreVertical size={13} strokeWidth={1.5} />
+              </button>
+              <div
+                role="menu"
+                data-open={showActionsMenu ? 'true' : 'false'}
+                data-testid="dashboard-actions-menu"
+                style={{ transformOrigin: 'top right' }}
+                className="origin-menu absolute right-0 top-full z-40 mt-1 w-44 rounded border border-[#D4CCBC] bg-white py-1 shadow-float dark:border-[#293961] dark:bg-[#18264A]"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="dashboard-delete-action"
+                  onClick={() => {
+                    setShowActionsMenu(false);
+                    setDeleteError(null);
+                    setShowDeleteModal(true);
+                  }}
+                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs font-semibold text-[#BA1A1A] transition-colors hover:bg-[#FFDAD6] dark:text-[#FFB4AB] dark:hover:bg-[#4A1519]"
+                >
+                  <Trash2 size={13} />
+                  Delete dashboard
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -472,6 +737,26 @@ export default function DashboardCanvas({ initialDashboard }: Props) {
         </div>
       )}
 
+      {/* Three-Layer BI Navigation (Tab Pill Glide: All | Overview | Analysis | Details) */}
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <SegmentedTabs
+          ariaLabel="Dashboard view layer"
+          testId="dashboard-layer-switcher"
+          itemTestIdPrefix="dashboard-layer"
+          value={activeLayer}
+          onChange={setActiveLayer}
+          items={[
+            { id: 'all', label: 'All' },
+            { id: 'overview', label: 'Overview' },
+            { id: 'analysis', label: 'Analysis' },
+            { id: 'details', label: 'Details' },
+          ]}
+        />
+        {dashboard.purpose && dashboard.purpose !== dashboard.description && (
+          <span className="truncate text-xs text-[#3E4A63] dark:text-[#C7CEDE]">{dashboard.purpose}</span>
+        )}
+      </div>
+
       {/* Global Filter Bar (Instant Auto-Apply — no Apply button) */}
       {filters.length > 0 && (
         <div className="mb-3">
@@ -483,7 +768,31 @@ export default function DashboardCanvas({ initialDashboard }: Props) {
         </div>
       )}
 
-      {/* Power BI Layout Hierarchy: KPI Strip -> Analytical Charts -> Detailed Tables */}
+      {/* Collapsible AI Dashboard Intelligence Panel (Layer 1: Overview) */}
+      {(activeLayer === 'all' || activeLayer === 'overview') && (
+        <DashboardIntelligencePanel
+          intelligence={intelligence}
+          loading={intelLoading}
+          refreshing={intelRefreshing}
+          error={intelError}
+          activeFilters={filters}
+          focusedWidget={focusedWidget}
+          initialQuestion={askDraft}
+          askResponse={askResponse}
+          asking={asking}
+          onRefresh={() => void handleRefreshIntelligence()}
+          onDismissRecommendation={id => void handleDismissRecommendation(id)}
+          onAsk={(q, wid) => void handleAskDashboard(q, wid)}
+          onClearFocusedWidget={() => setFocusedWidget(null)}
+          onJumpToAsk={handleJumpToAsk}
+          activeTab={intelTab}
+          onTabChange={setIntelTab}
+          collapsed={intelCollapsed}
+          onToggleCollapse={() => setIntelCollapsed(c => !c)}
+        />
+      )}
+
+      {/* Three-Layer BI Hierarchy: Layer 1 Overview (KPIs) -> Layer 2 Analysis (Charts) -> Layer 3 Details (Tables) */}
       {(() => {
         const indexed = dashboard.widgets.map((widget, index) => ({
           widget,
@@ -493,7 +802,9 @@ export default function DashboardCanvas({ initialDashboard }: Props) {
         const kpiItems = indexed.filter(item => item.effectiveType === 'kpi');
         const chartItems = indexed.filter(item => item.effectiveType === 'chart');
         const tableItems = indexed.filter(item => item.effectiveType === 'table');
-        const mainItems = [...chartItems, ...tableItems];
+        const showOverview = activeLayer === 'all' || activeLayer === 'overview';
+        const showAnalysis = activeLayer === 'all' || activeLayer === 'analysis';
+        const showDetails = activeLayer === 'all' || activeLayer === 'details';
         const kpiCols =
           kpiItems.length === 1
             ? 'grid-cols-1 sm:max-w-sm'
@@ -505,13 +816,17 @@ export default function DashboardCanvas({ initialDashboard }: Props) {
 
         return (
           <div className="space-y-4">
-            {kpiItems.length > 0 && (
-              <div className={`grid gap-3 ${kpiCols}`} data-testid="dashboard-kpi-strip">
-                {kpiItems.map(({ widget, index }) => (
+            {showOverview && kpiItems.length > 0 && (
+              <div className={`grid ${DASHBOARD_TOKENS.kpiStripGap} ${kpiCols}`} data-testid="dashboard-kpi-strip">
+                {kpiItems.map(({ widget, index }, kpiIdx) => (
                   <WidgetCard
                     key={widget.id}
                     widget={widget}
+                    collapsing={widgetDelete.isCollapsing(widget.id)}
                     inKpiStrip
+                    highlighted={kpiIdx === 0 || widget.priority === 1}
+                    anomalies={anomaliesByWidget.get(widget.id) ?? []}
+                    onAskAboutWidget={(w, p) => handleJumpToAsk(p ?? `Explain ${w.title}`, w.id)}
                     canEdit={canEdit}
                     refreshing={refreshingAll || Boolean(refreshingWidgets[widget.id])}
                     canMovePrev={index > 0}
@@ -531,12 +846,15 @@ export default function DashboardCanvas({ initialDashboard }: Props) {
               </div>
             )}
 
-            {mainItems.length > 0 && (
-              <div className="grid grid-cols-12 gap-3.5" data-testid="dashboard-main-grid">
-                {mainItems.map(({ widget, index }) => (
+            {showAnalysis && chartItems.length > 0 && (
+              <div className={`grid grid-cols-12 ${DASHBOARD_TOKENS.gridGap}`} data-testid="dashboard-main-grid">
+                {chartItems.map(({ widget, index }) => (
                   <WidgetCard
                     key={widget.id}
                     widget={widget}
+                    collapsing={widgetDelete.isCollapsing(widget.id)}
+                    anomalies={anomaliesByWidget.get(widget.id) ?? []}
+                    onAskAboutWidget={(w, p) => handleJumpToAsk(p ?? `Explain ${w.title}`, w.id)}
                     canEdit={canEdit}
                     refreshing={refreshingAll || Boolean(refreshingWidgets[widget.id])}
                     canMovePrev={index > 0}
@@ -553,6 +871,44 @@ export default function DashboardCanvas({ initialDashboard }: Props) {
                     onDrop={() => handleDropWidget(widget.id)}
                   />
                 ))}
+              </div>
+            )}
+
+            {showDetails && tableItems.length > 0 && (
+              <div className="space-y-2" data-testid="dashboard-details-section">
+                {activeLayer === 'all' && chartItems.length > 0 && (
+                  <div className="flex items-center justify-between pt-1">
+                    <span className={DASHBOARD_TOKENS.sectionLabel}>Detailed Records</span>
+                    <span className="font-mono text-[11px] text-[#3E4A63] dark:text-[#C7CEDE]">
+                      {tableItems.length} table{tableItems.length === 1 ? '' : 's'}
+                    </span>
+                  </div>
+                )}
+                <div className={`grid grid-cols-12 ${DASHBOARD_TOKENS.gridGap}`}>
+                  {tableItems.map(({ widget, index }) => (
+                    <WidgetCard
+                      key={widget.id}
+                      widget={widget}
+                    collapsing={widgetDelete.isCollapsing(widget.id)}
+                      anomalies={anomaliesByWidget.get(widget.id) ?? []}
+                      onAskAboutWidget={(w, p) => handleJumpToAsk(p ?? `Explain ${w.title}`, w.id)}
+                      canEdit={canEdit}
+                      refreshing={refreshingAll || Boolean(refreshingWidgets[widget.id])}
+                      canMovePrev={index > 0}
+                      canMoveNext={index < dashboard.widgets.length - 1}
+                      onRefresh={() => void handleRefreshWidget(widget.id)}
+                      onRemove={() => handleRemoveWidget(widget.id)}
+                      onChartTypeChange={ct => handleChartTypeChange(widget.id, ct)}
+                      onResize={w => handleResizeWidget(widget.id, w)}
+                      onMove={dir => handleMoveWidget(index, dir)}
+                      onUpdateConfig={u => handleUpdateWidgetConfig(widget.id, u)}
+                      onDrilldown={(col, val) => void handleDrilldown(widget.id, col, val)}
+                      onDragStart={() => setDraggedWidgetId(widget.id)}
+                      onDragOver={e => e.preventDefault()}
+                      onDrop={() => handleDropWidget(widget.id)}
+                    />
+                  ))}
+                </div>
               </div>
             )}
           </div>
@@ -562,9 +918,9 @@ export default function DashboardCanvas({ initialDashboard }: Props) {
       {/* Drill-down Modal */}
       {(drillLoading || drilldown) && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
-          <div className="max-h-[80vh] w-full max-w-3xl overflow-hidden rounded-2xl border border-[#E1E8E5] bg-white shadow-xl dark:border-[#292F30] dark:bg-[#151819]">
-            <div className="flex items-center justify-between border-b border-[#E1E8E5] px-4 py-3 dark:border-[#292F30]">
-              <div className="text-xs font-bold text-[#172421] dark:text-[#F2F4F5]">
+          <div className="max-h-[80vh] w-full max-w-3xl overflow-hidden rounded-2xl border border-[#D4CCBC] bg-white shadow-xl dark:border-[#293961] dark:bg-[#18264A]">
+            <div className="flex items-center justify-between border-b border-[#D4CCBC] px-4 py-3 dark:border-[#293961]">
+              <div className="text-xs font-bold text-[#14213D] dark:text-[#FAF7F2]">
                 {drillLoading
                   ? 'Loading drill-down...'
                   : `Drill-down: ${human(drilldown?.dimension_column ?? '')} = ${String(drilldown?.dimension_value ?? '')}`}
@@ -579,7 +935,7 @@ export default function DashboardCanvas({ initialDashboard }: Props) {
                         'drilldown.csv',
                       )
                     }
-                    className="inline-flex items-center gap-1 rounded border border-[#E1E8E5] px-2 py-1 text-[11px] font-medium text-[#3B4D48] hover:bg-[#F7F9F8] dark:border-[#292F30] dark:text-[#C8CFD1]"
+                    className="inline-flex items-center gap-1 rounded border border-[#D4CCBC] px-2 py-1 text-[11px] font-medium text-[#3B4D48] hover:bg-[#FCF9F4] dark:border-[#293961] dark:text-[#C7CEDE]"
                   >
                     <Download size={11} />
                     CSV
@@ -591,7 +947,7 @@ export default function DashboardCanvas({ initialDashboard }: Props) {
                     setDrilldown(null);
                     setDrillLoading(false);
                   }}
-                  className="rounded p-1 text-[#687873] hover:bg-[#F1F5F3] dark:hover:bg-[#1B1F20]"
+                  className="rounded p-1 text-[#3E4A63] hover:bg-[#F6F2EA] dark:hover:bg-[#20315C]"
                 >
                   <X size={14} />
                 </button>
@@ -600,8 +956,8 @@ export default function DashboardCanvas({ initialDashboard }: Props) {
 
             <div className="max-h-[65vh] overflow-auto p-4">
               {drillLoading ? (
-                <div className="flex h-36 items-center justify-center gap-2 text-xs text-[#687873]">
-                  <LoaderCircle size={16} className="animate-spin text-[#0D9B78]" />
+                <div className="flex h-36 items-center justify-center gap-2 text-xs text-[#3E4A63]">
+                  <LoaderCircle size={16} className="animate-spin text-[#14213D]" />
                   <span>Loading drill-down details...</span>
                 </div>
               ) : drilldown?.status === 'error' ? (
@@ -609,19 +965,19 @@ export default function DashboardCanvas({ initialDashboard }: Props) {
                   {drilldown.error || 'Could not load drill-down data.'}
                 </div>
               ) : !drilldown?.rows.length ? (
-                <div className="py-8 text-center text-xs text-[#687873]">No matching drill-down rows found.</div>
+                <div className="py-8 text-center text-xs text-[#3E4A63]">No matching drill-down rows found.</div>
               ) : (
                 <table className="w-full border-collapse text-left text-xs">
-                  <thead className="bg-[#F7F9F8] text-[11px] font-semibold text-[#687873] dark:bg-[#101213] dark:text-[#A3AAAD]">
+                  <thead className="bg-[#FCF9F4] text-[11px] font-semibold text-[#3E4A63] dark:bg-[#0F1833] dark:text-[#C7CEDE]">
                     <tr>
                       {drilldown.columns.map(col => (
-                        <th key={col} className="whitespace-nowrap border-b border-[#E1E8E5] px-2.5 py-2 dark:border-[#292F30]">
+                        <th key={col} className="whitespace-nowrap border-b border-[#D4CCBC] px-2.5 py-2 dark:border-[#293961]">
                           {human(col)}
                         </th>
                       ))}
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#E1E8E5] dark:divide-[#292F30]">
+                  <tbody className="divide-y divide-[#D4CCBC] dark:divide-[#293961]">
                     {drilldown.rows.map((r, i) => (
                       <tr key={i}>
                         {drilldown.columns.map(col => {
@@ -632,7 +988,7 @@ export default function DashboardCanvas({ initialDashboard }: Props) {
                             <td
                               key={col}
                               title={exact !== formatted ? `Exact value: ${exact}` : undefined}
-                              className="whitespace-nowrap px-2.5 py-1.5 text-[#172421] tabular-nums dark:text-[#C8CFD1]"
+                              className="whitespace-nowrap px-2.5 py-1.5 text-[#14213D] tabular-nums dark:text-[#C7CEDE]"
                             >
                               {formatted}
                             </td>
@@ -653,6 +1009,21 @@ export default function DashboardCanvas({ initialDashboard }: Props) {
           busy={addingWidget}
           onClose={() => setShowAddModal(false)}
           onSubmit={handleAddWidget}
+        />
+      )}
+
+      {showDeleteModal && (
+        <DeleteDashboardModal
+          dashboardTitle={dashboard.title}
+          deleting={deletingDashboard}
+          error={deleteError}
+          onConfirm={() => void handleConfirmDelete()}
+          onCancel={() => {
+            if (!deletingDashboard) {
+              setShowDeleteModal(false);
+              setDeleteError(null);
+            }
+          }}
         />
       )}
     </section>

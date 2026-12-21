@@ -1,6 +1,7 @@
 """Owned, disk-backed result snapshots. Pages never rerun or alter an analysis."""
 from __future__ import annotations
 
+from collections import OrderedDict
 import csv
 import hashlib
 import io
@@ -22,42 +23,79 @@ from config import DB_PATH, RESULT_BATCH_SIZE, RESULT_PAGE_SIZE, RESULT_TTL_SECO
 _LOG = logging.getLogger("atlas.results")
 
 
+def _is_finite_number(value) -> bool:
+    t = type(value)
+    if t is int:
+        return True
+    if t is float:
+        return math.isfinite(value)
+    if isinstance(value, Real) and not isinstance(value, bool):
+        return math.isfinite(float(value))
+    return False
+
+
 def _result_profile(rows, columns, *, limit=200):
-    """Bounded, schema-independent facts for interpreting paginated results."""
+    """Bounded, schema-independent facts for interpreting paginated results (O(rows * cols))."""
     from web_api.formatters import _IDENTIFIER, _COUNT_HEAD, _normalize_phrase
     id_columns = {
         column for column in columns
         if not _COUNT_HEAD.search(_normalize_phrase(str(column)))
         and _IDENTIFIER.search(_normalize_phrase(str(column)))
     }
-    profile = {"columns": {}, "groups": {}, "sample_rows": rows[:20] + (rows[-20:] if len(rows) > 20 else [])}
-    group_values = {column: {} for column in columns if column not in id_columns}
-    numeric_sums = {column: {} for column in columns if column not in id_columns}
+    col_stats = {column: {"null_count": 0, "min": None, "max": None} for column in columns}
+    profile = {"columns": col_stats, "groups": {}, "sample_rows": rows[:20] + (rows[-20:] if len(rows) > 20 else [])}
+    active_group_cols = [c for c in columns if c not in id_columns]
+    group_values: dict[str, dict[str, dict]] = {column: {} for column in active_group_cols}
+    overflowed: set[str] = set()
+
     for row in rows:
+        # Extract finite numeric metrics ONCE per row instead of inside each column loop (O(R*C) vs O(R*C^2)).
+        row_nums: list[tuple[str, object]] = []
         for column in columns:
             value = row.get(column)
-            item = profile["columns"].setdefault(column, {"null_count": 0, "min": None, "max": None})
+            item = col_stats[column]
             if value is None:
                 item["null_count"] += 1
                 continue
-            if column not in id_columns and isinstance(value, Real) and not isinstance(value, bool) and math.isfinite(float(value)):
-                item["min"] = value if item["min"] is None else min(item["min"], value)
-                item["max"] = value if item["max"] is None else max(item["max"], value)
-            if column in id_columns:
-                continue
-            key = str(value)
-            values = group_values[column]
-            if key in values or len(values) < limit:
-                values[key] = values.get(key, {"value": value, "count": 0})
-                values[key]["count"] += 1
-                for metric, metric_value in row.items():
-                    if metric not in id_columns and isinstance(metric_value, Real) and not isinstance(metric_value, bool) and math.isfinite(float(metric_value)):
-                        sums = numeric_sums[column].setdefault(key, {})
-                        sums[metric] = sums.get(metric, 0) + metric_value
+            if column not in id_columns and _is_finite_number(value):
+                if item["min"] is None or value < item["min"]:
+                    item["min"] = value
+                if item["max"] is None or value > item["max"]:
+                    item["max"] = value
+                row_nums.append((column, value))
+
+        if active_group_cols:
+            newly_overflowed = False
+            for column in active_group_cols:
+                value = row.get(column)
+                if value is None:
+                    continue
+                key = value if type(value) is str else str(value)
+                values = group_values[column]
+                entry = values.get(key)
+                if entry is None:
+                    if len(values) >= limit:
+                        # High-cardinality column (> limit distinct values): stop tracking and
+                        # release partial entries so truncated groups are never emitted.
+                        overflowed.add(column)
+                        values.clear()
+                        newly_overflowed = True
+                        continue
+                    sums = {metric: metric_value for metric, metric_value in row_nums} if row_nums else {}
+                    values[key] = {"value": value, "count": 1, "sums": sums}
+                else:
+                    entry["count"] += 1
+                    if row_nums:
+                        sums = entry["sums"]
+                        for metric, metric_value in row_nums:
+                            sums[metric] = sums.get(metric, 0) + metric_value
+            if newly_overflowed:
+                active_group_cols = [c for c in active_group_cols if c not in overflowed]
+
     for column, values in group_values.items():
-        if 1 < len(values) <= limit:
+        if column not in overflowed and 1 < len(values) <= limit:
             profile["groups"][column] = sorted(
-                [{**item, "sums": numeric_sums[column].get(key, {})} for key, item in values.items()],
+                values.values(),
                 key=lambda item: str(item["value"]),
             )
     return profile
@@ -70,6 +108,9 @@ class ResultUnavailable(ValueError):
 class ResultStore:
     _sweeps = {}
     _sweep_lock = threading.Lock()
+    _page_cache: OrderedDict[tuple, tuple[float, dict]] = OrderedDict()
+    _page_cache_lock = threading.Lock()
+    _PAGE_CACHE_MAX = 128
 
     def __init__(self, directory=None):
         self.directory = Path(directory or os.getenv("ATLAS_RESULT_DIRECTORY", str(Path(DB_PATH).parent / "analysis_results"))).resolve()
@@ -110,6 +151,9 @@ class ResultStore:
             self.cleanup_expired()
         path = self._path(identifier)
         connection = sqlite3.connect(path)
+        connection.execute("PRAGMA synchronous = OFF")
+        connection.execute("PRAGMA journal_mode = MEMORY")
+        connection.execute("PRAGMA temp_store = MEMORY")
         count, columns = 0, None
         profile_rows = []
         last_order_key = None
@@ -158,7 +202,10 @@ class ResultStore:
                         connection.executemany("INSERT INTO grain_keys VALUES (?)", [(json.dumps([row[k] for k in plan.contract.grain], ensure_ascii=False),) for row in rows])
                     except sqlite3.IntegrityError as exc:
                         raise ResultVerificationError("Output contains duplicate records across result batches at the requested grain") from exc
-                connection.executemany("INSERT INTO result_rows(payload) VALUES (?)", [(json.dumps(row, ensure_ascii=False, allow_nan=False),) for row in rows])
+                connection.executemany(
+                    "INSERT INTO result_rows(payload) VALUES (?)",
+                    [(json.dumps(row, ensure_ascii=False, allow_nan=False, separators=(",", ":")),) for row in rows],
+                )
                 count += len(rows)
             maximum = complete_row_limit(plan) if plan else None
             if plan and (count < plan.contract.min_rows or maximum is not None and count > maximum):
@@ -170,7 +217,7 @@ class ResultStore:
                     "columns": columns or [], "total_rows": count, "stable_order": stable_order,
                     "plan_fingerprint": plan.fingerprint() if plan else None,
                     "profile": profile}
-            connection.execute("INSERT INTO metadata VALUES (?)", (json.dumps(meta),))
+            connection.execute("INSERT INTO metadata VALUES (?)", (json.dumps(meta, ensure_ascii=False, separators=(",", ":")),))
             connection.commit()
         except BaseException:
             connection.close()
@@ -181,11 +228,65 @@ class ResultStore:
             if close:
                 close()
             connection.close()
-        return self.page(identifier, owner)
+        # Return page 1 directly from the just-materialized snapshot without reopening SQLite
+        # and re-parsing the full metadata JSON, while warming the owner-scoped page LRU cache.
+        page_size = RESULT_PAGE_SIZE
+        first_page_rows = [dict(r) for r in profile_rows[:page_size]]
+        total_pages = max(1, (count + page_size - 1) // page_size)
+        if not stable_order:
+            _LOG.info("result_snapshot_ordering_unproven result_id=%s total_rows=%s", identifier, count)
+        cached_result = {
+            "rows": first_page_rows,
+            "row_count": len(first_page_rows),
+            "columns": list(columns or []),
+            "truncated": False,
+            "total_row_count": count,
+            "result_id": identifier,
+            "pagination": {
+                "page": 1,
+                "page_size": page_size,
+                "total_rows": count,
+                "total_pages": total_pages,
+                "has_next": 1 < total_pages,
+                "stable_ordering": stable_order,
+                "snapshot": "materialized",
+            },
+            "profile": profile,
+            "limitations": [],
+        }
+        cache_key = (str(self.directory), self.authority, str(identifier), str(owner), 1, int(page_size))
+        with self._page_cache_lock:
+            self._page_cache[cache_key] = (float(meta["expires"]), cached_result)
+            self._page_cache.move_to_end(cache_key)
+            while len(self._page_cache) > self._PAGE_CACHE_MAX:
+                self._page_cache.popitem(last=False)
+        return {
+            **cached_result,
+            "rows": [dict(r) for r in first_page_rows],
+            "columns": list(cached_result["columns"]),
+            "limitations": [],
+        }
 
     def page(self, identifier, owner, *, page=1, page_size=RESULT_PAGE_SIZE):
         if page < 1 or not 1 <= page_size <= 500:
             raise ValueError("Invalid result page")
+        cache_key = (str(self.directory), self.authority, str(identifier), str(owner), int(page), int(page_size))
+        now = time()
+        with self._page_cache_lock:
+            cached = self._page_cache.get(cache_key)
+            if cached is not None:
+                expires_at, payload = cached
+                if expires_at > now:
+                    self._page_cache.move_to_end(cache_key)
+                    # Return a defensive copy so callers cannot mutate cached snapshot dicts/lists
+                    return {
+                        **payload,
+                        "rows": [dict(r) for r in payload["rows"]],
+                        "columns": list(payload["columns"]),
+                        "limitations": list(payload["limitations"]),
+                    }
+                self._page_cache.pop(cache_key, None)
+
         connection, meta = self._open(identifier, owner)
         try:
             offset = (page - 1) * page_size
@@ -197,13 +298,24 @@ class ResultStore:
         total_pages = max(1, (meta["total_rows"] + page_size - 1) // page_size)
         if not meta["stable_order"]:
             _LOG.info("result_snapshot_ordering_unproven result_id=%s total_rows=%s", identifier, meta["total_rows"])
-        return {"rows": rows, "row_count": len(rows), "columns": meta["columns"], "truncated": False,
-                "total_row_count": meta["total_rows"], "result_id": identifier,
-                "pagination": {"page": page, "page_size": page_size, "total_rows": meta["total_rows"],
-                    "total_pages": total_pages, "has_next": page < total_pages,
-                    "stable_ordering": meta["stable_order"], "snapshot": "materialized"},
-                "profile": meta.get("profile"),
-                "limitations": []}
+        result = {"rows": rows, "row_count": len(rows), "columns": meta["columns"], "truncated": False,
+                  "total_row_count": meta["total_rows"], "result_id": identifier,
+                  "pagination": {"page": page, "page_size": page_size, "total_rows": meta["total_rows"],
+                      "total_pages": total_pages, "has_next": page < total_pages,
+                      "stable_ordering": meta["stable_order"], "snapshot": "materialized"},
+                  "profile": meta.get("profile"),
+                  "limitations": []}
+        with self._page_cache_lock:
+            self._page_cache[cache_key] = (float(meta["expires"]), result)
+            self._page_cache.move_to_end(cache_key)
+            while len(self._page_cache) > self._PAGE_CACHE_MAX:
+                self._page_cache.popitem(last=False)
+        return {
+            **result,
+            "rows": [dict(r) for r in rows],
+            "columns": list(result["columns"]),
+            "limitations": [],
+        }
 
     def all_rows(self, identifier, owner):
         """Read the complete authorized snapshot in stored sequence order."""

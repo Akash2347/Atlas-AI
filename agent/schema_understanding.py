@@ -512,6 +512,30 @@ class _OwnedSchemaClient:
     def chat(self, **kwargs):
         options = kwargs["options"]
         messages = kwargs["messages"]
+        from agent.inference.rust_transport import is_rust_transport_enabled, get_rust_transport
+        if is_rust_transport_enabled():
+            from uuid import uuid4
+            from agent.inference.contracts import InferenceRequest
+            from agent.runtime.execution_budget import active_budget
+            budget = active_budget.get()
+            parent_req_id = getattr(budget, "request_id", None) or uuid4().hex
+            req = InferenceRequest(
+                provider="qwen",
+                model=str(kwargs["model"]),
+                messages=tuple({"role": str(m["role"]), "content": str(m["content"])} for m in messages),
+                request_id=f"{parent_req_id}-schema-{uuid4().hex[:8]}",
+                correlation_id=str(parent_req_id),
+                call_kind="schema",
+                temperature=float(options.get("temperature", 0.0)),
+                max_tokens=int(options.get("num_predict", 1100)),
+                response_format="json",
+            )
+            resp = get_rust_transport().generate_json(
+                req,
+                num_ctx=int(options.get("num_ctx", 4096)),
+                keep_alive=str(kwargs.get("keep_alive")) if kwargs.get("keep_alive") is not None else None,
+            )
+            return {"message": {"content": resp.content}}
         raw = self.provider._chat(messages[0]["content"], messages[1]["content"], as_json=True,
             temperature=options["temperature"], max_tokens=options["num_predict"], num_ctx=options["num_ctx"],
             model=kwargs["model"], keep_alive=kwargs["keep_alive"], call_kind="schema")
@@ -594,12 +618,14 @@ class SchemaUnderstanding:
                 chunks = _chunks(safe)
                 for i, chunk in enumerate(chunks, start=1):
                     self._activity("running", f"{self.model}: schema chunk {i} of {len(chunks)}")
+                    from config import OLLAMA_KEEP_ALIVE, QWEN_MODEL
+                    final_keep_alive = OLLAMA_KEEP_ALIVE if (self.model and self.model == QWEN_MODEL) else OLLAMA_SCHEMA_KEEP_ALIVE
                     response = self.ollama_client.chat(
                         model=self.model,
                         messages=[{"role": "system", "content": _SCHEMA_SYSTEM},
-                                  {"role": "user", "content": json.dumps(chunk, ensure_ascii=False)}],
+                                  {"role": "user", "content": json.dumps(chunk, ensure_ascii=False, separators=(",", ":"))}],
                         format="json", think=False,
-                        keep_alive=(OLLAMA_SCHEMA_KEEP_ALIVE if i == len(chunks) else "2m"),
+                        keep_alive=(final_keep_alive if i == len(chunks) else "2m"),
                         options={"temperature": 0, "num_ctx": OLLAMA_NUM_CTX,
                                  "num_predict": OLLAMA_SCHEMA_MAX_TOKENS},
                     )

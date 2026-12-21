@@ -29,6 +29,7 @@ SAFE_MESSAGES: dict[str, str] = {
     "DATABASE_ERROR": "We couldn't retrieve your data. Please try again.",
     "DATABASE_CONNECTION_ERROR": "We couldn't connect to the database. Please check your connection settings and try again.",
     "SCHEMA_ERROR": "We couldn't inspect the database schema. Please try again.",
+    "SCHEMA_UNAVAILABLE": "The datasource schema is currently unavailable. Refresh or reconnect the datasource and try again.",
     "FILE_UPLOAD_ERROR": "We couldn't process this file. Please check the file and try again.",
     "AUTH_SESSION_EXPIRED": "Your session has expired. Please sign in again.",
     "AUTH_REQUIRED": "Please sign in.",
@@ -49,6 +50,7 @@ _SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     # Authorization / API key headers
     (re.compile(r"(?i)(authorization\s*[:=]\s*)(?:bearer|basic|token)\s+[^\s,;\"'\}]+"), r"\1<redacted>"),
     (re.compile(r"(?i)(x-api-key\s*[:=]\s*)[^\s,;\"'\}]+"), r"\1<redacted>"),
+    (re.compile(r"(?i)(x-atlas-internal-token\s*[:=]\s*)[^\s,;\"'\}]+"), r"\1<redacted>"),
     (re.compile(r"(?i)((?:set-)?cookie\s*[:=]\s*)[^\r\n]+"), r"\1<redacted>"),
     # Bearer / Basic tokens standalone
     (re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{8,}"), "Bearer <redacted>"),
@@ -70,6 +72,7 @@ _ENV_SECRET_NAMES = (
     "GEMINI_API_KEY",
     "NVIDIA_API_KEY",
     "AMD_API_KEY",
+    "ATLAS_INFERENCE_TOKEN",
     "WEB_SESSION_SECRET",
     "ATLAS_ENCRYPTION_KEY",
     "DATABASE_URL",
@@ -102,7 +105,7 @@ _UNSAFE_USER_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"\bDRIVER\s*=\s*\{|\bSERVER\s*=|\bPWD\s*=|\bUID\s*=", re.I),
     # Secrets / keys / auth headers / env vars
     re.compile(r"\b(?:sk-[A-Za-z0-9_-]{8,}|nvapi-[A-Za-z0-9_-]{8,}|AIza[A-Za-z0-9_-]{12,}|gsk_[A-Za-z0-9_-]{8,})\b"),
-    re.compile(r"\b(?:OPENAI_API_KEY|GEMINI_API_KEY|NVIDIA_API_KEY|AMD_API_KEY|WEB_SESSION_SECRET|ATLAS_ENCRYPTION_KEY|DATABASE_URL)\b"),
+    re.compile(r"\b(?:OPENAI_API_KEY|GEMINI_API_KEY|NVIDIA_API_KEY|AMD_API_KEY|ATLAS_INFERENCE_TOKEN|WEB_SESSION_SECRET|ATLAS_ENCRYPTION_KEY|DATABASE_URL)\b"),
     re.compile(r"(?i)\b(?:authorization\s*:|bearer\s+[A-Za-z0-9._~+/=-]{8,}|x-api-key\s*:|invalid_api_key|incorrect api key)"),
     # Internal URLs, loopback, or internal service ports
     re.compile(r"https?://(?:127\.0\.0\.1|localhost|0\.0\.0\.0|\[::1\]|api\.openai\.com|integrate\.api\.nvidia\.com|generativelanguage\.googleapis\.com)", re.I),
@@ -224,6 +227,11 @@ def classify_exception(
     if exc_name == "BudgetExceeded":
         code = str(getattr(exc, "code", None) or "ANALYSIS_TIMEOUT")
         return SanitizedError(504, code, "timeout", SAFE_MESSAGES["ANALYSIS_TIMEOUT"], cid)
+
+    # Missing / unavailable datasource schema
+    if exc_name == "SchemaUnavailableError":
+        msg = sanitize_user_message(str(exc), SAFE_MESSAGES["SCHEMA_UNAVAILABLE"])
+        return SanitizedError(503, "SCHEMA_UNAVAILABLE", "schema", msg, cid)
 
     # Database / SQL execution failures
     if isinstance(exc, (SQLAlchemyError, DBAPIError, sqlite3.Error)) or exc_name in {
@@ -379,6 +387,27 @@ def install_exception_handlers(app: FastAPI) -> None:
         headers = dict(getattr(exc, "headers", None) or {})
         headers["X-Correlation-ID"] = cid
         return JSONResponse(status_code=exc.status_code, content=error_response_payload(sanitized), headers=headers)
+
+    from agent.gemini_qwen_pipeline import SchemaUnavailableError
+
+    @app.exception_handler(SchemaUnavailableError)
+    async def _schema_unavailable_handler(request: Request, exc: SchemaUnavailableError) -> JSONResponse:
+        cid = getattr(request.state, "correlation_id", None) or new_correlation_id()
+        sanitized = classify_exception(exc, correlation_id=cid, stage="schema_discovery")
+        log_server_error(
+            exc,
+            correlation_id=cid,
+            category=sanitized.category,
+            code=sanitized.code,
+            stage="schema_discovery",
+            operation=f"{request.method} {request.url.path}",
+            extra_detail=f"reason={getattr(exc, 'reason', 'unknown')}",
+        )
+        return JSONResponse(
+            status_code=sanitized.status_code,
+            content=error_response_payload(sanitized),
+            headers={"X-Correlation-ID": cid},
+        )
 
     @app.exception_handler(RequestValidationError)
     async def _validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:

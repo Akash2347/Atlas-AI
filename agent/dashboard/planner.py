@@ -50,12 +50,16 @@ class DashboardWidgetPlan(BaseModel):
     aggregation_grain: str | None = None
     supports_comparison: bool = False
     drilldown_dimension: str | None = None
+    layer: Literal["overview", "analysis", "details"] | None = None
+    priority: int = 2
     layout: WidgetLayoutSpec = Field(default_factory=WidgetLayoutSpec)
 
 
 class DashboardPlanSpec(BaseModel):
     title: str
     description: str = ""
+    purpose: str = ""
+    audience: str = ""
     source_id: str
     filters: list[DashboardFilterSpec] = Field(default_factory=list)
     widgets: list[DashboardWidgetPlan] = Field(default_factory=list)
@@ -245,6 +249,12 @@ def validate_dashboard_spec(
             w=int(raw_layout.get("w", 3 if w_type == "kpi" else (12 if w_type == "table" else 6)) or 6),
             h=int(raw_layout.get("h", 2 if w_type == "kpi" else (5 if w_type == "table" else 4)) or 4),
         )
+        raw_layer = str(w.get("layer") or "").strip().lower()
+        layer = raw_layer if raw_layer in {"overview", "analysis", "details"} else (
+            "overview" if w_type == "kpi" else ("details" if w_type == "table" else "analysis")
+        )
+        priority = int(w.get("priority") or (1 if w_type == "kpi" and idx == 0 else 2))
+        priority = max(1, min(3, priority))
         valid_widgets.append(
             DashboardWidgetPlan(
                 id=wid,
@@ -260,6 +270,8 @@ def validate_dashboard_spec(
                 aggregation_grain=str(w["aggregation_grain"]) if w.get("aggregation_grain") else None,
                 supports_comparison=bool(w.get("supports_comparison", False)),
                 drilldown_dimension=str(w["drilldown_dimension"]) if w.get("drilldown_dimension") else None,
+                layer=layer,
+                priority=priority,
                 layout=layout,
             )
         )
@@ -273,6 +285,8 @@ def validate_dashboard_spec(
     return DashboardPlanSpec(
         title=str(raw_spec.get("title") or "Analytics Dashboard")[:120],
         description=str(raw_spec.get("description") or "")[:400],
+        purpose=str(raw_spec.get("purpose") or raw_spec.get("description") or "")[:240],
+        audience=str(raw_spec.get("audience") or "")[:80],
         source_id=str(source_id),
         filters=valid_filters,
         widgets=normalized_widgets,

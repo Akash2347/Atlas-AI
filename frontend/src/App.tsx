@@ -1,21 +1,23 @@
-import { Component, type ReactNode, useCallback, useEffect, useState } from 'react';
+import { Component, Suspense, lazy, type ReactNode, useCallback, useEffect, useState } from 'react';
 import { LoaderCircle } from 'lucide-react';
 import { Toaster, toast } from 'sonner';
 import type { Chat, ModelSelection, Overview, User } from './lib/api';
 import { api } from './lib/api';
 import { DEFAULT_ERROR_MESSAGE, sanitizeErrorMessage } from './lib/errorSanitizer';
 import { chatRuntime } from './lib/chatRuntime';
+import { clearSchemaClientCache } from './lib/schemaCache';
 import { ThemeProvider, useTheme } from './lib/theme';
 import type { Page } from './components/Layout';
 import Layout from './components/Layout';
 import Auth from './pages/Auth';
-import Home from './pages/Overview';
 import ChatPage from './pages/Chat';
-import Sources from './pages/Sources';
-import Schema, { clearSchemaClientCache } from './pages/Schema';
-import Email from './pages/Email';
-import History from './pages/History';
-import Settings from './pages/Settings';
+
+const Home = lazy(() => import('./pages/Overview'));
+const Sources = lazy(() => import('./pages/Sources'));
+const Schema = lazy(() => import('./pages/Schema'));
+const Email = lazy(() => import('./pages/Email'));
+const History = lazy(() => import('./pages/History'));
+const Settings = lazy(() => import('./pages/Settings'));
 
 function ThemedToaster() {
   const { theme } = useTheme();
@@ -233,15 +235,24 @@ export default function App() {
           setActiveSourceId={setActiveSourceId}
           hideShell={page === 'schema' && plainViewActive}
         >
-          {page === 'overview' && (
-            <Home
-              data={overview}
-              chats={chats}
-              setPage={navigate}
-              newChat={newChat}
-              openChat={openChat}
-            />
-          )}
+          <Suspense
+            fallback={
+              <div className="flex flex-1 items-center justify-center gap-2 py-12 text-xs text-[#687873] dark:text-[#9AA3A0]">
+                <LoaderCircle className="animate-spin text-[#0D9B78] dark:text-[#55BFA3]" size={15} />
+                Loading view...
+              </div>
+            }
+          >
+            {page === 'overview' && (
+              <Home
+                data={overview}
+                chats={chats}
+                setPage={navigate}
+                newChat={newChat}
+                openChat={openChat}
+              />
+            )}
+          </Suspense>
           {/* Keep the Chat instance and SSE reader alive across navigation. */}
           <div hidden={page !== 'chat'} className={page === 'chat' ? 'flex flex-1 flex-col' : ''}>
             <ChatPage
@@ -264,29 +275,38 @@ export default function App() {
               onNavigateSources={() => navigate('sources')}
             />
           </div>
-          {page === 'sources' && (
-            <Sources onChanged={onSourceChange} refreshTrigger={sourceRevision} />
-          )}
-          {page === 'schema' && (
-            <Schema sourceRevision={sourceRevision} onPlainViewChange={setPlainViewActive} />
-          )}
-          {page === 'history' && (
-            <History
-              chats={chats}
-              openChat={openChat}
-              deleteChat={deleteChat}
-              newChat={newChat}
-            />
-          )}
-          {page === 'settings' && (
-            <Settings
-              user={user}
-              overview={overview}
-              onModelChange={changeModel}
-              logout={logout}
-            />
-          )}
-          {page === 'email' && <Email />}
+          <Suspense
+            fallback={
+              <div className="flex flex-1 items-center justify-center gap-2 py-12 text-xs text-[#687873] dark:text-[#9AA3A0]">
+                <LoaderCircle className="animate-spin text-[#0D9B78] dark:text-[#55BFA3]" size={15} />
+                Loading view...
+              </div>
+            }
+          >
+            {page === 'sources' && (
+              <Sources onChanged={onSourceChange} refreshTrigger={sourceRevision} />
+            )}
+            {page === 'schema' && (
+              <Schema sourceRevision={sourceRevision} onPlainViewChange={setPlainViewActive} />
+            )}
+            {page === 'history' && (
+              <History
+                chats={chats}
+                openChat={openChat}
+                deleteChat={deleteChat}
+                newChat={newChat}
+              />
+            )}
+            {page === 'settings' && (
+              <Settings
+                user={user}
+                overview={overview}
+                onModelChange={changeModel}
+                logout={logout}
+              />
+            )}
+            {page === 'email' && <Email />}
+          </Suspense>
         </Layout>
       )}
     </ThemeProvider>

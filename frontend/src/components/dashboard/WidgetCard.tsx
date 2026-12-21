@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { Suspense, lazy, memo, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -9,6 +9,7 @@ import {
   GripVertical,
   LoaderCircle,
   Maximize2,
+  MessageSquare,
   Minimize2,
   RefreshCw,
   Settings2,
@@ -16,14 +17,18 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { ResponsiveContainer } from 'recharts';
-import type { DashboardWidget } from '../../lib/api';
+import type { DashboardAnomaly, DashboardWidget } from '../../lib/api';
+import { DASHBOARD_TOKENS } from '../../lib/dashboardTokens';
 import { sanitizeErrorMessage } from '../../lib/errorSanitizer';
 import { compatibleCharts, type ChartType } from '../../lib/chartContract';
+import { prepareChartData } from '../../lib/chartData';
 import { downloadCsv, human } from '../../lib/utils';
-import { ChartRenderer, prepareChartData } from '../ResultView';
+import { ChartErrorBoundary } from '../ResultView';
 import DashboardKpiWidget from './DashboardKpiWidget';
 import DashboardTableWidget from './DashboardTableWidget';
+import { validateWidgetSpec } from './widgetRegistry';
+
+const LazyResponsiveChart = lazy(() => import('../ChartRenderer'));
 
 type Props = {
   widget: DashboardWidget;
@@ -32,6 +37,10 @@ type Props = {
   canMovePrev: boolean;
   canMoveNext: boolean;
   inKpiStrip?: boolean;
+  highlighted?: boolean;
+  collapsing?: boolean;
+  anomalies?: DashboardAnomaly[];
+  onAskAboutWidget?: (widget: DashboardWidget, prompt?: string) => void;
   onRefresh: () => void;
   onRemove: () => void;
   onChartTypeChange: (chartType: ChartType) => void;
@@ -78,13 +87,17 @@ function readableTitle(title: string, targetCurrency?: string): string {
   return cleaned || base;
 }
 
-export default function WidgetCard({
+function WidgetCard({
   widget,
   canEdit,
   refreshing,
   canMovePrev,
   canMoveNext,
   inKpiStrip = false,
+  highlighted = false,
+  collapsing = false,
+  anomalies = [],
+  onAskAboutWidget,
   onRefresh,
   onRemove,
   onChartTypeChange,
@@ -178,12 +191,21 @@ export default function WidgetCard({
     setShowConfig(false);
   }
 
+  const specCheck = validateWidgetSpec(widget);
+
   function renderBody(chartHeightClass: string) {
+    if (!specCheck.valid) {
+      return (
+        <div className="flex h-24 items-center justify-center rounded-lg border border-dashed border-[#D4CCBC] text-xs text-[#3E4A63] dark:border-[#293961] dark:text-[#C7CEDE]">
+          Widget configuration could not be validated.
+        </div>
+      );
+    }
     const hasExistingData = rows.length > 0;
     if (refreshing && !hasExistingData) {
       return (
-        <div className="flex h-28 flex-col items-center justify-center gap-2 text-xs text-[#687873] dark:text-[#A3AAAD]">
-          <LoaderCircle size={18} className="animate-spin text-[#0D9B78] dark:text-[#55BFA3]" />
+        <div className="flex h-28 flex-col items-center justify-center gap-2 text-xs text-[#3E4A63] dark:text-[#C7CEDE]">
+          <LoaderCircle size={18} className="animate-spin text-[#14213D] dark:text-[#EEC067]" />
           <span>Loading widget...</span>
         </div>
       );
@@ -203,7 +225,7 @@ export default function WidgetCard({
           <button
             type="button"
             onClick={onRefresh}
-            className="inline-flex items-center gap-1 rounded-md border border-[#E8B0B0] bg-white px-2 py-1 text-[11px] font-semibold text-[#A84141] hover:bg-[#F9DFDF] dark:border-[#D97777]/40 dark:bg-[#151819] dark:text-[#D97777]"
+            className="inline-flex items-center gap-1 rounded-md border border-[#E8B0B0] bg-white px-2 py-1 text-[11px] font-semibold text-[#A84141] hover:bg-[#F9DFDF] dark:border-[#D97777]/40 dark:bg-[#18264A] dark:text-[#D97777]"
           >
             <RefreshCw size={11} />
             Retry widget
@@ -213,12 +235,12 @@ export default function WidgetCard({
     }
     if (widget.status === 'stale' || widget.snapshot_expired) {
       return (
-        <div className="flex h-24 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-[#CBD6D1] p-3 text-center text-xs text-[#687873] dark:border-[#363E40] dark:text-[#A3AAAD]">
+        <div className="flex h-24 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-[#B8AF9D] p-3 text-center text-xs text-[#3E4A63] dark:border-[#3B4F82] dark:text-[#C7CEDE]">
           <span>Cached snapshot expired.</span>
           <button
             type="button"
             onClick={onRefresh}
-            className="inline-flex items-center gap-1 rounded-md bg-[#0D9B78] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#0A8265]"
+            className="inline-flex items-center gap-1 rounded-md bg-[#14213D] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#1E3159]"
           >
             <RefreshCw size={11} />
             Refresh data
@@ -228,13 +250,13 @@ export default function WidgetCard({
     }
     if (rows.length === 0) {
       return (
-        <div className="flex h-24 items-center justify-center rounded-lg border border-dashed border-[#E1E8E5] text-xs text-[#687873] dark:border-[#292F30] dark:text-[#A3AAAD]">
+        <div className="flex h-24 items-center justify-center rounded-lg border border-dashed border-[#D4CCBC] text-xs text-[#3E4A63] dark:border-[#293961] dark:text-[#C7CEDE]">
           No matching records for the current filters.
         </div>
       );
     }
     if (effectiveType === 'kpi') {
-      return <DashboardKpiWidget widget={widget} />;
+      return <DashboardKpiWidget widget={widget} highlighted={highlighted} />;
     }
     if (effectiveType === 'table' || !hasValidChart || !numericCols.length) {
       return <DashboardTableWidget widget={widget} onDrilldown={onDrilldown} />;
@@ -242,26 +264,35 @@ export default function WidgetCard({
     return (
       <div className="flex flex-col gap-2">
         <div className={`${chartHeightClass} w-full min-w-0`}>
-          <ResponsiveContainer width="100%" height="100%">
-            <ChartRenderer
-              type={activeChartType}
-              rows={chartData}
-              category={activeCategory}
-              series={activeSeries}
-              semantics={widget.column_semantics ?? {}}
-            />
-          </ResponsiveContainer>
+          <ChartErrorBoundary key={activeChartType}>
+            <Suspense
+              fallback={
+                <div className="flex h-full w-full items-center justify-center gap-2 text-xs text-[#3E4A63] dark:text-[#C7CEDE]">
+                  <LoaderCircle size={16} className="animate-spin text-[#14213D] dark:text-[#EEC067]" />
+                  <span>Loading chart…</span>
+                </div>
+              }
+            >
+              <LazyResponsiveChart
+                type={activeChartType}
+                rows={chartData}
+                category={activeCategory}
+                series={activeSeries}
+                semantics={widget.column_semantics ?? {}}
+              />
+            </Suspense>
+          </ChartErrorBoundary>
         </div>
         {drillDimension && drillValues.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1 border-t border-[#E1E8E5] pt-2 text-[11px] dark:border-[#292F30]">
-            <span className="text-[#687873] dark:text-[#A3AAAD]">Drill down ({human(drillDimension)}):</span>
+          <div className="flex flex-wrap items-center gap-1 border-t border-[#D4CCBC] pt-2 text-[11px] dark:border-[#293961]">
+            <span className="text-[#3E4A63] dark:text-[#C7CEDE]">Drill down ({human(drillDimension)}):</span>
             {drillValues.map(v => (
               <button
                 key={String(v)}
                 type="button"
                 onClick={() => onDrilldown(drillDimension, v)}
                 title={`Drill down into ${String(v)}`}
-                className="rounded-full border border-[#D1EFE5] bg-[#E2F5EF] px-2 py-0.5 font-medium text-[#0D9B78] transition-colors hover:bg-[#0D9B78] hover:text-white dark:border-[#55BFA3]/30 dark:bg-[#55BFA3]/15 dark:text-[#55BFA3] dark:hover:bg-[#55BFA3] dark:hover:text-white"
+                className="rounded-full border border-[#C7D4FA] bg-[#D9E2FF] px-2 py-0.5 font-medium text-[#14213D] transition-colors hover:bg-[#14213D] hover:text-white dark:border-[#EEC067]/30 dark:bg-[#EEC067]/15 dark:text-[#EEC067] dark:hover:bg-[#EEC067] dark:hover:text-white"
               >
                 {String(v).slice(0, 24)}
               </button>
@@ -272,9 +303,15 @@ export default function WidgetCard({
     );
   }
 
-  const cardClass = inKpiStrip
-    ? 'relative min-w-0 flex flex-col rounded-xl border border-[#E1E8E5] bg-white p-4 transition-colors duration-150 hover:border-[#CBD6D1] dark:border-[#292F30] dark:bg-[#151819] dark:hover:border-[#363E40]'
-    : `${colSpanClass(currentWidth)} relative min-w-0 flex flex-col rounded-xl border border-[#E1E8E5] bg-white p-4 transition-colors duration-150 hover:border-[#CBD6D1] dark:border-[#292F30] dark:bg-[#151819] dark:hover:border-[#363E40]`;
+  const hasAnomaly = anomalies.length > 0;
+  const baseCard = hasAnomaly
+    ? DASHBOARD_TOKENS.cardAttention
+    : highlighted
+      ? DASHBOARD_TOKENS.cardHighlighted
+      : DASHBOARD_TOKENS.card;
+  const cardClass = `${inKpiStrip ? baseCard : `${colSpanClass(currentWidth)} ${baseCard}`}${
+    collapsing ? ' pointer-events-none scale-[0.97] opacity-0 transition-all duration-200 ease-out' : ''
+  }`;
 
   return (
     <>
@@ -288,7 +325,7 @@ export default function WidgetCard({
         className={cardClass}
       >
         {inKpiStrip && (
-          <div className="pointer-events-none absolute inset-x-0 top-0 h-0.5 rounded-t-xl bg-[#0D9B78] dark:bg-[#55BFA3]" />
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-0.5 rounded-t-xl bg-[#14213D] dark:bg-[#EEC067]" />
         )}
 
         {/* Header */}
@@ -296,7 +333,7 @@ export default function WidgetCard({
           <div className="flex min-w-[120px] flex-1 items-start gap-1.5">
             {canEdit && (
               <span
-                className="mt-0.5 shrink-0 cursor-grab text-[#899791] hover:text-[#687873] dark:hover:text-[#C8CFD1]"
+                className="mt-0.5 shrink-0 cursor-grab text-[#6E778C] hover:text-[#3E4A63] dark:hover:text-[#C7CEDE]"
                 title="Drag to reorder widget"
               >
                 <GripVertical size={14} />
@@ -306,15 +343,32 @@ export default function WidgetCard({
               <h4
                 className={
                   inKpiStrip
-                    ? 'truncate text-xs font-medium text-[#687873] dark:text-[#9AA3A0]'
-                    : 'truncate text-[13px] font-semibold text-[#172421] dark:text-[#F1F3F2]'
+                    ? 'truncate text-xs font-medium text-[#3E4A63] dark:text-[#C7CEDE]'
+                    : 'truncate text-[13px] font-semibold text-[#14213D] dark:text-[#FAF7F2]'
                 }
                 title={displayTitle}
               >
                 {displayTitle}
               </h4>
+              {anomalies.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onAskAboutWidget?.(
+                      widget,
+                      `Investigate the anomaly for ${anomalies[0].dimension_label} on ${anomalies[0].metric} in ${widget.title}`,
+                    )
+                  }
+                  title={anomalies[0].summary}
+                  data-testid={`widget-anomaly-badge-${widget.id}`}
+                  className="mt-0.5 inline-flex items-center gap-1 rounded border border-[#EAD5A7] bg-[#FDF6E7] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#8E6420] hover:bg-[#F9EBCC] dark:border-[#5C4924] dark:bg-[#292113] dark:text-[#F2C97D] dark:hover:bg-[#382C18]"
+                >
+                  <AlertTriangle size={10} />
+                  {anomalies.length} anomal{anomalies.length === 1 ? 'y' : 'ies'}
+                </button>
+              )}
               {widget.description && !inKpiStrip && (
-                <p className="mt-0.5 line-clamp-1 text-xs text-[#687873] dark:text-[#9AA3A0]">
+                <p className="mt-0.5 line-clamp-1 text-xs text-[#3E4A63] dark:text-[#C7CEDE]">
                   {widget.description}
                 </p>
               )}
@@ -326,11 +380,22 @@ export default function WidgetCard({
             {refreshing && rows.length > 0 && (
               <span
                 data-testid={`widget-updating-${widget.id}`}
-                className="mr-1 inline-flex items-center gap-1 rounded-full bg-[#E2F5EF] px-1.5 py-0.5 text-[10px] font-medium text-[#0D9B78] dark:bg-[#55BFA3]/15 dark:text-[#55BFA3]"
+                className="mr-1 inline-flex items-center gap-1 rounded-full bg-[#D9E2FF] px-1.5 py-0.5 text-[10px] font-medium text-[#14213D] dark:bg-[#EEC067]/15 dark:text-[#EEC067]"
               >
                 <LoaderCircle size={10} className="animate-spin" />
                 Updating
               </span>
+            )}
+            {onAskAboutWidget && (
+              <button
+                type="button"
+                onClick={() => onAskAboutWidget(widget, `Explain ${widget.title} and highlight key drivers.`)}
+                title="Ask Atlas about this widget"
+                data-testid={`widget-ask-atlas-${widget.id}`}
+                className="rounded p-1 text-[#3E4A63] transition-colors hover:bg-[#D9E2FF] hover:text-[#14213D] dark:text-[#C7CEDE] dark:hover:bg-[#1E2F5A] dark:hover:text-[#EEC067]"
+              >
+                <MessageSquare size={12} />
+              </button>
             )}
             {effectiveType === 'chart' && hasValidChart && allowedCharts.length > 1 && canEdit && (
               <select
@@ -338,7 +403,7 @@ export default function WidgetCard({
                 title="Switch chart type"
                 value={activeChartType}
                 onChange={e => onChartTypeChange(e.target.value as ChartType)}
-                className="mr-0.5 max-w-[145px] truncate rounded-md border border-[#E1E8E5] bg-[#F7F9F8] px-1.5 py-0.5 text-[11px] text-[#3B4D48] focus:border-[#0D9B78] focus:outline-none dark:border-[#292F30] dark:bg-[#151819] dark:text-[#C8CFD1]"
+                className="mr-0.5 max-w-[145px] truncate rounded-md border border-[#D4CCBC] bg-[#FCF9F4] px-1.5 py-0.5 text-[11px] text-[#3B4D48] focus:border-[#14213D] focus:outline-none dark:border-[#293961] dark:bg-[#18264A] dark:text-[#C7CEDE]"
               >
                 {allowedCharts.map(c => (
                   <option key={c.type} value={c.type}>
@@ -353,7 +418,7 @@ export default function WidgetCard({
                 onClick={() => onMove(-1)}
                 title="Move widget left/up"
                 aria-label="Move widget left or up"
-                className="rounded p-1 text-[#687873] hover:bg-[#F1F5F3] hover:text-[#172421] dark:text-[#A3AAAD] dark:hover:bg-[#1B1F20] dark:hover:text-[#F2F4F5]"
+                className="rounded p-1 text-[#3E4A63] hover:bg-[#F6F2EA] hover:text-[#14213D] dark:text-[#C7CEDE] dark:hover:bg-[#20315C] dark:hover:text-[#FAF7F2]"
               >
                 <ArrowLeft size={12} />
               </button>
@@ -364,7 +429,7 @@ export default function WidgetCard({
                 onClick={() => onMove(1)}
                 title="Move widget right/down"
                 aria-label="Move widget right or down"
-                className="rounded p-1 text-[#687873] hover:bg-[#F1F5F3] hover:text-[#172421] dark:text-[#A3AAAD] dark:hover:bg-[#1B1F20] dark:hover:text-[#F2F4F5]"
+                className="rounded p-1 text-[#3E4A63] hover:bg-[#F6F2EA] hover:text-[#14213D] dark:text-[#C7CEDE] dark:hover:bg-[#20315C] dark:hover:text-[#FAF7F2]"
               >
                 <ArrowRight size={12} />
               </button>
@@ -375,7 +440,7 @@ export default function WidgetCard({
                 onClick={cycleWidth}
                 title={`Resize width (currently ${currentWidth}/12 columns)`}
                 aria-label="Resize widget width"
-                className="rounded p-1 text-[#687873] hover:bg-[#F1F5F3] hover:text-[#172421] dark:text-[#A3AAAD] dark:hover:bg-[#1B1F20] dark:hover:text-[#F2F4F5]"
+                className="rounded p-1 text-[#3E4A63] hover:bg-[#F6F2EA] hover:text-[#14213D] dark:text-[#C7CEDE] dark:hover:bg-[#20315C] dark:hover:text-[#FAF7F2]"
               >
                 <Columns3 size={12} />
               </button>
@@ -386,7 +451,7 @@ export default function WidgetCard({
                 onClick={() => setExpanded(true)}
                 title="Fullscreen widget view"
                 aria-label="Open widget fullscreen"
-                className="rounded p-1 text-[#687873] hover:bg-[#F1F5F3] hover:text-[#172421] dark:text-[#A3AAAD] dark:hover:bg-[#1B1F20] dark:hover:text-[#F2F4F5]"
+                className="rounded p-1 text-[#3E4A63] hover:bg-[#F6F2EA] hover:text-[#14213D] dark:text-[#C7CEDE] dark:hover:bg-[#20315C] dark:hover:text-[#FAF7F2]"
               >
                 <Maximize2 size={12} />
               </button>
@@ -401,7 +466,7 @@ export default function WidgetCard({
                 }}
                 title="Configure widget"
                 aria-label="Configure widget"
-                className="rounded p-1 text-[#687873] hover:bg-[#F1F5F3] hover:text-[#172421] dark:text-[#A3AAAD] dark:hover:bg-[#1B1F20] dark:hover:text-[#F2F4F5]"
+                className="rounded p-1 text-[#3E4A63] hover:bg-[#F6F2EA] hover:text-[#14213D] dark:text-[#C7CEDE] dark:hover:bg-[#20315C] dark:hover:text-[#FAF7F2]"
               >
                 <Settings2 size={12} />
               </button>
@@ -412,7 +477,7 @@ export default function WidgetCard({
               disabled={refreshing}
               title="Refresh widget"
               aria-label="Refresh widget"
-              className="rounded p-1 text-[#687873] hover:bg-[#F1F5F3] hover:text-[#172421] disabled:opacity-40 dark:text-[#A3AAAD] dark:hover:bg-[#1B1F20] dark:hover:text-[#F2F4F5]"
+              className="rounded p-1 text-[#3E4A63] hover:bg-[#F6F2EA] hover:text-[#14213D] disabled:opacity-40 dark:text-[#C7CEDE] dark:hover:bg-[#20315C] dark:hover:text-[#FAF7F2]"
             >
               <RefreshCw size={12} className={refreshing ? 'animate-spin' : ''} />
             </button>
@@ -422,7 +487,7 @@ export default function WidgetCard({
                 onClick={() => setShowSql(v => !v)}
                 title="View verified SQL"
                 aria-label="Toggle verified SQL"
-                className="rounded p-1 text-[#687873] hover:bg-[#F1F5F3] hover:text-[#172421] dark:text-[#A3AAAD] dark:hover:bg-[#1B1F20] dark:hover:text-[#F2F4F5]"
+                className="rounded p-1 text-[#3E4A63] hover:bg-[#F6F2EA] hover:text-[#14213D] dark:text-[#C7CEDE] dark:hover:bg-[#20315C] dark:hover:text-[#FAF7F2]"
               >
                 <Code2 size={12} />
               </button>
@@ -433,7 +498,7 @@ export default function WidgetCard({
                 onClick={handleExport}
                 title="Export widget CSV"
                 aria-label="Export widget CSV"
-                className="rounded p-1 text-[#687873] hover:bg-[#F1F5F3] hover:text-[#172421] dark:text-[#A3AAAD] dark:hover:bg-[#1B1F20] dark:hover:text-[#F2F4F5]"
+                className="rounded p-1 text-[#3E4A63] hover:bg-[#F6F2EA] hover:text-[#14213D] dark:text-[#C7CEDE] dark:hover:bg-[#20315C] dark:hover:text-[#FAF7F2]"
               >
                 <Download size={12} />
               </button>
@@ -444,7 +509,7 @@ export default function WidgetCard({
                 onClick={onRemove}
                 title="Remove widget"
                 aria-label="Remove widget"
-                className="rounded p-1 text-[#899791] hover:bg-[#FDEEEE] hover:text-[#C45151] dark:hover:bg-[#D97777]/15 dark:hover:text-[#D97777]"
+                className="rounded p-1 text-[#6E778C] hover:bg-[#FDEEEE] hover:text-[#C45151] dark:hover:bg-[#D97777]/15 dark:hover:text-[#D97777]"
               >
                 <Trash2 size={12} />
               </button>
@@ -454,8 +519,8 @@ export default function WidgetCard({
 
         {/* Inline Config Editor */}
         {showConfig && canEdit && (
-          <div className="mb-3 rounded-lg border border-[#B7E4D6] bg-[#E2F5EF]/60 p-2.5 text-xs dark:border-[#55BFA3]/35 dark:bg-[#151819]">
-            <div className="mb-2 flex items-center justify-between font-semibold text-[#0A8265] dark:text-[#55BFA3]">
+          <div className="mb-3 rounded-lg border border-[#B6C6F2] bg-[#D9E2FF]/60 p-2.5 text-xs dark:border-[#EEC067]/35 dark:bg-[#18264A]">
+            <div className="mb-2 flex items-center justify-between font-semibold text-[#1E3159] dark:text-[#EEC067]">
               <span className="inline-flex items-center gap-1">
                 <SlidersHorizontal size={12} />
                 Widget settings
@@ -470,12 +535,12 @@ export default function WidgetCard({
                 value={draftTitle}
                 onChange={e => setDraftTitle(e.target.value)}
                 placeholder="Widget title"
-                className="w-full min-w-0 rounded border border-[#CBD6D1] bg-white px-2 py-1 text-xs dark:border-[#363E40] dark:bg-[#0B0D0E] dark:text-[#F2F4F5]"
+                className="w-full min-w-0 rounded border border-[#B8AF9D] bg-white px-2 py-1 text-xs dark:border-[#3B4F82] dark:bg-[#0B132B] dark:text-[#FAF7F2]"
               />
               <select
                 value={draftType}
                 onChange={e => setDraftType(e.target.value as DashboardWidget['widget_type'])}
-                className="w-full min-w-0 rounded border border-[#CBD6D1] bg-white px-2 py-1 text-xs dark:border-[#363E40] dark:bg-[#0B0D0E] dark:text-[#F2F4F5]"
+                className="w-full min-w-0 rounded border border-[#B8AF9D] bg-white px-2 py-1 text-xs dark:border-[#3B4F82] dark:bg-[#0B132B] dark:text-[#FAF7F2]"
               >
                 <option value="kpi">KPI Card</option>
                 {rows.length >= 2 && <option value="chart">Chart</option>}
@@ -486,14 +551,14 @@ export default function WidgetCard({
               <button
                 type="button"
                 onClick={() => setShowConfig(false)}
-                className="rounded px-2 py-1 text-[11px] text-[#687873] hover:bg-white/60"
+                className="rounded px-2 py-1 text-[11px] text-[#3E4A63] hover:bg-white/60"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={saveConfig}
-                className="rounded bg-[#0D9B78] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#0A8265]"
+                className="rounded bg-[#14213D] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#1E3159]"
               >
                 Save
               </button>
@@ -506,7 +571,7 @@ export default function WidgetCard({
         </div>
 
         {showSql && widget.executable_sql && (
-          <pre className="mt-3 max-h-40 overflow-auto rounded-lg border border-[#E1E8E5] bg-[#172421] p-2.5 text-[11px] text-[#E1E8E5] dark:border-[#292F30]">
+          <pre className="mt-3 max-h-40 overflow-auto rounded-lg border border-[#D4CCBC] bg-[#14213D] p-2.5 text-[11px] text-[#D4CCBC] dark:border-[#293961]">
             {widget.executable_sql}
           </pre>
         )}
@@ -515,12 +580,12 @@ export default function WidgetCard({
       {/* Per-Widget Fullscreen Modal */}
       {expanded && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
-          <div className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-[#E1E8E5] bg-white shadow-2xl dark:border-[#292F30] dark:bg-[#101213]">
-            <div className="flex items-center justify-between border-b border-[#E1E8E5] px-5 py-3.5 dark:border-[#292F30]">
+          <div className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-[#D4CCBC] bg-white shadow-2xl dark:border-[#293961] dark:bg-[#0F1833]">
+            <div className="flex items-center justify-between border-b border-[#D4CCBC] px-5 py-3.5 dark:border-[#293961]">
               <div>
-                <h3 className="text-sm font-bold text-[#172421] dark:text-[#F2F4F5]">{displayTitle}</h3>
+                <h3 className="text-sm font-bold text-[#14213D] dark:text-[#FAF7F2]">{displayTitle}</h3>
                 {widget.description && (
-                  <p className="text-xs text-[#687873] dark:text-[#A3AAAD]">{widget.description}</p>
+                  <p className="text-xs text-[#3E4A63] dark:text-[#C7CEDE]">{widget.description}</p>
                 )}
               </div>
               <div className="flex items-center gap-2">
@@ -528,7 +593,7 @@ export default function WidgetCard({
                   <button
                     type="button"
                     onClick={handleExport}
-                    className="inline-flex items-center gap-1 rounded-lg border border-[#E1E8E5] px-2.5 py-1 text-xs font-medium text-[#3B4D48] hover:bg-[#F7F9F8] dark:border-[#292F30] dark:text-[#C8CFD1]"
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#D4CCBC] px-2.5 py-1 text-xs font-medium text-[#3B4D48] hover:bg-[#FCF9F4] dark:border-[#293961] dark:text-[#C7CEDE]"
                   >
                     <Download size={12} />
                     Export CSV
@@ -539,7 +604,7 @@ export default function WidgetCard({
                   onClick={() => setExpanded(false)}
                   title="Exit fullscreen"
                   aria-label="Exit widget fullscreen"
-                  className="rounded-lg border border-[#E1E8E5] p-1.5 text-[#687873] hover:bg-[#F1F5F3] dark:border-[#292F30] dark:text-[#C8CFD1]"
+                  className="rounded-lg border border-[#D4CCBC] p-1.5 text-[#3E4A63] hover:bg-[#F6F2EA] dark:border-[#293961] dark:text-[#C7CEDE]"
                 >
                   <Minimize2 size={14} />
                 </button>
@@ -552,3 +617,5 @@ export default function WidgetCard({
     </>
   );
 }
+
+export default memo(WidgetCard);

@@ -1553,6 +1553,8 @@ def public_dashboard(dashboard: dict | None) -> dict | None:
             ),
             "snapshot_expired": bool(w.get("snapshot_expired", False)),
             "affected_filter_ids": list(w.get("affected_filter_ids") or []),
+            "layer": w.get("layer"),
+            "priority": w.get("priority"),
             "updated_at": w.get("updated_at"),
         })
     out = {
@@ -1577,6 +1579,10 @@ def public_dashboard(dashboard: dict | None) -> dict | None:
         out["currency_rate_date"] = str(dashboard["currency_rate_date"])
     if isinstance(dashboard.get("currency_conversion"), dict):
         out["currency_conversion"] = dashboard["currency_conversion"]
+    if dashboard.get("purpose"):
+        out["purpose"] = str(dashboard["purpose"])[:240]
+    if isinstance(dashboard.get("quality"), dict):
+        out["quality"] = dashboard["quality"]
     if dashboard.get("request_version") is not None:
         out["request_version"] = dashboard["request_version"]
     if isinstance(dashboard.get("refresh_meta"), dict):

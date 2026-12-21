@@ -192,11 +192,7 @@ export function sanitizeErrorMessage(
   return raw;
 }
 
-export const DEFAULT_RECOVERY_SUGGESTIONS: readonly string[] = [
-  'Should I retry this analysis?',
-  'Would you like to examine another metric?',
-  'Would you like to try a different date range?',
-];
+export const DEFAULT_RECOVERY_SUGGESTIONS: readonly string[] = [];
 
 export function normalizeFollowUpSuggestions(raw: unknown, maxItems = 4): string[] {
   if (!Array.isArray(raw)) return [];
@@ -235,6 +231,6 @@ export function sanitizeStreamErrorPayload(payload: {
     message: sanitizeErrorMessage(payload.message, context, { code }),
     code,
     correlationId,
-    followUpSuggestions: normalized.length ? normalized : [...DEFAULT_RECOVERY_SUGGESTIONS],
+    followUpSuggestions: normalized,
   };
 }

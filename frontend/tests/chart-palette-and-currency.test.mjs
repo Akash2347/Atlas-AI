@@ -31,7 +31,7 @@ const {
   getSeriesLineColor,
   getSeriesStrokeColor,
 } = require('../src/lib/chartPalette.ts');
-const { ChartRenderer } = require('../src/components/ResultView.tsx');
+const { ChartRenderer } = require('../src/components/ChartRenderer.tsx');
 const DashboardTableWidget = require('../src/components/dashboard/DashboardTableWidget.tsx').default;
 const WidgetCard = require('../src/components/dashboard/WidgetCard.tsx').default;
 const DashboardFilterBar = require('../src/components/dashboard/DashboardFilterBar.tsx').default;

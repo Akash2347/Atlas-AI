@@ -10,11 +10,13 @@ import {
 
 export type ThemeMode = 'light' | 'dark';
 
+export type ThemeWipeOrigin = { x: number; y: number };
+
 type ThemeContextValue = {
   theme: ThemeMode;
   hasExplicitPreference: boolean;
-  setTheme: (next: ThemeMode) => void;
-  toggleTheme: () => void;
+  setTheme: (next: ThemeMode, origin?: ThemeWipeOrigin) => void;
+  toggleTheme: (origin?: ThemeWipeOrigin) => void;
   resetToSystemTheme: () => void;
 };
 
@@ -47,11 +49,51 @@ function prefersReducedMotion(): boolean {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-export function applyDocumentTheme(theme: ThemeMode, animate = false) {
+export function applyDocumentTheme(
+  theme: ThemeMode,
+  animate = false,
+  origin?: ThemeWipeOrigin,
+) {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
   const isChanging = root.classList.contains('dark') !== (theme === 'dark');
   const shouldAnimate = animate && isChanging && !prefersReducedMotion();
+
+  const commitTheme = () => {
+    root.classList.toggle('dark', theme === 'dark');
+    root.classList.toggle('light', theme === 'light');
+    root.style.colorScheme = theme;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute('content', theme === 'dark' ? '#0B132B' : '#FCF9F4');
+    }
+  };
+
+  // Micro-interaction #1: Circular Dark Mode Wipe via View Transitions API
+  const docWithVT = document as Document & {
+    startViewTransition?: (cb: () => void) => { finished: Promise<void> };
+  };
+  if (shouldAnimate && typeof docWithVT.startViewTransition === 'function' && typeof window !== 'undefined') {
+    const x = origin?.x ?? window.innerWidth - 48;
+    const y = origin?.y ?? 28;
+    const maxR = Math.hypot(
+      Math.max(x, window.innerWidth - x),
+      Math.max(y, window.innerHeight - y),
+    );
+    root.style.setProperty('--wipe-x', `${Math.round(x)}px`);
+    root.style.setProperty('--wipe-y', `${Math.round(y)}px`);
+    root.style.setProperty('--wipe-r', `${Math.ceil(maxR)}px`);
+    root.classList.add('theme-wiping');
+    try {
+      const vt = docWithVT.startViewTransition(commitTheme);
+      void vt.finished.finally(() => {
+        root.classList.remove('theme-wiping');
+      });
+      return;
+    } catch {
+      root.classList.remove('theme-wiping');
+    }
+  }
 
   if (shouldAnimate) {
     if (themeTransitionTimer !== null && typeof window !== 'undefined') {
@@ -61,12 +103,7 @@ export function applyDocumentTheme(theme: ThemeMode, animate = false) {
     root.classList.add('theme-transitioning');
   }
 
-  root.classList.toggle('dark', theme === 'dark');
-  root.style.colorScheme = theme;
-  const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) {
-    meta.setAttribute('content', theme === 'dark' ? '#0B0D0E' : '#F4F7F6');
-  }
+  commitTheme();
 
   if (shouldAnimate && typeof window !== 'undefined') {
     themeTransitionTimer = window.setTimeout(() => {
@@ -159,9 +196,9 @@ export function ThemeProvider({
     return () => window.removeEventListener('storage', onStorage);
   }, []);
 
-  const setTheme = useCallback((next: ThemeMode) => {
+  const setTheme = useCallback((next: ThemeMode, origin?: ThemeWipeOrigin) => {
     setState({ theme: next, explicit: true });
-    applyDocumentTheme(next, true);
+    applyDocumentTheme(next, true, origin);
     try {
       window.localStorage.setItem(THEME_STORAGE_KEY, next);
     } catch {
@@ -169,9 +206,12 @@ export function ThemeProvider({
     }
   }, []);
 
-  const toggleTheme = useCallback(() => {
-    setTheme(state.theme === 'dark' ? 'light' : 'dark');
-  }, [state.theme, setTheme]);
+  const toggleTheme = useCallback(
+    (origin?: ThemeWipeOrigin) => {
+      setTheme(state.theme === 'dark' ? 'light' : 'dark', origin);
+    },
+    [state.theme, setTheme],
+  );
 
   const resetToSystemTheme = useCallback(() => {
     try {

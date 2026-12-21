@@ -50,39 +50,39 @@ export default function Auth({ onLogin }: Props) {
   }
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center bg-[#F7F9F8] px-4 py-10 transition-colors duration-150 dark:bg-[#0B0D0E]">
+    <div className="relative flex min-h-screen items-center justify-center bg-[#FCF9F4] px-4 py-10 transition-colors duration-150 dark:bg-[#0B132B]">
       <div className="fixed right-4 top-4 z-20">
         <ThemeToggle />
       </div>
 
-      <div className="grid w-full max-w-[460px] overflow-hidden rounded-xl border border-[#E1E8E5] bg-white shadow-panel dark:border-[#292F30] dark:bg-[#151819] dark:shadow-none lg:max-w-[960px] lg:grid-cols-[1.05fr_1fr]">
+      <div className="grid w-full max-w-[460px] overflow-hidden rounded-xl border border-[#D4CCBC] bg-white shadow-panel dark:border-[#293961] dark:bg-[#18264A] dark:shadow-none lg:max-w-[960px] lg:grid-cols-[1.05fr_1fr]">
         {/* Left Swiss Grid Context Panel */}
-        <div className="hidden flex-col justify-between border-r border-[#E1E8E5] bg-[#F7F9F8] p-10 dark:border-[#292F30] dark:bg-[#101213] lg:flex">
+        <div className="hidden flex-col justify-between border-r border-[#D4CCBC] bg-[#FCF9F4] p-10 dark:border-[#293961] dark:bg-[#0F1833] lg:flex">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#0D9B78] text-white dark:bg-[#55BFA3] dark:text-[#0B0D0E]">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#14213D] text-white dark:bg-[#EEC067] dark:text-[#0B132B]">
               <Layers size={18} strokeWidth={2} />
             </div>
             <div>
-              <div className="font-display text-base font-semibold tracking-[-0.015em] text-[#172421] dark:text-[#F1F3F2]">
+              <div className="font-display text-base font-semibold tracking-[-0.015em] text-[#14213D] dark:text-[#FAF7F2]">
                 Atlas AI
               </div>
-              <div className="text-xs text-[#687873] dark:text-[#9AA3A0]">
+              <div className="text-xs text-[#3E4A63] dark:text-[#C7CEDE]">
                 Enterprise data analyst
               </div>
             </div>
           </div>
 
           <div className="my-10">
-            <h1 className="font-display text-[28px] font-semibold leading-[1.2] tracking-[-0.025em] text-[#172421] dark:text-[#F1F3F2]">
+            <h1 className="font-display text-[28px] font-semibold leading-[1.2] tracking-[-0.025em] text-[#14213D] dark:text-[#FAF7F2]">
               Ask questions in plain English and inspect verified SQL results
             </h1>
-            <p className="mt-3 text-[13px] leading-6 text-[#687873] dark:text-[#9AA3A0]">
+            <p className="mt-3 text-[13px] leading-6 text-[#3E4A63] dark:text-[#C7CEDE]">
               Connect live SQL databases and Excel or CSV workbooks. Atlas inspects your schema,
               validates read-only queries, and presents grounded summaries alongside tables,
               pivots, and charts.
             </p>
 
-            <div className="mt-8 space-y-3 border-t border-[#E1E8E5] pt-6 dark:border-[#292F30]">
+            <div className="mt-8 space-y-3 border-t border-[#D4CCBC] pt-6 dark:border-[#293961]">
               {[
                 {
                   Icon: Database,
@@ -101,14 +101,14 @@ export default function Auth({ onLogin }: Props) {
                 },
               ].map(({ Icon, title, desc }) => (
                 <div key={title} className="flex items-start gap-3">
-                  <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[#E1E8E5] bg-white text-[#687873] dark:border-[#292F30] dark:bg-[#151819] dark:text-[#9AA3A0]">
+                  <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[#D4CCBC] bg-white text-[#3E4A63] dark:border-[#293961] dark:bg-[#18264A] dark:text-[#C7CEDE]">
                     <Icon size={15} strokeWidth={1.5} />
                   </div>
                   <div>
-                    <div className="text-xs font-semibold text-[#172421] dark:text-[#F1F3F2]">
+                    <div className="text-xs font-semibold text-[#14213D] dark:text-[#FAF7F2]">
                       {title}
                     </div>
-                    <div className="mt-0.5 text-xs leading-5 text-[#687873] dark:text-[#9AA3A0]">
+                    <div className="mt-0.5 text-xs leading-5 text-[#3E4A63] dark:text-[#C7CEDE]">
                       {desc}
                     </div>
                   </div>
@@ -117,7 +117,7 @@ export default function Auth({ onLogin }: Props) {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 text-xs text-[#687873] dark:text-[#9AA3A0]">
+          <div className="flex items-center gap-2 text-xs text-[#3E4A63] dark:text-[#C7CEDE]">
             <ShieldCheck size={15} strokeWidth={1.5} className="text-[#168B61] dark:text-[#55B88A]" />
             <span>Private session · Credentials and results stay on your server</span>
           </div>
@@ -126,24 +126,24 @@ export default function Auth({ onLogin }: Props) {
         {/* Right Authentication Form */}
         <div className="flex flex-col justify-center p-7 sm:p-10">
           <div className="mb-6 flex items-center gap-2.5 lg:hidden">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#0D9B78] text-white dark:bg-[#55BFA3] dark:text-[#0B0D0E]">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#14213D] text-white dark:bg-[#EEC067] dark:text-[#0B132B]">
               <Layers size={16} strokeWidth={2} />
             </div>
             <div>
-              <div className="font-display text-sm font-semibold text-[#172421] dark:text-[#F1F3F2]">
+              <div className="font-display text-sm font-semibold text-[#14213D] dark:text-[#FAF7F2]">
                 Atlas AI
               </div>
-              <div className="text-[11px] text-[#687873] dark:text-[#9AA3A0]">
+              <div className="text-[11px] text-[#3E4A63] dark:text-[#C7CEDE]">
                 Enterprise data analyst
               </div>
             </div>
           </div>
 
           <div className="mb-6">
-            <h2 className="font-display text-xl font-semibold tracking-[-0.02em] text-[#172421] dark:text-[#F1F3F2]">
+            <h2 className="font-display text-xl font-semibold tracking-[-0.02em] text-[#14213D] dark:text-[#FAF7F2]">
               {mode === 'login' ? 'Sign in to Atlas AI' : 'Create your workspace account'}
             </h2>
-            <p className="mt-1.5 text-[13px] text-[#687873] dark:text-[#9AA3A0]">
+            <p className="mt-1.5 text-[13px] text-[#3E4A63] dark:text-[#C7CEDE]">
               {mode === 'login'
                 ? 'Enter your credentials to access your analytics workspace.'
                 : 'Set up a local account to manage data sources and conversations.'}
@@ -151,7 +151,7 @@ export default function Auth({ onLogin }: Props) {
           </div>
 
           {/* Segmented Mode Switcher */}
-          <div className="mb-6 grid grid-cols-2 rounded-lg border border-[#E1E8E5] bg-[#F1F5F3] p-1 dark:border-[#292F30] dark:bg-[#101213]">
+          <div className="mb-6 grid grid-cols-2 rounded-lg border border-[#D4CCBC] bg-[#F6F2EA] p-1 dark:border-[#293961] dark:bg-[#0F1833]">
             <button
               type="button"
               onClick={() => {
@@ -160,8 +160,8 @@ export default function Auth({ onLogin }: Props) {
               }}
               className={`rounded-md py-1.5 text-xs font-medium transition-colors duration-150 ${
                 mode === 'login'
-                  ? 'bg-white text-[#172421] shadow-xs dark:bg-[#1B1F20] dark:text-[#F1F3F2]'
-                  : 'text-[#687873] hover:text-[#172421] dark:text-[#9AA3A0] dark:hover:text-[#F1F3F2]'
+                  ? 'bg-white text-[#14213D] shadow-xs dark:bg-[#20315C] dark:text-[#FAF7F2]'
+                  : 'text-[#3E4A63] hover:text-[#14213D] dark:text-[#C7CEDE] dark:hover:text-[#FAF7F2]'
               }`}
             >
               Sign in
@@ -174,8 +174,8 @@ export default function Auth({ onLogin }: Props) {
               }}
               className={`rounded-md py-1.5 text-xs font-medium transition-colors duration-150 ${
                 mode === 'signup'
-                  ? 'bg-white text-[#172421] shadow-xs dark:bg-[#1B1F20] dark:text-[#F1F3F2]'
-                  : 'text-[#687873] hover:text-[#172421] dark:text-[#9AA3A0] dark:hover:text-[#F1F3F2]'
+                  ? 'bg-white text-[#14213D] shadow-xs dark:bg-[#20315C] dark:text-[#FAF7F2]'
+                  : 'text-[#3E4A63] hover:text-[#14213D] dark:text-[#C7CEDE] dark:hover:text-[#FAF7F2]'
               }`}
             >
               Create account
@@ -217,7 +217,7 @@ export default function Auth({ onLogin }: Props) {
               />
               <button
                 type="button"
-                className="absolute bottom-[8px] right-2.5 rounded p-0.5 text-[#687873] transition-colors hover:text-[#172421] dark:text-[#9AA3A0] dark:hover:text-[#F1F3F2]"
+                className="absolute bottom-[8px] right-2.5 rounded p-0.5 text-[#3E4A63] transition-colors hover:text-[#14213D] dark:text-[#C7CEDE] dark:hover:text-[#FAF7F2]"
                 onClick={() => setShowPass(!showPass)}
                 aria-label={showPass ? 'Hide password' : 'Show password'}
               >
@@ -245,8 +245,8 @@ export default function Auth({ onLogin }: Props) {
             </Button>
           </form>
 
-          <p className="mt-7 flex items-center justify-center gap-1.5 text-center text-xs text-[#687873] dark:text-[#9AA3A0]">
-            <LockKeyhole size={13} strokeWidth={1.5} className="text-[#687873] dark:text-[#9AA3A0]" />
+          <p className="mt-7 flex items-center justify-center gap-1.5 text-center text-xs text-[#3E4A63] dark:text-[#C7CEDE]">
+            <LockKeyhole size={13} strokeWidth={1.5} className="text-[#3E4A63] dark:text-[#C7CEDE]" />
             Credentials are stored securely on your local server
           </p>
         </div>

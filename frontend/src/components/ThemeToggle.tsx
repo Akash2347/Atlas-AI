@@ -2,62 +2,49 @@ import { Moon, Sun } from 'lucide-react';
 import { useTheme } from '../lib/theme';
 import { cn } from '../lib/utils';
 
+/**
+ * Reference Interaction #1: Toggle Squash + Dark Mode Circular Wipe
+ * Tactile squash-and-release theme switch (280ms spring easing) that launches
+ * a circular theme wipe outward from the toggle button's exact coordinates.
+ */
 export default function ThemeToggle({ className }: { className?: string }) {
-  const { theme, setTheme } = useTheme();
+  const { theme, toggleTheme } = useTheme();
+  const isDark = theme === 'dark';
+
+  function handleToggle(event: React.MouseEvent<HTMLButtonElement>) {
+    const rect = event.currentTarget.getBoundingClientRect();
+    toggleTheme({
+      x: rect.left + rect.width / 2,
+      y: rect.top + rect.height / 2,
+    });
+  }
 
   return (
-    <div
-      role="group"
-      aria-label="Interface theme"
+    <button
+      type="button"
+      role="switch"
+      aria-checked={isDark}
+      aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+      title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+      data-testid="theme-toggle-squash"
+      onClick={handleToggle}
       className={cn(
-        'inline-flex items-center rounded-full border border-[#D8E2DD] bg-[#EEF3F1] p-0.5 transition-colors duration-200 ease-in-out dark:border-[#292F30] dark:bg-[#151819]',
+        'group relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border border-[#D4CCBC] bg-[#EFE9DD] p-0.5 transition-colors duration-toggle-squash ease-toggle-squash hover:border-[#B8AF9D] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7B5902]/45 dark:border-[#293961] dark:bg-[#20315C] dark:hover:border-[#3B4F82] dark:focus-visible:ring-[#EEC067]/50',
         className,
       )}
     >
-      <button
-        type="button"
-        onClick={() => setTheme('light')}
-        aria-pressed={theme === 'light'}
-        aria-label="Switch to light mode"
-        title="Light mode"
+      <span
         className={cn(
-          'inline-flex h-7 w-7 items-center justify-center rounded-full transition-colors duration-200 ease-in-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0C8A6B]/40 dark:focus-visible:ring-[#55BFA3]/40',
-          theme === 'light'
-            ? 'bg-white text-[#0C8A6B] shadow-xs dark:bg-[#1B1F20] dark:text-[#55BFA3]'
-            : 'text-[#485A55] hover:text-[#111D1A] dark:text-[#9AA3A0] dark:hover:text-[#F1F3F2]',
+          'flex h-5 w-5 items-center justify-center rounded-full bg-[#14213D] text-[#FAF7F2] shadow-xs transition-transform duration-toggle-squash ease-toggle-squash group-active:scale-x-125 group-active:scale-y-75 motion-reduce:transition-none motion-reduce:transform-none dark:bg-[#EEC067] dark:text-[#0B132B]',
+          isDark ? 'translate-x-5' : 'translate-x-0',
         )}
       >
-        <Sun
-          size={14}
-          strokeWidth={1.6}
-          className={cn(
-            'transition-[transform,opacity] duration-200 ease-in-out motion-reduce:transition-none motion-reduce:transform-none',
-            theme === 'light' ? 'scale-100 rotate-0 opacity-100' : 'scale-90 -rotate-45 opacity-75',
-          )}
-        />
-      </button>
-      <button
-        type="button"
-        onClick={() => setTheme('dark')}
-        aria-pressed={theme === 'dark'}
-        aria-label="Switch to dark mode"
-        title="Dark mode"
-        className={cn(
-          'inline-flex h-7 w-7 items-center justify-center rounded-full transition-colors duration-200 ease-in-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0C8A6B]/40 dark:focus-visible:ring-[#55BFA3]/40',
-          theme === 'dark'
-            ? 'bg-white text-[#0C8A6B] shadow-xs dark:bg-[#1B1F20] dark:text-[#55BFA3]'
-            : 'text-[#485A55] hover:text-[#111D1A] dark:text-[#9AA3A0] dark:hover:text-[#F1F3F2]',
+        {isDark ? (
+          <Moon size={12} strokeWidth={2} aria-hidden="true" />
+        ) : (
+          <Sun size={12} strokeWidth={2} aria-hidden="true" />
         )}
-      >
-        <Moon
-          size={14}
-          strokeWidth={1.6}
-          className={cn(
-            'transition-[transform,opacity] duration-200 ease-in-out motion-reduce:transition-none motion-reduce:transform-none',
-            theme === 'dark' ? 'scale-100 rotate-0 opacity-100' : 'scale-90 rotate-12 opacity-75',
-          )}
-        />
-      </button>
-    </div>
+      </span>
+    </button>
   );
 }

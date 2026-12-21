@@ -58,12 +58,33 @@ export type DashboardWidget = {
   error?: string | null;
   snapshot_expired?: boolean;
   affected_filter_ids?: string[];
+  layer?: 'overview' | 'analysis' | 'details' | null;
+  priority?: number | null;
   updated_at?: string | null;
+};
+export type DashboardQuality = {
+  overall_status: 'verified' | 'needs_review' | 'unverified';
+  data_verified: boolean;
+  data_integrity_score: number;
+  design_quality_score: number;
+  dimensions_evaluated: string[];
+  issue_counts: Record<'critical' | 'high' | 'medium' | 'low', number>;
+  issues: Array<{
+    dimension: string;
+    severity: string;
+    category: string;
+    message: string;
+    widget_id?: string | null;
+    auto_corrected?: boolean;
+  }>;
+  auto_corrections: string[];
 };
 export type DashboardData = {
   dashboard_id: string;
   title: string;
   description?: string;
+  purpose?: string;
+  quality?: DashboardQuality;
   version: number;
   active_version: number;
   role: 'owner' | 'editor' | 'viewer' | string;
@@ -109,6 +130,108 @@ export type DashboardDrilldownResult = {
   total_row_count?: number;
   result_id?: string | null;
   column_semantics?: DashboardWidget['column_semantics'];
+};
+
+export type DashboardInsight = {
+  id: string;
+  kind: string;
+  title: string;
+  summary: string;
+  metric: string;
+  observed_value: number;
+  comparison_value?: number | null;
+  abs_change?: number | null;
+  pct_change?: number | null;
+  unit_type?: string;
+  currency?: string | null;
+  period?: string | null;
+  widget_id: string;
+  widget_title: string;
+  evidence: Array<{ label: string; value: unknown }>;
+  confidence: string;
+  completeness: string;
+  sampled_rows?: number;
+  total_rows?: number;
+};
+
+export type DashboardAnomaly = {
+  id: string;
+  widget_id: string;
+  widget_title: string;
+  metric: string;
+  dimension: string;
+  dimension_label: string;
+  observed_value: number;
+  expected_value: number;
+  deviation_abs: number;
+  deviation_pct?: number | null;
+  z_score: number;
+  method: string;
+  period?: string | null;
+  severity: 'high' | 'medium' | 'low';
+  sample_size: number;
+  summary: string;
+  evidence: Array<{ label: string; value: unknown }>;
+};
+
+export type CrossWidgetFinding = {
+  id: string;
+  kind: string;
+  widget_ids: string[];
+  widget_titles: string[];
+  metrics: string[];
+  summary: string;
+  caveat: string;
+  evidence: Array<{ label: string; value: unknown }>;
+};
+
+export type DashboardRecommendation = {
+  id: string;
+  kind: string;
+  priority: 'high' | 'medium' | 'low';
+  title: string;
+  observation: string;
+  recommendation: string;
+  limitations: string;
+  widget_id?: string | null;
+  suggested_question?: string | null;
+  evidence: Array<{ label: string; value: unknown }>;
+};
+
+export type DashboardIntelligence = {
+  dashboard_id: string;
+  dashboard_version: number;
+  algorithm_version: string;
+  cache_key: string;
+  status: string;
+  stale: boolean;
+  from_cache: boolean;
+  refreshing: boolean;
+  generated_at: string;
+  summary: string;
+  summary_source: string;
+  insights: DashboardInsight[];
+  anomalies: DashboardAnomaly[];
+  cross_widget: CrossWidgetFinding[];
+  skipped_comparisons: Array<{ widget_ids: string[]; widget_titles: string[]; reason: string }>;
+  recommendations: DashboardRecommendation[];
+  timings: Record<string, number>;
+};
+
+export type DashboardAskResponse = {
+  dashboard_id: string;
+  widget_id?: string | null;
+  question: string;
+  answer: string;
+  description: string;
+  sql?: string | null;
+  columns: string[];
+  rows: Record<string, unknown>[];
+  row_count: number;
+  visualization?: { recommended?: boolean; chart_type?: string };
+  limitations: string[];
+  follow_up_suggestions: string[];
+  error?: unknown;
 };
 
 export type ResultData = {
@@ -536,6 +659,34 @@ export const api = {
   dashboardVersions: (id: string) => request<{ dashboard_id: string; versions: Array<{ version_number: number; change_summary: string; created_at: string }> }>(`/dashboards/${encodeURIComponent(id)}/versions`),
   restoreDashboardVersion: (id: string, version: number) => request<DashboardData>(`/dashboards/${encodeURIComponent(id)}/restore/${version}`, { method: 'POST' }),
   deleteDashboard: (id: string) => request(`/dashboards/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  dashboardIntelligence: (id: string, useQwen = false, signal?: AbortSignal) =>
+    request<DashboardIntelligence>(
+      `/dashboards/${encodeURIComponent(id)}/intelligence${useQwen ? '?use_qwen=true' : ''}`,
+      { signal },
+    ),
+  refreshDashboardIntelligence: (
+    id: string,
+    payload: { filters?: DashboardFilter[]; use_qwen?: boolean } = {},
+    signal?: AbortSignal,
+  ) =>
+    request<DashboardIntelligence>(`/dashboards/${encodeURIComponent(id)}/intelligence/refresh`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      signal,
+    }),
+  dismissDashboardRecommendation: (id: string, recommendationId: string) =>
+    request<{ ok: boolean; recommendation_id: string }>(`/dashboards/${encodeURIComponent(id)}/intelligence/dismiss`, {
+      method: 'POST',
+      body: JSON.stringify({ recommendation_id: recommendationId }),
+    }),
+  askDashboard: (
+    id: string,
+    payload: { question: string; widget_id?: string; filters?: DashboardFilter[]; conversation?: Array<{ role: string; content: string; result?: unknown }> },
+  ) =>
+    request<DashboardAskResponse>(`/dashboards/${encodeURIComponent(id)}/ask`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 };
 
 export type StreamEvent =

@@ -100,10 +100,10 @@ export default function Email({ embedded = false }: { embedded?: boolean } = {})
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="font-display text-[15px] font-semibold text-[#172421] dark:text-[#F1F3F2]">
+            <h2 className="font-display text-[15px] font-semibold text-[#14213D] dark:text-[#FAF7F2]">
               Email report accounts (SMTP)
             </h2>
-            <p className="mt-0.5 text-xs text-[#687873] dark:text-[#9AA3A0]">
+            <p className="mt-0.5 text-xs text-[#3E4A63] dark:text-[#C7CEDE]">
               Configure outgoing SMTP sender accounts for sharing query tables and Excel workbooks.
             </p>
           </div>
@@ -115,16 +115,16 @@ export default function Email({ embedded = false }: { embedded?: boolean } = {})
 
       <div className="grid gap-5 lg:grid-cols-[1.25fr_0.75fr]">
         <section className="card p-5">
-          <div className="mb-4 flex items-start justify-between gap-3 border-b border-[#E1E8E5] pb-3.5 dark:border-[#292F30]">
+          <div className="mb-4 flex items-start justify-between gap-3 border-b border-[#D4CCBC] pb-3.5 dark:border-[#293961]">
             <div>
-              <h3 className="font-display text-sm font-semibold text-[#172421] dark:text-[#F1F3F2]">
+              <h3 className="font-display text-sm font-semibold text-[#14213D] dark:text-[#FAF7F2]">
                 Saved sender accounts
               </h3>
-              <p className="mt-0.5 text-xs text-[#687873] dark:text-[#9AA3A0]">
+              <p className="mt-0.5 text-xs text-[#3E4A63] dark:text-[#C7CEDE]">
                 Choose your default sender address for outgoing analytical reports.
               </p>
             </div>
-            <Mail size={16} strokeWidth={1.5} className="mt-0.5 shrink-0 text-[#687873] dark:text-[#9AA3A0]" />
+            <Mail size={16} strokeWidth={1.5} className="mt-0.5 shrink-0 text-[#3E4A63] dark:text-[#C7CEDE]" />
           </div>
 
           {busy ? (
@@ -134,16 +134,16 @@ export default function Email({ embedded = false }: { embedded?: boolean } = {})
               {accounts.map(a => (
                 <div
                   key={a.id}
-                  className="flex flex-wrap items-center gap-3 rounded-lg border border-[#E1E8E5] bg-[#F7F9F8] p-3.5 dark:border-[#292F30] dark:bg-[#101213]"
+                  className="flex flex-wrap items-center gap-3 rounded-lg border border-[#D4CCBC] bg-[#FCF9F4] p-3.5 dark:border-[#293961] dark:bg-[#0F1833]"
                 >
-                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#E1E8E5] bg-white text-[#687873] dark:border-[#292F30] dark:bg-[#151819] dark:text-[#9AA3A0]">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#D4CCBC] bg-white text-[#3E4A63] dark:border-[#293961] dark:bg-[#18264A] dark:text-[#C7CEDE]">
                     <Mail size={15} strokeWidth={1.5} />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-xs font-medium text-[#172421] dark:text-[#F1F3F2]">
+                    <p className="truncate text-xs font-medium text-[#14213D] dark:text-[#FAF7F2]">
                       {a.email}
                     </p>
-                    <p className="mt-0.5 truncate font-mono text-[11px] text-[#687873] dark:text-[#9AA3A0]">
+                    <p className="mt-0.5 truncate font-mono text-[11px] text-[#3E4A63] dark:text-[#C7CEDE]">
                       {a.smtp_host}:{a.smtp_port}
                     </p>
                   </div>
@@ -155,7 +155,7 @@ export default function Email({ embedded = false }: { embedded?: boolean } = {})
                     <button
                       type="button"
                       onClick={() => void setDefault(a.id)}
-                      className="rounded-lg border border-[#CBD6D1] bg-white px-2.5 py-1 text-xs font-medium text-[#172421] transition-colors hover:border-[#0D9B78] hover:text-[#0D9B78] dark:border-[#292F30] dark:bg-[#151819] dark:text-[#F1F3F2] dark:hover:border-[#55BFA3] dark:hover:text-[#55BFA3]"
+                      className="rounded-lg border border-[#B8AF9D] bg-white px-2.5 py-1 text-xs font-medium text-[#14213D] transition-colors hover:border-[#14213D] hover:text-[#14213D] dark:border-[#293961] dark:bg-[#18264A] dark:text-[#FAF7F2] dark:hover:border-[#EEC067] dark:hover:text-[#EEC067]"
                     >
                       Make default
                     </button>
@@ -187,15 +187,15 @@ export default function Email({ embedded = false }: { embedded?: boolean } = {})
 
         <aside className="space-y-4">
           <div className="card p-5">
-            <div className="flex items-center gap-2 text-[#172421] dark:text-[#F1F3F2]">
-              <Send size={16} strokeWidth={1.5} className="text-[#687873] dark:text-[#9AA3A0]" />
+            <div className="flex items-center gap-2 text-[#14213D] dark:text-[#FAF7F2]">
+              <Send size={16} strokeWidth={1.5} className="text-[#3E4A63] dark:text-[#C7CEDE]" />
               <h3 className="font-display text-sm font-semibold">Report delivery</h3>
             </div>
-            <p className="mt-2 text-xs leading-5 text-[#687873] dark:text-[#9AA3A0]">
+            <p className="mt-2 text-xs leading-5 text-[#3E4A63] dark:text-[#C7CEDE]">
               Click the mail icon inside any query result header to generate a report email and
               attach an Excel workbook.
             </p>
-            <div className="mt-4 space-y-2 text-xs text-[#172421] dark:text-[#F1F3F2]">
+            <div className="mt-4 space-y-2 text-xs text-[#14213D] dark:text-[#FAF7F2]">
               <div className="flex items-center gap-2">
                 <Check size={14} strokeWidth={1.5} className="text-[#168B61] dark:text-[#55B88A]" />
                 <span>Drafted subject and summary</span>
@@ -214,10 +214,10 @@ export default function Email({ embedded = false }: { embedded?: boolean } = {})
           <div className="card flex items-start gap-3 p-4">
             <ShieldCheck size={16} strokeWidth={1.5} className="mt-0.5 shrink-0 text-[#168B61] dark:text-[#55B88A]" />
             <div>
-              <div className="text-xs font-semibold text-[#172421] dark:text-[#F1F3F2]">
+              <div className="text-xs font-semibold text-[#14213D] dark:text-[#FAF7F2]">
                 Encrypted at rest
               </div>
-              <p className="mt-1 text-xs leading-5 text-[#687873] dark:text-[#9AA3A0]">
+              <p className="mt-1 text-xs leading-5 text-[#3E4A63] dark:text-[#C7CEDE]">
                 Email drafting runs locally. Saved SMTP app passwords are encrypted on your server
                 and never sent to external models.
               </p>
@@ -239,12 +239,12 @@ export default function Email({ embedded = false }: { embedded?: boolean } = {})
             aria-label="Add email account"
             className="card w-full max-w-lg overflow-hidden shadow-float dark:shadow-[0_16px_40px_rgba(0,0,0,0.6)]"
           >
-            <div className="flex items-center justify-between border-b border-[#E1E8E5] bg-[#F7F9F8] px-6 py-4 dark:border-[#292F30] dark:bg-[#101213]">
+            <div className="flex items-center justify-between border-b border-[#D4CCBC] bg-[#FCF9F4] px-6 py-4 dark:border-[#293961] dark:bg-[#0F1833]">
               <div>
-                <h2 className="font-display text-base font-semibold text-[#172421] dark:text-[#F1F3F2]">
+                <h2 className="font-display text-base font-semibold text-[#14213D] dark:text-[#FAF7F2]">
                   Connect email account
                 </h2>
-                <p className="mt-0.5 text-xs text-[#687873] dark:text-[#9AA3A0]">
+                <p className="mt-0.5 text-xs text-[#3E4A63] dark:text-[#C7CEDE]">
                   Use an SMTP app password rather than your primary account password.
                 </p>
               </div>
@@ -290,11 +290,11 @@ export default function Email({ embedded = false }: { embedded?: boolean } = {})
                   onChange={e => setPort(e.target.value)}
                 />
               </div>
-              <div className="flex items-center gap-2 rounded-lg border border-[#E1E8E5] bg-[#F7F9F8] p-3 text-xs text-[#687873] dark:border-[#292F30] dark:bg-[#101213] dark:text-[#9AA3A0]">
-                <LockKeyhole size={14} strokeWidth={1.5} className="shrink-0 text-[#687873] dark:text-[#9AA3A0]" />
+              <div className="flex items-center gap-2 rounded-lg border border-[#D4CCBC] bg-[#FCF9F4] p-3 text-xs text-[#3E4A63] dark:border-[#293961] dark:bg-[#0F1833] dark:text-[#C7CEDE]">
+                <LockKeyhole size={14} strokeWidth={1.5} className="shrink-0 text-[#3E4A63] dark:text-[#C7CEDE]" />
                 Encrypted on your local application server
               </div>
-              <div className="flex justify-end gap-2 border-t border-[#E1E8E5] pt-4 dark:border-[#292F30]">
+              <div className="flex justify-end gap-2 border-t border-[#D4CCBC] pt-4 dark:border-[#293961]">
                 <Button variant="ghost" type="button" onClick={() => setFormOpen(false)}>
                   Cancel
                 </Button>

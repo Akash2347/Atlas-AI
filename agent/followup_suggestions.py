@@ -684,6 +684,67 @@ def _clean_candidate_text(raw: Any) -> str | None:
     return text
 
 
+_GENERIC_BOILERPLATE_RE = re.compile(
+    r"^(?:"
+    r"should\s+i\s+retry\s+this\s+analysis\??|"
+    r"would\s+you\s+like\s+to\s+(?:examine\s+another\s+metric|try\s+a\s+different\s+date\s+range|try\s+a\s+simpler\s+breakdown)\??|"
+    r"refresh\s+(?:this|the\s+active)\s+dashboard\.?|"
+    r"add\s+a\s+date\s+filter\s+to\s+this\s+dashboard\.?|"
+    r"explain\s+the\s+key\s+trend\s+in\s+this\s+dashboard\.?|"
+    r"summarize\s+the\s+key\s+takeaways\s+from\s+this\s+dashboard\.?|"
+    r"summarize\s+the\s+tables\s+and\s+columns\s+available\s+in\s+my\s+data\.?"
+    r")$",
+    re.I,
+)
+
+
+def _is_generic_boilerplate(text: str) -> bool:
+    return bool(_GENERIC_BOILERPLATE_RE.match((text or "").strip()))
+
+
+def _is_contextually_anchored(
+    candidate: str,
+    *,
+    question: str,
+    schema_ctx: dict[str, Any],
+    rows: list[dict],
+    dashboard_context: dict[str, Any] | None = None,
+) -> bool:
+    """Require every follow-up to reference at least one real metric, dimension, entity, dashboard, or question term."""
+    cand_tokens = _content_tokens(candidate)
+    if not cand_tokens:
+        return False
+
+    anchor_tokens: set[str] = set(_content_tokens(question))
+    for item in [
+        *(schema_ctx.get("all_metrics") or []),
+        *(schema_ctx.get("all_dimensions") or []),
+    ]:
+        anchor_tokens.update(_content_tokens(item.get("label") or item.get("name") or ""))
+        anchor_tokens.update(_content_tokens(item.get("name") or ""))
+    ent_sing = str(schema_ctx.get("entity_singular") or "")
+    ent_plur = str(schema_ctx.get("entity_plural") or "")
+    if ent_sing and ent_sing.casefold() != "record":
+        anchor_tokens.update(_content_tokens(ent_sing))
+    if ent_plur and ent_plur.casefold() != "records":
+        anchor_tokens.update(_content_tokens(ent_plur))
+    for row in rows[:20]:
+        for val in row.values():
+            if isinstance(val, str) and 2 <= len(val) <= 80:
+                anchor_tokens.update(_content_tokens(val))
+    if isinstance(dashboard_context, dict):
+        anchor_tokens.update(_content_tokens(str(dashboard_context.get("title") or "")))
+        for w in (dashboard_context.get("widgets") or [])[:12]:
+            if isinstance(w, dict):
+                anchor_tokens.update(_content_tokens(str(w.get("title") or "")))
+                for col in (w.get("columns") or [])[:8]:
+                    anchor_tokens.update(_content_tokens(_human_col(str(col))))
+
+    if not anchor_tokens:
+        return False
+    return bool(cand_tokens & anchor_tokens)
+
+
 def validate_follow_up_suggestions(
     candidates: list[Any] | None,
     *,
@@ -691,6 +752,7 @@ def validate_follow_up_suggestions(
     history: list[dict] | None,
     schema_ctx: dict[str, Any],
     rows: list[dict],
+    dashboard_context: dict[str, Any] | None = None,
     max_suggestions: int = 4,
 ) -> list[str]:
     """Filter model-proposed or synthesized suggestions for grounding, non-repetition, and diversity."""
@@ -709,9 +771,19 @@ def validate_follow_up_suggestions(
         cleaned = _clean_candidate_text(raw)
         if not cleaned:
             continue
+        if _is_generic_boilerplate(cleaned):
+            continue
         if _is_too_similar(cleaned, [*seen_questions, *accepted]):
             continue
         if not _schema_supports_candidate(cleaned, schema_ctx, rows):
+            continue
+        if not _is_contextually_anchored(
+            cleaned,
+            question=question,
+            schema_ctx=schema_ctx,
+            rows=rows,
+            dashboard_context=dashboard_context,
+        ):
             continue
         lens = _suggestion_lens(cleaned)
         if lens_counts.get(lens, 0) >= 2 and len(candidates) > max_suggestions:
@@ -1051,11 +1123,7 @@ def _synthesize_candidates(
     return candidates
 
 
-DEFAULT_RECOVERY_SUGGESTIONS: tuple[str, ...] = (
-    "Should I retry this analysis?",
-    "Would you like to examine another metric?",
-    "Would you like to try a different date range?",
-)
+DEFAULT_RECOVERY_SUGGESTIONS: tuple[str, ...] = ()
 
 
 def generate_recovery_follow_up_suggestions(
@@ -1063,35 +1131,137 @@ def generate_recovery_follow_up_suggestions(
     *,
     error_category: str = "internal",
     has_dashboard: bool = False,
+    dashboard_title: str = "",
     max_suggestions: int = 3,
 ) -> list[str]:
-    """Generate honest, recovery-oriented follow-up suggestions after a failed request.
+    """Return only genuinely contextual recovery suggestions; never invent generic filler."""
+    _ = (question, error_category, has_dashboard, dashboard_title, max_suggestions)
+    return []
 
-    Never fabricates analytical results or metrics that were not obtained.
-    """
-    suggestions: list[str] = []
-    q = (question or "").strip()
-    if q and len(q) <= 110:
-        suggestions.append("Should I retry this analysis?")
-    else:
-        suggestions.append("Should I retry this analysis?")
 
-    cat = (error_category or "").strip().lower()
-    if cat in {"ai_provider", "timeout"}:
-        suggestions.append("Would you like to try a simpler breakdown?")
-        suggestions.append("Summarize the tables and columns available in my data")
-    elif cat in {"database", "schema"}:
-        suggestions.append("Would you like to examine another metric?")
-        suggestions.append("Would you like to try a different date range?")
-    else:
-        suggestions.append("Would you like to examine another metric?")
-        suggestions.append("Would you like to try a different date range?")
+def generate_dashboard_follow_up_suggestions(
+    dashboard: dict[str, Any] | None,
+    *,
+    question: str = "",
+    history: list[dict] | None = None,
+    targets: list[dict[str, Any]] | None = None,
+    active_filters: list[dict[str, Any]] | None = None,
+    max_suggestions: int = 4,
+) -> list[str]:
+    """Generate contextual analytical follow-ups strictly from the active dashboard's real widgets, metrics, and data."""
+    if not isinstance(dashboard, dict):
+        return []
 
-    if has_dashboard and len(suggestions) < max_suggestions:
-        suggestions.append("Refresh the active dashboard")
+    title = str(dashboard.get("title") or "").strip()
+    widgets = [w for w in (targets or dashboard.get("widgets") or []) if isinstance(w, dict)]
+    if not title and not widgets:
+        return []
 
-    deduped = list(dict.fromkeys(s for s in suggestions if s))
-    return deduped[:max_suggestions]
+    prior_user_questions = [
+        str(m.get("content", "")).strip()
+        for m in (history or [])
+        if isinstance(m, dict) and m.get("role") == "user" and str(m.get("content", "")).strip()
+    ]
+    seen_questions = [q for q in [*prior_user_questions, question] if q]
+
+    # Collect real widget titles, dimensions, metrics, and top entities from hydrated rows
+    chart_or_table_widgets = [
+        w for w in widgets
+        if str(w.get("type") or "").lower() not in {"kpi", "kpi_card", "metric"}
+    ]
+    kpi_widgets = [
+        w for w in widgets
+        if str(w.get("type") or "").lower() in {"kpi", "kpi_card", "metric"}
+    ]
+
+    dim_labels: list[str] = []
+    metric_labels: list[str] = []
+    top_entity: tuple[str, str] | None = None  # (entity_value, metric_label)
+
+    for w in [*chart_or_table_widgets, *kpi_widgets]:
+        cols = [str(c) for c in (w.get("columns") or []) if c]
+        rows = [r for r in (w.get("display_rows") or w.get("rows") or []) if isinstance(r, dict)]
+        if not cols and rows:
+            cols = [str(k) for k in rows[0].keys()]
+        w_dim: str | None = None
+        w_metric: str | None = None
+        for col in cols:
+            if not rows:
+                continue
+            sample_vals = [r.get(col) for r in rows[:10] if r.get(col) is not None]
+            if not sample_vals:
+                continue
+            is_num = all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in sample_vals)
+            human = _human_col(col)
+            if not human:
+                continue
+            if is_num:
+                if not re.search(r"\b(?:id|code|zip|phone|year)\b", human, re.I):
+                    if w_metric is None:
+                        w_metric = human
+                    if human.casefold() not in {m.casefold() for m in metric_labels}:
+                        metric_labels.append(human)
+            else:
+                if w_dim is None:
+                    w_dim = human
+                if human.casefold() not in {d.casefold() for d in dim_labels}:
+                    dim_labels.append(human)
+        if top_entity is None and w_dim and w_metric and rows:
+            first_dim_col = next((c for c in cols if _human_col(c) == w_dim), None)
+            if first_dim_col:
+                val = rows[0].get(first_dim_col)
+                if isinstance(val, str) and 2 <= len(val.strip()) <= 60:
+                    top_entity = (val.strip(), w_metric)
+
+    filter_suffix = ""
+    if active_filters:
+        f_parts = []
+        for f in active_filters[:2]:
+            lbl = str(f.get("label") or f.get("column") or "").strip()
+            val = f.get("value")
+            if lbl and val not in (None, "", []):
+                f_parts.append(f"{lbl} = {val}")
+        if f_parts:
+            filter_suffix = f" ({', '.join(f_parts)})"
+
+    dash_ref = f" in {title}" if title else ""
+    raw_candidates: list[str] = []
+
+    if metric_labels and dim_labels:
+        m0 = metric_labels[0]
+        d0 = dim_labels[0]
+        raw_candidates.append(f"Which {d0} contributes the most to {m0}{dash_ref}{filter_suffix}?")
+        raw_candidates.append(f"Compare the top 5 and bottom 5 {_pluralize_phrase(d0)} by {m0}{dash_ref}.")
+        if len(metric_labels) >= 2:
+            raw_candidates.append(f"Compare {m0} and {metric_labels[1]} across {_pluralize_phrase(d0)}{dash_ref}.")
+        if len(dim_labels) >= 2:
+            raw_candidates.append(f"Break down {m0} by {dim_labels[1]}{dash_ref}.")
+    if top_entity:
+        ent_val, ent_metric = top_entity
+        raw_candidates.append(f"Show a deeper breakdown for {ent_val} on {ent_metric}{dash_ref}.")
+
+    for w in chart_or_table_widgets[:3]:
+        wt = str(w.get("title") or "").strip()
+        if wt and len(wt) <= 65:
+            raw_candidates.append(f"Explain the main drivers behind {wt}{dash_ref}.")
+
+    if not raw_candidates and kpi_widgets:
+        for kw in kpi_widgets[:2]:
+            kt = str(kw.get("title") or "").strip()
+            if kt and len(kt) <= 65:
+                raw_candidates.append(f"What are the main drivers of {kt}{dash_ref}?")
+
+    accepted: list[str] = []
+    for raw in raw_candidates:
+        cleaned = _clean_candidate_text(raw)
+        if not cleaned or _is_generic_boilerplate(cleaned):
+            continue
+        if _is_too_similar(cleaned, [*seen_questions, *accepted]):
+            continue
+        accepted.append(cleaned)
+        if len(accepted) >= max_suggestions:
+            break
+    return accepted
 
 
 def generate_follow_up_suggestions(
@@ -1102,9 +1272,10 @@ def generate_follow_up_suggestions(
     schema: dict | None = None,
     history: list[dict] | None = None,
     model_candidates: list[Any] | None = None,
+    dashboard_context: dict[str, Any] | None = None,
     max_suggestions: int = 4,
 ) -> list[str]:
-    """Produce 3–4 context-aware, schema-verified, diverse follow-up suggestions."""
+    """Produce context-aware, schema-verified, diverse follow-up suggestions (or fewer/none if ungrounded)."""
     if not isinstance(result, dict):
         return []
     if result.get("error") or result.get("clarification"):
@@ -1116,6 +1287,7 @@ def generate_follow_up_suggestions(
     if metric_state in {"UNSUPPORTED", "AMBIGUOUS"}:
         return []
 
+    dash_ctx = dashboard_context or (result.get("dashboard") if isinstance(result.get("dashboard"), dict) else None)
     rows = [r for r in (result.get("rows") or []) if isinstance(r, dict)]
     schema_ctx = build_suggestion_schema_context(result, schema, question, history)
 
@@ -1126,6 +1298,7 @@ def generate_follow_up_suggestions(
         history=history,
         schema_ctx=schema_ctx,
         rows=rows,
+        dashboard_context=dash_ctx,
         max_suggestions=max_suggestions,
     )
 
@@ -1134,13 +1307,24 @@ def generate_follow_up_suggestions(
 
     # 2. Synthesize schema-grounded analyst suggestions to complete a diverse set of up to 4
     synthesized = _synthesize_candidates(question, result, schema_ctx, history)
-    combined_raw = [*validated, *synthesized]
+    if isinstance(dash_ctx, dict):
+        dash_suggestions = generate_dashboard_follow_up_suggestions(
+            dash_ctx,
+            question=question,
+            history=history,
+            max_suggestions=max_suggestions,
+        )
+        combined_raw = [*validated, *dash_suggestions, *synthesized]
+    else:
+        combined_raw = [*validated, *synthesized]
+
     completed = validate_follow_up_suggestions(
         combined_raw,
         question=question,
         history=history,
         schema_ctx=schema_ctx,
         rows=rows,
+        dashboard_context=dash_ctx,
         max_suggestions=max_suggestions,
     )
     return completed[:max_suggestions]

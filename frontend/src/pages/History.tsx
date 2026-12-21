@@ -125,10 +125,10 @@ export default function History({ chats, openChat, deleteChat, newChat }: Props)
           { label: 'Verified answers', value: verifiedCount },
         ].map(stat => (
           <div key={stat.label} className="card px-5 py-4">
-            <div className="text-xs font-medium text-[#485A55] dark:text-[#9AA3A0]">
+            <div className="text-xs font-medium text-[#3E4A63] dark:text-[#C7CEDE]">
               {stat.label}
             </div>
-            <div className="mt-2 font-display text-2xl font-semibold leading-none tracking-[-0.02em] tabular-nums text-[#111D1A] dark:text-[#F1F3F2]">
+            <div className="mt-2 font-display text-2xl font-semibold leading-none tracking-[-0.02em] tabular-nums text-[#14213D] dark:text-[#FAF7F2]">
               {stat.value}
             </div>
           </div>
@@ -140,7 +140,7 @@ export default function History({ chats, openChat, deleteChat, newChat }: Props)
         <Search
           size={15}
           strokeWidth={1.5}
-          className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#647671] dark:text-[#6E7875]"
+          className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6E778C] dark:text-[#8C98B5]"
         />
         <input
           type="text"
@@ -167,7 +167,7 @@ export default function History({ chats, openChat, deleteChat, newChat }: Props)
           icon={<Search size={18} strokeWidth={1.5} />}
         />
       ) : (
-        <div className="card divide-y divide-[#D8E2DD] overflow-hidden dark:divide-[#292F30]">
+        <div className="card divide-y divide-[#D4CCBC] overflow-hidden dark:divide-[#293961]">
           {filtered.map((item, idx) => (
             <article
               key={`${item.chatId}-${idx}`}
@@ -181,12 +181,12 @@ export default function History({ chats, openChat, deleteChat, newChat }: Props)
                 }
               }}
               aria-label={`Open conversation: ${item.question}`}
-              className="group cursor-pointer px-4 py-4 transition-colors duration-150 hover:bg-[#F4F7F6] focus-visible:bg-[#F4F7F6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0C8A6B]/35 dark:hover:bg-[#1B1F20]/70 dark:focus-visible:bg-[#1B1F20]/70 dark:focus-visible:ring-[#55BFA3]/35 sm:px-5"
+              className="group cursor-pointer px-4 py-4 transition-colors duration-150 hover:bg-[#FCF9F4] focus-visible:bg-[#FCF9F4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#14213D]/35 dark:hover:bg-[#20315C]/70 dark:focus-visible:bg-[#20315C]/70 dark:focus-visible:ring-[#EEC067]/35 sm:px-5"
             >
               <div className="flex items-start justify-between gap-4">
                 <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-[#485A55] dark:text-[#9AA3A0]">
-                    <span className="font-medium text-[#0C8A6B] dark:text-[#55BFA3]">
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-[#3E4A63] dark:text-[#C7CEDE]">
+                    <span className="font-medium text-[#14213D] dark:text-[#EEC067]">
                       {item.chatTitle}
                     </span>
                     <span aria-hidden="true">·</span>
@@ -205,11 +205,11 @@ export default function History({ chats, openChat, deleteChat, newChat }: Props)
                       </Badge>
                     ))}
                   </div>
-                  <h3 className="mt-2 text-[13.5px] font-medium text-[#111D1A] transition-colors group-hover:text-[#0C8A6B] dark:text-[#F1F3F2] dark:group-hover:text-[#55BFA3]">
+                  <h3 className="mt-2 text-[13.5px] font-medium text-[#14213D] transition-colors group-hover:text-[#14213D] dark:text-[#FAF7F2] dark:group-hover:text-[#EEC067]">
                     {item.question}
                   </h3>
                   {item.answer && (
-                    <p className="mt-1 line-clamp-2 text-xs leading-5 text-[#485A55] dark:text-[#9AA3A0]">
+                    <p className="mt-1 line-clamp-2 text-xs leading-5 text-[#3E4A63] dark:text-[#C7CEDE]">
                       {item.answer.replace(/\*\*/g, '')}
                     </p>
                   )}
@@ -231,7 +231,7 @@ export default function History({ chats, openChat, deleteChat, newChat }: Props)
                   <ChevronRight
                     size={16}
                     strokeWidth={1.5}
-                    className="text-[#647671] transition-colors group-hover:text-[#0C8A6B] dark:text-[#6E7875] dark:group-hover:text-[#55BFA3]"
+                    className="text-[#6E778C] transition-colors group-hover:text-[#14213D] dark:text-[#8C98B5] dark:group-hover:text-[#EEC067]"
                   />
                 </div>
               </div>

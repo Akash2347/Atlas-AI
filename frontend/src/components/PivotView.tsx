@@ -12,19 +12,25 @@ type PivotViewProps = {
 
 export default function PivotView({ result, fullscreen = false }: PivotViewProps) {
   const rows = result.display_rows || result.rows || [];
-  const fields = useMemo(() => getPivotFields(rows), [rows]);
+  const fields = useMemo(
+    () => getPivotFields(rows, result.column_semantics),
+    [rows, result.column_semantics],
+  );
   const [rowChoice, setRowChoice] = useState('');
-  const [columnChoice, setColumnChoice] = useState('');
+  const [columnChoice, setColumnChoice] = useState<string | null>(null);
   const [measureChoice, setMeasureChoice] = useState('');
   const [aggregation, setAggregation] = useState<PivotAggregation>('sum');
   const [showRowTotals, setShowRowTotals] = useState(true);
   const [showColumnTotals, setShowColumnTotals] = useState(true);
 
   const rowField = fields.dimensions.includes(rowChoice) ? rowChoice : fields.dimensions[0] || '';
+  const defaultColumnField = fields.dimensions.find(c => c !== rowField) || '';
   const columnField =
-    fields.dimensions.includes(columnChoice) && columnChoice !== rowField
-      ? columnChoice
-      : fields.dimensions.find(c => c !== rowField) || '';
+    columnChoice === ''
+      ? ''
+      : columnChoice && fields.dimensions.includes(columnChoice) && columnChoice !== rowField
+        ? columnChoice
+        : defaultColumnField;
   const measureField = fields.measures.includes(measureChoice)
     ? measureChoice
     : fields.measures[0] || '';
@@ -37,20 +43,21 @@ export default function PivotView({ result, fullscreen = false }: PivotViewProps
         });
 
   const pivot = useMemo(() => {
-    if (!rowField || !columnField || !measureField || rowField === columnField) return null;
+    if (!rowField || !measureField || (columnField && rowField === columnField)) return null;
     return buildPivot(rows, rowField, columnField, measureField, aggregation);
   }, [rows, rowField, columnField, measureField, aggregation]);
 
-  if (fields.dimensions.length < 2 || !fields.measures.length) {
+  if (fields.dimensions.length < 1 || !fields.measures.length) {
     return (
-      <div className="p-5 text-sm text-[#687873] dark:text-[#A3AAAD]">
-        This result needs at least two categorical columns and one numeric measure to create a 2D
+      <div className="p-5 text-sm text-[#3E4A63] dark:text-[#C7CEDE]">
+        This result needs at least one categorical/grouping column and one numeric measure to create a
         pivot table. The original Table view is still available.
       </div>
     );
   }
 
   function swap() {
+    if (!columnField) return;
     setRowChoice(columnField);
     setColumnChoice(rowField);
   }
@@ -78,12 +85,12 @@ export default function PivotView({ result, fullscreen = false }: PivotViewProps
   }
 
   const controlClass =
-    'w-full min-w-0 rounded-lg border border-[#CBD6D1] bg-white px-2.5 py-1.5 text-xs font-medium text-[#172421] outline-none transition-colors focus:border-[#0D9B78] focus:ring-2 focus:ring-[#0D9B78]/15 dark:border-[#292F30] dark:bg-[#151819] dark:text-[#F1F3F2] dark:focus:border-[#55BFA3] dark:focus:ring-[#55BFA3]/20';
+    'w-full min-w-0 rounded-lg border border-[#B8AF9D] bg-white px-2.5 py-1.5 text-xs font-medium text-[#14213D] outline-none transition-colors focus:border-[#14213D] focus:ring-2 focus:ring-[#14213D]/15 dark:border-[#293961] dark:bg-[#18264A] dark:text-[#FAF7F2] dark:focus:border-[#EEC067] dark:focus:ring-[#EEC067]/20';
 
   return (
-    <div className="bg-white dark:bg-[#151819]">
-      <div className="grid grid-cols-2 gap-3 border-b border-[#E1E8E5] bg-[#F7F9F8] px-4 py-3.5 dark:border-[#292F30] dark:bg-[#101213] sm:px-5 md:grid-cols-[1fr_1fr_1fr_1fr_auto]">
-        <label className="block text-[11px] font-semibold text-[#687873] dark:text-[#C8CFD1]">
+    <div className="bg-white dark:bg-[#18264A]">
+      <div className="grid grid-cols-2 gap-3 border-b border-[#D4CCBC] bg-[#FCF9F4] px-4 py-3.5 dark:border-[#293961] dark:bg-[#0F1833] sm:px-5 md:grid-cols-[1fr_1fr_1fr_1fr_auto]">
+        <label className="block text-[11px] font-semibold text-[#3E4A63] dark:text-[#C7CEDE]">
           Rows
           <select
             aria-label="Pivot rows"
@@ -103,7 +110,7 @@ export default function PivotView({ result, fullscreen = false }: PivotViewProps
           </select>
         </label>
 
-        <label className="block text-[11px] font-semibold text-[#687873] dark:text-[#C8CFD1]">
+        <label className="block text-[11px] font-semibold text-[#3E4A63] dark:text-[#C7CEDE]">
           Columns
           <select
             aria-label="Pivot columns"
@@ -122,10 +129,11 @@ export default function PivotView({ result, fullscreen = false }: PivotViewProps
                   {human(name)}
                 </option>
               ))}
+            <option value="">None (1D summary)</option>
           </select>
         </label>
 
-        <label className="block text-[11px] font-semibold text-[#687873] dark:text-[#C8CFD1]">
+        <label className="block text-[11px] font-semibold text-[#3E4A63] dark:text-[#C7CEDE]">
           Measure
           <select
             aria-label="Pivot measure"
@@ -141,7 +149,7 @@ export default function PivotView({ result, fullscreen = false }: PivotViewProps
           </select>
         </label>
 
-        <label className="block text-[11px] font-semibold text-[#687873] dark:text-[#C8CFD1]">
+        <label className="block text-[11px] font-semibold text-[#3E4A63] dark:text-[#C7CEDE]">
           Aggregation
           <select
             aria-label="Pivot aggregation"
@@ -163,7 +171,7 @@ export default function PivotView({ result, fullscreen = false }: PivotViewProps
             title="Swap rows and columns"
             aria-label="Swap pivot axes"
             onClick={swap}
-            className="icon-button border border-[#CBD6D1] bg-white dark:border-[#363E40] dark:bg-[#151819]"
+            className="icon-button border border-[#B8AF9D] bg-white dark:border-[#3B4F82] dark:bg-[#18264A]"
           >
             <ArrowLeftRight size={15} />
           </button>
@@ -172,20 +180,20 @@ export default function PivotView({ result, fullscreen = false }: PivotViewProps
             title="Export pivot as CSV"
             aria-label="Export pivot CSV"
             onClick={exportPivot}
-            className="icon-button border border-[#CBD6D1] bg-white dark:border-[#363E40] dark:bg-[#151819]"
+            className="icon-button border border-[#B8AF9D] bg-white dark:border-[#3B4F82] dark:bg-[#18264A]"
           >
             <Download size={15} />
           </button>
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-b border-[#E1E8E5] bg-white px-4 py-2.5 text-xs text-[#687873] dark:border-[#292F30] dark:bg-[#151819] dark:text-[#C8CFD1] sm:px-5">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-b border-[#D4CCBC] bg-white px-4 py-2.5 text-xs text-[#3E4A63] dark:border-[#293961] dark:bg-[#18264A] dark:text-[#C7CEDE] sm:px-5">
         <label className="flex items-center gap-2 font-medium">
           <input
             type="checkbox"
             checked={showRowTotals}
             onChange={e => setShowRowTotals(e.target.checked)}
-            className="accent-[#0D9B78] dark:accent-[#55BFA3]"
+            className="accent-[#14213D] dark:accent-[#EEC067]"
           />
           Total column
         </label>
@@ -194,11 +202,11 @@ export default function PivotView({ result, fullscreen = false }: PivotViewProps
             type="checkbox"
             checked={showColumnTotals}
             onChange={e => setShowColumnTotals(e.target.checked)}
-            className="accent-[#0D9B78] dark:accent-[#55BFA3]"
+            className="accent-[#14213D] dark:accent-[#EEC067]"
           />
           Total row
         </label>
-        <span className="ml-auto tabular-nums text-[#687873] dark:text-[#A3AAAD]">
+        <span className="ml-auto tabular-nums text-[#3E4A63] dark:text-[#C7CEDE]">
           {pivot?.rowLabels.length || 0} × {pivot?.columnLabels.length || 0} pivot cells
         </span>
       </div>
@@ -206,11 +214,11 @@ export default function PivotView({ result, fullscreen = false }: PivotViewProps
       {pivot && (
         <div className={cn('overflow-auto', fullscreen ? 'max-h-[calc(100vh-300px)]' : 'max-h-[420px]')}>
           <table className="w-full min-w-[420px] border-collapse text-right text-xs">
-            <thead className="sticky top-0 z-10 bg-[#F7F9F8] dark:bg-[#101213]">
+            <thead className="sticky top-0 z-10 bg-[#FCF9F4] dark:bg-[#0F1833]">
               <tr>
                 <th
                   scope="col"
-                  className="sticky left-0 z-20 whitespace-nowrap border-b border-[#E1E8E5] bg-[#F7F9F8] px-4 py-2.5 text-left font-bold text-[#3B4D48] dark:border-[#292F30] dark:bg-[#101213] dark:text-[#F2F4F5]"
+                  className="sticky left-0 z-20 whitespace-nowrap border-b border-[#D4CCBC] bg-[#FCF9F4] px-4 py-2.5 text-left font-bold text-[#3B4D48] dark:border-[#293961] dark:bg-[#0F1833] dark:text-[#FAF7F2]"
                 >
                   {human(rowField)}
                 </th>
@@ -218,7 +226,7 @@ export default function PivotView({ result, fullscreen = false }: PivotViewProps
                   <th
                     key={j}
                     scope="col"
-                    className="whitespace-nowrap border-b border-[#E1E8E5] px-4 py-2.5 font-semibold text-[#687873] dark:border-[#292F30] dark:text-[#C8CFD1]"
+                    className="whitespace-nowrap border-b border-[#D4CCBC] px-4 py-2.5 font-semibold text-[#3E4A63] dark:border-[#293961] dark:text-[#C7CEDE]"
                   >
                     {label}
                   </th>
@@ -226,58 +234,58 @@ export default function PivotView({ result, fullscreen = false }: PivotViewProps
                 {showRowTotals && (
                   <th
                     scope="col"
-                    className="whitespace-nowrap border-b border-[#B7E4D6] bg-[#E6F5F0] px-4 py-2.5 font-semibold text-[#0A8265] dark:border-[#28453E] dark:bg-[#192B27] dark:text-[#55BFA3]"
+                    className="whitespace-nowrap border-b border-[#B6C6F2] bg-[#D9E2FF] px-4 py-2.5 font-semibold text-[#1E3159] dark:border-[#2E457D] dark:bg-[#1E2F5A] dark:text-[#EEC067]"
                   >
                     Total
                   </th>
                 )}
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#F1F5F3] dark:divide-[#292F30]/70">
+            <tbody className="divide-y divide-[#F6F2EA] dark:divide-[#293961]/70">
               {pivot.rowLabels.map((label, i) => (
                 <tr
                   key={i}
-                  className="group transition-colors hover:bg-[#F7F9F8] dark:hover:bg-[#1B1F20]/70"
+                  className="group transition-colors hover:bg-[#FCF9F4] dark:hover:bg-[#20315C]/70"
                 >
                   <th
                     scope="row"
-                    className="sticky left-0 whitespace-nowrap border-r border-[#F1F5F3] bg-white px-4 py-2.5 text-left font-semibold text-[#172421] group-hover:bg-[#F7F9F8] dark:border-[#292F30] dark:bg-[#151819] dark:text-[#F2F4F5] dark:group-hover:bg-[#1B1F20]"
+                    className="sticky left-0 whitespace-nowrap border-r border-[#F6F2EA] bg-white px-4 py-2.5 text-left font-semibold text-[#14213D] group-hover:bg-[#FCF9F4] dark:border-[#293961] dark:bg-[#18264A] dark:text-[#FAF7F2] dark:group-hover:bg-[#20315C]"
                   >
                     {label}
                   </th>
                   {pivot.values[i].map((v, j) => (
                     <td
                       key={j}
-                      className="whitespace-nowrap px-4 py-2.5 tabular-nums text-[#3B4D48] dark:text-[#C8CFD1]"
+                      className="whitespace-nowrap px-4 py-2.5 tabular-nums text-[#3B4D48] dark:text-[#C7CEDE]"
                     >
                       {cellText(v)}
                     </td>
                   ))}
                   {showRowTotals && (
-                    <td className="whitespace-nowrap bg-[#E6F5F0]/60 px-4 py-2.5 font-semibold tabular-nums text-[#0A8265] dark:bg-[#192B27]/70 dark:text-[#55BFA3]">
+                    <td className="whitespace-nowrap bg-[#D9E2FF]/60 px-4 py-2.5 font-semibold tabular-nums text-[#1E3159] dark:bg-[#1E2F5A]/70 dark:text-[#EEC067]">
                       {cellText(pivot.rowTotals[i])}
                     </td>
                   )}
                 </tr>
               ))}
               {showColumnTotals && (
-                <tr className="border-t border-[#CBD6D1] bg-[#E6F5F0]/70 font-semibold dark:border-[#363E40] dark:bg-[#1B1F20]">
+                <tr className="border-t border-[#B8AF9D] bg-[#D9E2FF]/70 font-semibold dark:border-[#3B4F82] dark:bg-[#20315C]">
                   <th
                     scope="row"
-                    className="sticky left-0 bg-[#E6F5F0] px-4 py-2.5 text-left text-[#0A8265] dark:bg-[#1B1F20] dark:text-[#55BFA3]"
+                    className="sticky left-0 bg-[#D9E2FF] px-4 py-2.5 text-left text-[#1E3159] dark:bg-[#20315C] dark:text-[#EEC067]"
                   >
                     Total
                   </th>
                   {pivot.columnTotals.map((v, j) => (
                     <td
                       key={j}
-                      className="whitespace-nowrap px-4 py-2.5 tabular-nums text-[#0A8265] dark:text-[#55BFA3]"
+                      className="whitespace-nowrap px-4 py-2.5 tabular-nums text-[#1E3159] dark:text-[#EEC067]"
                     >
                       {cellText(v)}
                     </td>
                   ))}
                   {showRowTotals && (
-                    <td className="whitespace-nowrap bg-[#D1EFE5] px-4 py-2.5 tabular-nums text-[#0A8265] dark:bg-[#192B27] dark:text-[#F1F3F2]">
+                    <td className="whitespace-nowrap bg-[#C7D4FA] px-4 py-2.5 tabular-nums text-[#1E3159] dark:bg-[#1E2F5A] dark:text-[#FAF7F2]">
                       {cellText(pivot.grandTotal)}
                     </td>
                   )}
@@ -288,7 +296,7 @@ export default function PivotView({ result, fullscreen = false }: PivotViewProps
         </div>
       )}
 
-      <div className="space-y-1 border-t border-[#E1E8E5] bg-[#F7F9F8] px-4 py-3 text-[11px] text-[#687873] dark:border-[#292F30] dark:bg-[#101213] dark:text-[#A3AAAD] sm:px-5">
+      <div className="space-y-1 border-t border-[#D4CCBC] bg-[#FCF9F4] px-4 py-3 text-[11px] text-[#3E4A63] dark:border-[#293961] dark:bg-[#0F1833] dark:text-[#C7CEDE] sm:px-5">
         {result.truncated && (
           <div className="flex items-start gap-2 text-[#A97928] dark:text-[#D6A85C]">
             <Info size={14} className="mt-0.5 shrink-0" />
@@ -298,7 +306,7 @@ export default function PivotView({ result, fullscreen = false }: PivotViewProps
         )}
         {pivot && pivot.duplicatePairs > 0 && (
           <div className="flex items-start gap-2">
-            <Info size={14} className="mt-0.5 shrink-0 text-[#0D9B78] dark:text-[#55BFA3]" />
+            <Info size={14} className="mt-0.5 shrink-0 text-[#14213D] dark:text-[#EEC067]" />
             Some dimension pairs appear more than once. The selected aggregation combines those
             rows. Confirm that the measure is additive before using Sum.
           </div>
