@@ -43,26 +43,26 @@ export function resolveDeltaTone(delta: number, polarity: MetricPolarity): Seman
 export const DASHBOARD_TOKENS = {
   // Surface & container hierarchy (Navy-and-Cream light / Midnight-Navy & Warm Gold dark)
   shell:
-    'rounded-md border border-[#D4CCBC] bg-[#F6F2EA]/80 p-4 transition-colors dark:border-[#293961] dark:bg-[#0F1833]/90',
+    'rounded-md border border-[#D4CCBC] bg-[#F6F2EA]/80 p-4 transition-colors dark:border-[#2C3038] dark:bg-[#141619]/90',
   shellFullscreen:
-    'fixed inset-0 z-40 overflow-y-auto bg-[#FCF9F4] p-5 dark:bg-[#0B132B]',
+    'fixed inset-0 z-40 overflow-y-auto bg-[#FCF9F4] p-5 dark:bg-[#0E0F11]',
   card:
-    'relative min-w-0 flex flex-col rounded-md border border-[#D4CCBC] bg-white p-4 transition-colors duration-state-change hover:border-[#B8AF9D] dark:border-[#293961] dark:bg-[#18264A] dark:hover:border-[#3B4F82]',
+    'relative min-w-0 flex flex-col rounded-md border border-[#D4CCBC] bg-white p-4 transition-colors duration-state-change hover:border-[#B8AF9D] dark:border-[#2C3038] dark:bg-[#1C1E22] dark:hover:border-[#3C424D]',
   cardHighlighted:
-    'relative min-w-0 flex flex-col rounded-md border border-[#14213D]/45 bg-white p-4 transition-colors duration-state-change hover:border-[#14213D]/70 dark:border-[#EEC067]/50 dark:bg-[#18264A] dark:hover:border-[#EEC067]/80',
+    'relative min-w-0 flex flex-col rounded-md border border-[#14213D]/45 bg-white p-4 transition-colors duration-state-change hover:border-[#14213D]/70 dark:border-[#EEC067]/50 dark:bg-[#1C1E22] dark:hover:border-[#EEC067]/80',
   cardAttention:
-    'relative min-w-0 flex flex-col rounded-md border border-[#BA1A1A]/45 bg-white p-4 transition-colors duration-state-change hover:border-[#BA1A1A]/75 dark:border-[#FFB4AB]/45 dark:bg-[#18264A]',
+    'relative min-w-0 flex flex-col rounded-md border border-[#BA1A1A]/45 bg-white p-4 transition-colors duration-state-change hover:border-[#BA1A1A]/75 dark:border-[#FFB4AB]/45 dark:bg-[#1C1E22]',
   elevatedSurface:
-    'rounded border border-[#D4CCBC] bg-[#F6F2EA] dark:border-[#293961] dark:bg-[#131F40]',
+    'rounded border border-[#D4CCBC] bg-[#F6F2EA] dark:border-[#2C3038] dark:bg-[#181A1E]',
 
   // Typography scale
   title: 'font-display text-lg font-bold tracking-[-0.015em] text-[#14213D] dark:text-[#FAF7F2]',
-  sectionLabel: 'text-[11px] font-semibold uppercase tracking-[0.06em] text-[#3E4A63] dark:text-[#C7CEDE]',
+  sectionLabel: 'text-[11px] font-semibold uppercase tracking-[0.06em] text-[#3E4A63] dark:text-[#C5C9D0]',
   widgetTitle: 'truncate text-[13px] font-semibold text-[#14213D] dark:text-[#FAF7F2]',
-  kpiTitle: 'truncate text-xs font-semibold text-[#3E4A63] dark:text-[#C7CEDE]',
+  kpiTitle: 'truncate text-xs font-semibold text-[#3E4A63] dark:text-[#C5C9D0]',
   kpiValue: 'truncate font-display text-xl font-bold tracking-[-0.02em] text-[#14213D] tabular-nums dark:text-[#FAF7F2] sm:text-[22px]',
   kpiValueHero: 'truncate font-display text-[22px] font-bold tracking-[-0.02em] text-[#14213D] tabular-nums dark:text-[#FAF7F2] sm:text-2xl',
-  muted: 'text-xs text-[#3E4A63] dark:text-[#C7CEDE]',
+  muted: 'text-xs text-[#3E4A63] dark:text-[#C5C9D0]',
 
   // Semantic tone badges (always paired with text/icon — never color-only, Rule 11)
   toneBadge: {
@@ -73,7 +73,7 @@ export const DASHBOARD_TOKENS = {
     warning:
       'inline-flex items-center gap-1 rounded-sm bg-[#F7E6C4] px-2 py-0.5 font-semibold text-[#7B5902] dark:bg-[#3B2B08] dark:text-[#EEC067]',
     neutral:
-      'inline-flex items-center gap-1 rounded-sm bg-[#EFE9DD] px-2 py-0.5 font-semibold text-[#3E4A63] dark:bg-[#20315C] dark:text-[#C7CEDE]',
+      'inline-flex items-center gap-1 rounded-sm bg-[#EFE9DD] px-2 py-0.5 font-semibold text-[#3E4A63] dark:bg-[#24272D] dark:text-[#C5C9D0]',
   } as Record<SemanticTone, string>,
 
   // Quality badge tones (explicit solid dark surfaces for guaranteed WCAG contrast)

@@ -121,7 +121,7 @@ export default function Settings({ user, overview, onModelChange, logout }: Prop
       />
 
       {/* Tabs */}
-      <div className="flex gap-1 border-b border-[#D4CCBC] dark:border-[#293961]">
+      <div className="flex gap-1 border-b border-[#D4CCBC] dark:border-[#2C3038]">
         {[
           { id: 'models' as const, label: 'AI models and routing', Icon: Cpu },
           { id: 'email' as const, label: 'Email reports (SMTP)', Icon: Mail },
@@ -142,12 +142,12 @@ export default function Settings({ user, overview, onModelChange, logout }: Prop
       {tab === 'models' && (
         <div className="space-y-5">
           <div className="card p-5">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#D4CCBC] pb-4 dark:border-[#293961]">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#D4CCBC] pb-4 dark:border-[#2C3038]">
               <div>
                 <h2 className="font-display text-[15px] font-semibold text-[#14213D] dark:text-[#FAF7F2]">
                   SQL generation provider
                 </h2>
-                <p className="mt-1 text-xs text-[#3E4A63] dark:text-[#C7CEDE]">
+                <p className="mt-1 text-xs text-[#3E4A63] dark:text-[#C5C9D0]">
                   Choose which configured provider generates verified read-only SQL queries.
                 </p>
               </div>
@@ -164,8 +164,8 @@ export default function Settings({ user, overview, onModelChange, logout }: Prop
                     key={item.provider}
                     className={`rounded-lg border p-4 transition-colors duration-150 ${
                       isSelected
-                        ? 'border-[#14213D] bg-[#D9E2FF]/60 dark:border-[#EEC067] dark:bg-[#1E2F5A]/60'
-                        : 'border-[#D4CCBC] bg-[#FCF9F4] hover:border-[#B8AF9D] dark:border-[#293961] dark:bg-[#0F1833] dark:hover:border-[#3B4F82]'
+                        ? 'border-[#14213D] bg-[#D9E2FF]/60 dark:border-[#EEC067] dark:bg-[#262A32]/60'
+                        : 'border-[#D4CCBC] bg-[#FCF9F4] hover:border-[#B8AF9D] dark:border-[#2C3038] dark:bg-[#141619] dark:hover:border-[#3C424D]'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
@@ -173,7 +173,7 @@ export default function Settings({ user, overview, onModelChange, logout }: Prop
                         <div className="text-sm font-semibold text-[#14213D] dark:text-[#FAF7F2]">
                           {item.title}
                         </div>
-                        <div className="mt-0.5 font-mono text-[11px] text-[#3E4A63] dark:text-[#C7CEDE]">
+                        <div className="mt-0.5 font-mono text-[11px] text-[#3E4A63] dark:text-[#C5C9D0]">
                           {item.model || 'Not configured'}
                         </div>
                       </div>
@@ -187,7 +187,7 @@ export default function Settings({ user, overview, onModelChange, logout }: Prop
                               : 'Configured'}
                       </Badge>
                     </div>
-                    <p className="mt-2.5 text-xs leading-5 text-[#3E4A63] dark:text-[#C7CEDE]">
+                    <p className="mt-2.5 text-xs leading-5 text-[#3E4A63] dark:text-[#C5C9D0]">
                       {item.description}
                     </p>
                     <div className="mt-4 flex items-center justify-end">
@@ -215,17 +215,17 @@ export default function Settings({ user, overview, onModelChange, logout }: Prop
 
           <div className="card p-5">
             <div className="flex items-start gap-3">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#D4CCBC] bg-[#FCF9F4] text-[#168B61] dark:border-[#293961] dark:bg-[#0F1833] dark:text-[#55B88A]">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#D4CCBC] bg-[#FCF9F4] text-[#168B61] dark:border-[#2C3038] dark:bg-[#141619] dark:text-[#55B88A]">
                 <ShieldCheck size={16} strokeWidth={1.5} />
               </div>
               <div>
                 <h3 className="text-sm font-semibold text-[#14213D] dark:text-[#FAF7F2]">
                   Local schema and result interpretation
                 </h3>
-                <p className="mt-1 text-xs leading-5 text-[#3E4A63] dark:text-[#C7CEDE]">
+                <p className="mt-1 text-xs leading-5 text-[#3E4A63] dark:text-[#C5C9D0]">
                   Schema enrichment and natural-language result interpretation run through your
                   configured local model (
-                  <code className="rounded border border-[#D4CCBC] bg-[#F6F2EA] px-1.5 py-0.5 font-mono text-[11px] text-[#14213D] dark:border-[#293961] dark:bg-[#0F1833] dark:text-[#FAF7F2]">
+                  <code className="rounded border border-[#D4CCBC] bg-[#F6F2EA] px-1.5 py-0.5 font-mono text-[11px] text-[#14213D] dark:border-[#2C3038] dark:bg-[#141619] dark:text-[#FAF7F2]">
                     {overview?.models?.schema || 'Local Model'}
                   </code>
                   ). Every generated SQL statement passes deterministic read-only and schema
@@ -246,23 +246,23 @@ export default function Settings({ user, overview, onModelChange, logout }: Prop
               Workspace profile
             </h2>
             <div className="mt-4 flex items-center gap-3.5">
-              <div className="flex h-11 w-11 items-center justify-center rounded-lg border border-[#D4CCBC] bg-[#F6F2EA] text-sm font-semibold text-[#14213D] dark:border-[#293961] dark:bg-[#20315C] dark:text-[#FAF7F2]">
+              <div className="flex h-11 w-11 items-center justify-center rounded-lg border border-[#D4CCBC] bg-[#F6F2EA] text-sm font-semibold text-[#14213D] dark:border-[#2C3038] dark:bg-[#24272D] dark:text-[#FAF7F2]">
                 {initials(user.name)}
               </div>
               <div>
                 <div className="text-sm font-semibold text-[#14213D] dark:text-[#FAF7F2]">
                   {user.name}
                 </div>
-                <div className="text-xs text-[#3E4A63] dark:text-[#C7CEDE]">{user.email}</div>
+                <div className="text-xs text-[#3E4A63] dark:text-[#C5C9D0]">{user.email}</div>
               </div>
             </div>
 
             {/* Per-User Appearance Preference */}
-            <div className="mt-5 border-t border-[#D4CCBC] pt-4 dark:border-[#293961]">
+            <div className="mt-5 border-t border-[#D4CCBC] pt-4 dark:border-[#2C3038]">
               <div className="text-xs font-medium text-[#14213D] dark:text-[#FAF7F2]">
                 Interface theme
               </div>
-              <p className="mt-0.5 text-xs text-[#3E4A63] dark:text-[#C7CEDE]">
+              <p className="mt-0.5 text-xs text-[#3E4A63] dark:text-[#C5C9D0]">
                 Follows your browser preference by default, or saves your selection across the app.
               </p>
               <div className="mt-3 grid grid-cols-2 gap-2">
@@ -272,8 +272,8 @@ export default function Settings({ user, overview, onModelChange, logout }: Prop
                   aria-pressed={theme === 'light'}
                   className={`flex items-center justify-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium transition-colors duration-150 ${
                     theme === 'light'
-                      ? 'border-[#14213D] bg-[#D9E2FF] text-[#14213D] dark:border-[#EEC067] dark:bg-[#1E2F5A] dark:text-[#EEC067]'
-                      : 'border-[#D4CCBC] bg-[#FCF9F4] text-[#3E4A63] hover:text-[#14213D] dark:border-[#293961] dark:bg-[#0F1833] dark:text-[#C7CEDE] dark:hover:text-[#FAF7F2]'
+                      ? 'border-[#14213D] bg-[#D9E2FF] text-[#14213D] dark:border-[#EEC067] dark:bg-[#262A32] dark:text-[#EEC067]'
+                      : 'border-[#D4CCBC] bg-[#FCF9F4] text-[#3E4A63] hover:text-[#14213D] dark:border-[#2C3038] dark:bg-[#141619] dark:text-[#C5C9D0] dark:hover:text-[#FAF7F2]'
                   }`}
                 >
                   <Sun size={14} strokeWidth={1.5} />
@@ -285,8 +285,8 @@ export default function Settings({ user, overview, onModelChange, logout }: Prop
                   aria-pressed={theme === 'dark'}
                   className={`flex items-center justify-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium transition-colors duration-150 ${
                     theme === 'dark'
-                      ? 'border-[#14213D] bg-[#D9E2FF] text-[#14213D] dark:border-[#EEC067] dark:bg-[#1E2F5A] dark:text-[#EEC067]'
-                      : 'border-[#D4CCBC] bg-[#FCF9F4] text-[#3E4A63] hover:text-[#14213D] dark:border-[#293961] dark:bg-[#0F1833] dark:text-[#C7CEDE] dark:hover:text-[#FAF7F2]'
+                      ? 'border-[#14213D] bg-[#D9E2FF] text-[#14213D] dark:border-[#EEC067] dark:bg-[#262A32] dark:text-[#EEC067]'
+                      : 'border-[#D4CCBC] bg-[#FCF9F4] text-[#3E4A63] hover:text-[#14213D] dark:border-[#2C3038] dark:bg-[#141619] dark:text-[#C5C9D0] dark:hover:text-[#FAF7F2]'
                   }`}
                 >
                   <Moon size={14} strokeWidth={1.5} />
@@ -295,7 +295,7 @@ export default function Settings({ user, overview, onModelChange, logout }: Prop
               </div>
             </div>
 
-            <div className="mt-5 flex items-center justify-between border-t border-[#D4CCBC] pt-4 dark:border-[#293961]">
+            <div className="mt-5 flex items-center justify-between border-t border-[#D4CCBC] pt-4 dark:border-[#2C3038]">
               <span className="inline-flex items-center gap-1.5 text-xs text-[#168B61] dark:text-[#55B88A]">
                 <CheckCircle2 size={14} strokeWidth={1.5} /> Authenticated private session
               </span>
@@ -309,7 +309,7 @@ export default function Settings({ user, overview, onModelChange, logout }: Prop
             <h2 className="font-display text-[15px] font-semibold text-[#14213D] dark:text-[#FAF7F2]">
               Security and data governance
             </h2>
-            <ul className="mt-3 space-y-2.5 text-xs leading-5 text-[#3E4A63] dark:text-[#C7CEDE]">
+            <ul className="mt-3 space-y-2.5 text-xs leading-5 text-[#3E4A63] dark:text-[#C5C9D0]">
               <li className="flex items-start gap-2">
                 <CheckCircle2
                   size={14}

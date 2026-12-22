@@ -65,7 +65,7 @@ export function applyDocumentTheme(
     root.style.colorScheme = theme;
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
-      meta.setAttribute('content', theme === 'dark' ? '#0B132B' : '#FCF9F4');
+      meta.setAttribute('content', theme === 'dark' ? '#0E0F11' : '#FCF9F4');
     }
   };
 

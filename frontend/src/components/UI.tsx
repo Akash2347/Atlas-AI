@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react';
 import { LoaderCircle, AlertCircle, ChevronRight, Layers } from 'lucide-react';
 import { cn } from '../lib/utils';
 
@@ -28,15 +28,51 @@ export function Button({
   );
 }
 
-export function Input({ label, className, ...props }: InputHTMLAttributes<HTMLInputElement> & { label?: string }) {
+export function FieldError({ id, message }: { id?: string; message?: string | null }) {
+  if (!message) return null;
   return (
-    <label className="block">
+    <p
+      id={id}
+      role="alert"
+      data-testid="field-error"
+      className="mt-1 flex items-center gap-1 text-[11.5px] font-medium text-[#BA1A1A] dark:text-[#FFB4AB]"
+    >
+      <AlertCircle size={12} strokeWidth={1.8} className="shrink-0" aria-hidden="true" />
+      <span>{message}</span>
+    </p>
+  );
+}
+
+export function Input({
+  label,
+  error,
+  className,
+  id,
+  ...props
+}: InputHTMLAttributes<HTMLInputElement> & { label?: string; error?: string | null }) {
+  const autoId = useId();
+  const inputId = id ?? autoId;
+  const errorId = error ? `${inputId}-error` : undefined;
+  return (
+    <label className="block" htmlFor={inputId}>
       {label && (
         <span className="mb-1.5 block text-xs font-semibold text-[#14213D] dark:text-[#FAF7F2]">
           {label}
         </span>
       )}
-      <input className={cn('field', className)} {...props} />
+      <input
+        id={inputId}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={errorId}
+        className={cn(
+          'field',
+          error &&
+            'border-[#BA1A1A] focus:border-[#BA1A1A] focus:ring-[#BA1A1A]/20 dark:border-[#FFB4AB] dark:focus:border-[#FFB4AB] dark:focus:ring-[#FFB4AB]/20',
+          className,
+        )}
+        {...props}
+      />
+      <FieldError id={errorId} message={error} />
     </label>
   );
 }
@@ -52,11 +88,11 @@ export function Badge({
 }) {
   const colors = {
     neutral:
-      'border-[#D4CCBC] bg-[#F6F2EA] text-[#3E4A63] dark:border-[#293961] dark:bg-[#20315C] dark:text-[#C7CEDE]',
+      'border-[#D4CCBC] bg-[#F6F2EA] text-[#3E4A63] dark:border-[#2C3038] dark:bg-[#24272D] dark:text-[#C5C9D0]',
     good: 'border-[#B7DFC2] bg-[#E6F4EA] text-[#166534] dark:border-[#1F5C44] dark:bg-[#102B22] dark:text-[#4ADE80]',
     warn: 'border-[#E5C98B] bg-[#F7E6C4] text-[#7B5902] dark:border-[#6B5014] dark:bg-[#3B2B08] dark:text-[#EEC067]',
     accent:
-      'border-[#B6C6F2] bg-[#D9E2FF] text-[#0D1B36] dark:border-[#2E457D] dark:bg-[#1E2F5A] dark:text-[#EDF0FF]',
+      'border-[#B6C6F2] bg-[#D9E2FF] text-[#0D1B36] dark:border-[#454C59] dark:bg-[#262A32] dark:text-[#EDF0FF]',
     danger:
       'border-[#F0B4AE] bg-[#FFDAD6] text-[#BA1A1A] dark:border-[#7A272E] dark:bg-[#4A1519] dark:text-[#FFB4AB]',
   };
@@ -85,7 +121,7 @@ export function SectionHeading({
   eyebrow?: string;
 }) {
   return (
-    <div className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-[#D4CCBC] pb-5 dark:border-[#293961]">
+    <div className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-[#D4CCBC] pb-5 dark:border-[#2C3038]">
       <div className="min-w-0">
         {eyebrow && <div className="eyebrow mb-1">{eyebrow}</div>}
         <h1 className="page-title">{title}</h1>
@@ -109,11 +145,11 @@ export function Empty({
 }) {
   return (
     <div className="card flex min-h-[210px] flex-col items-center justify-center px-6 py-10 text-center">
-      <div className="mb-3 flex h-10 w-10 items-center justify-center rounded border border-[#D4CCBC] bg-[#F6F2EA] text-[#7B5902] dark:border-[#293961] dark:bg-[#131F40] dark:text-[#EEC067]">
+      <div className="mb-3 flex h-10 w-10 items-center justify-center rounded border border-[#D4CCBC] bg-[#F6F2EA] text-[#7B5902] dark:border-[#2C3038] dark:bg-[#181A1E] dark:text-[#EEC067]">
         {icon ?? <Layers size={18} strokeWidth={1.5} />}
       </div>
       <h3 className="font-display text-base font-bold text-[#14213D] dark:text-[#FAF7F2]">{title}</h3>
-      <p className="mt-1 max-w-sm text-xs leading-5 text-[#3E4A63] dark:text-[#C7CEDE]">
+      <p className="mt-1 max-w-sm text-xs leading-5 text-[#3E4A63] dark:text-[#C5C9D0]">
         {description}
       </p>
       {action && <div className="mt-4">{action}</div>}
@@ -135,7 +171,7 @@ export function ErrorNotice({ message, onRetry }: { message: string; onRetry?: (
         <button
           type="button"
           onClick={onRetry}
-          className="rounded-sm border border-[#F0B4AE] bg-white px-2.5 py-1 text-xs font-semibold text-[#BA1A1A] transition-colors hover:bg-[#FFF5F4] dark:border-[#7A272E] dark:bg-[#18264A] dark:text-[#FFB4AB] dark:hover:bg-[#20315C]"
+          className="rounded-sm border border-[#F0B4AE] bg-white px-2.5 py-1 text-xs font-semibold text-[#BA1A1A] transition-colors hover:bg-[#FFF5F4] dark:border-[#7A272E] dark:bg-[#1C1E22] dark:text-[#FFB4AB] dark:hover:bg-[#24272D]"
         >
           Retry
         </button>
@@ -146,7 +182,7 @@ export function ErrorNotice({ message, onRetry }: { message: string; onRetry?: (
 
 export function Loading({ label = 'Loading…' }: { label?: string }) {
   return (
-    <div className="flex items-center gap-2.5 py-12 text-[13px] text-[#3E4A63] dark:text-[#C7CEDE]">
+    <div className="flex items-center gap-2.5 py-12 text-[13px] text-[#3E4A63] dark:text-[#C5C9D0]">
       <LoaderCircle size={16} strokeWidth={1.5} className="animate-spin text-[#7B5902] dark:text-[#EEC067]" />
       <span>{label}</span>
     </div>
@@ -314,7 +350,7 @@ export function SegmentedTabs<T extends string>({
       aria-label={ariaLabel}
       data-testid={testId}
       className={cn(
-        'relative inline-flex items-center gap-0.5 rounded border border-[#D4CCBC] bg-[#F6F2EA] p-1 dark:border-[#293961] dark:bg-[#131F40]',
+        'relative inline-flex items-center gap-0.5 rounded border border-[#D4CCBC] bg-[#F6F2EA] p-1 dark:border-[#2C3038] dark:bg-[#181A1E]',
         className,
       )}
     >
@@ -343,9 +379,9 @@ export function SegmentedTabs<T extends string>({
               'relative z-10 inline-flex items-center gap-1.5 rounded-sm px-2.5 py-1 text-xs font-semibold transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7B5902]/40 dark:focus-visible:ring-[#EEC067]/45',
               active
                 ? pill.ready
-                  ? 'text-[#FAF7F2] dark:text-[#0B132B]'
-                  : 'bg-[#14213D] text-[#FAF7F2] dark:bg-[#FAF7F2] dark:text-[#0B132B]'
-                : 'text-[#3E4A63] hover:text-[#14213D] dark:text-[#C7CEDE] dark:hover:text-[#FAF7F2]',
+                  ? 'text-[#FAF7F2] dark:text-[#0E0F11]'
+                  : 'bg-[#14213D] text-[#FAF7F2] dark:bg-[#FAF7F2] dark:text-[#0E0F11]'
+                : 'text-[#3E4A63] hover:text-[#14213D] dark:text-[#C5C9D0] dark:hover:text-[#FAF7F2]',
             )}
           >
             {item.icon}
@@ -366,7 +402,7 @@ export function DashboardSkeleton() {
       data-testid="dashboard-skeleton"
       aria-busy="true"
       aria-label="Loading dashboard content"
-      className="space-y-4 rounded-md border border-[#D4CCBC] bg-[#F6F2EA]/80 p-4 transition-opacity duration-skeleton-handoff ease-skeleton-handoff dark:border-[#293961] dark:bg-[#0F1833]/90"
+      className="space-y-4 rounded-md border border-[#D4CCBC] bg-[#F6F2EA]/80 p-4 transition-opacity duration-skeleton-handoff ease-skeleton-handoff dark:border-[#2C3038] dark:bg-[#141619]/90"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-2">
@@ -380,7 +416,7 @@ export function DashboardSkeleton() {
       </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {[0, 1, 2, 3].map(i => (
-          <div key={i} className="rounded-md border border-[#D4CCBC] bg-white p-4 dark:border-[#293961] dark:bg-[#18264A]">
+          <div key={i} className="rounded-md border border-[#D4CCBC] bg-white p-4 dark:border-[#2C3038] dark:bg-[#1C1E22]">
             <div className="skeleton-shimmer h-3 w-24 rounded-sm" />
             <div className="skeleton-shimmer mt-3 h-7 w-32 rounded-sm" />
             <div className="skeleton-shimmer mt-2 h-3 w-20 rounded-sm" />
@@ -388,11 +424,11 @@ export function DashboardSkeleton() {
         ))}
       </div>
       <div className="grid grid-cols-12 gap-3.5">
-        <div className="col-span-12 rounded-md border border-[#D4CCBC] bg-white p-4 lg:col-span-6 dark:border-[#293961] dark:bg-[#18264A]">
+        <div className="col-span-12 rounded-md border border-[#D4CCBC] bg-white p-4 lg:col-span-6 dark:border-[#2C3038] dark:bg-[#1C1E22]">
           <div className="skeleton-shimmer h-4 w-40 rounded-sm" />
           <div className="skeleton-shimmer mt-4 h-[220px] w-full rounded" />
         </div>
-        <div className="col-span-12 rounded-md border border-[#D4CCBC] bg-white p-4 lg:col-span-6 dark:border-[#293961] dark:bg-[#18264A]">
+        <div className="col-span-12 rounded-md border border-[#D4CCBC] bg-white p-4 lg:col-span-6 dark:border-[#2C3038] dark:bg-[#1C1E22]">
           <div className="skeleton-shimmer h-4 w-44 rounded-sm" />
           <div className="skeleton-shimmer mt-4 h-[220px] w-full rounded" />
         </div>

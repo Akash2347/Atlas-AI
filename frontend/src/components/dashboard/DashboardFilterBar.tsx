@@ -123,10 +123,10 @@ export default function DashboardFilterBar({ filters, refreshing, onFilterChange
     <div
       ref={barRef}
       data-testid="dashboard-filter-bar"
-      className="flex flex-col gap-2 rounded-lg border border-[#D4CCBC] bg-[#FCF9F4] px-3 py-2.5 text-xs dark:border-[#293961] dark:bg-[#0F1833]"
+      className="flex flex-col gap-2 rounded-lg border border-[#D4CCBC] bg-[#FCF9F4] px-3 py-2.5 text-xs dark:border-[#2C3038] dark:bg-[#141619]"
     >
       <div className="flex flex-wrap items-center gap-2">
-        <span className="inline-flex items-center gap-1.5 font-semibold text-[#3E4A63] dark:text-[#C7CEDE]">
+        <span className="inline-flex items-center gap-1.5 font-semibold text-[#3E4A63] dark:text-[#C5C9D0]">
           {refreshing ? (
             <LoaderCircle size={12} className="animate-spin text-[#14213D] dark:text-[#EEC067]" />
           ) : (
@@ -139,15 +139,15 @@ export default function DashboardFilterBar({ filters, refreshing, onFilterChange
           if (f.filter_type === 'date_range') {
             const val = (typeof f.value === 'object' && f.value !== null && !Array.isArray(f.value) ? f.value : {}) as { from?: string; to?: string };
             return (
-              <div key={f.id} className="inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-[#D4CCBC] bg-white px-2 py-1 dark:border-[#293961] dark:bg-[#18264A]">
+              <div key={f.id} className="inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-[#D4CCBC] bg-white px-2 py-1 dark:border-[#2C3038] dark:bg-[#1C1E22]">
                 <Calendar size={12} className="text-[#14213D] dark:text-[#EEC067]" />
-                <span className="font-medium text-[#3B4D48] dark:text-[#C7CEDE]">{f.label}:</span>
+                <span className="font-medium text-[#3B4D48] dark:text-[#C5C9D0]">{f.label}:</span>
                 <input
                   type="date"
                   aria-label={`${f.label} start date`}
                   value={val.from ?? ''}
                   onChange={e => handleDateChange(f, 'from', e.target.value)}
-                  className="rounded border border-[#D4CCBC] bg-transparent px-1 py-0.5 text-[11px] dark:border-[#3B4F82] dark:text-[#FAF7F2]"
+                  className="rounded border border-[#D4CCBC] bg-transparent px-1 py-0.5 text-[11px] dark:border-[#3C424D] dark:text-[#FAF7F2]"
                 />
                 <span className="text-[#6E778C]">to</span>
                 <input
@@ -155,7 +155,7 @@ export default function DashboardFilterBar({ filters, refreshing, onFilterChange
                   aria-label={`${f.label} end date`}
                   value={val.to ?? ''}
                   onChange={e => handleDateChange(f, 'to', e.target.value)}
-                  className="rounded border border-[#D4CCBC] bg-transparent px-1 py-0.5 text-[11px] dark:border-[#3B4F82] dark:text-[#FAF7F2]"
+                  className="rounded border border-[#D4CCBC] bg-transparent px-1 py-0.5 text-[11px] dark:border-[#3C424D] dark:text-[#FAF7F2]"
                 />
               </div>
             );
@@ -179,8 +179,8 @@ export default function DashboardFilterBar({ filters, refreshing, onFilterChange
                   aria-expanded={isOpen}
                   className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors ${
                     selectedList.length > 0
-                      ? 'border-[#B6C6F2] bg-[#D9E2FF] text-[#1E3159] dark:border-[#2E457D] dark:bg-[#1E2F5A] dark:text-[#EEC067]'
-                      : 'border-[#D4CCBC] bg-white text-[#14213D] hover:border-[#B8AF9D] dark:border-[#293961] dark:bg-[#18264A] dark:text-[#FAF7F2] dark:hover:border-[#3B4F82]'
+                      ? 'border-[#B6C6F2] bg-[#D9E2FF] text-[#1E3159] dark:border-[#454C59] dark:bg-[#262A32] dark:text-[#EEC067]'
+                      : 'border-[#D4CCBC] bg-white text-[#14213D] hover:border-[#B8AF9D] dark:border-[#2C3038] dark:bg-[#1C1E22] dark:text-[#FAF7F2] dark:hover:border-[#3C424D]'
                   }`}
                 >
                   <span>{f.label}:</span>
@@ -190,7 +190,7 @@ export default function DashboardFilterBar({ filters, refreshing, onFilterChange
                   <ChevronDown size={11} className="text-[#6E778C]" />
                 </button>
                 {isOpen && (
-                  <div className="absolute left-0 top-full z-40 mt-1 max-h-56 min-w-[180px] max-w-[260px] overflow-y-auto rounded-lg border border-[#D4CCBC] bg-white p-1.5 shadow-float dark:border-[#293961] dark:bg-[#18264A] dark:shadow-[0_12px_28px_rgba(0,0,0,0.55)]">
+                  <div className="absolute left-0 top-full z-40 mt-1 max-h-56 min-w-[180px] max-w-[260px] overflow-y-auto rounded-lg border border-[#D4CCBC] bg-white p-1.5 shadow-float dark:border-[#2C3038] dark:bg-[#1C1E22] dark:shadow-[0_12px_28px_rgba(0,0,0,0.55)]">
                     {options.map(opt => {
                       const checked = selectedList.includes(opt);
                       return (
@@ -198,7 +198,7 @@ export default function DashboardFilterBar({ filters, refreshing, onFilterChange
                           key={opt}
                           type="button"
                           onClick={() => toggleCategoryOption(f, opt)}
-                          className="flex w-full items-center justify-between rounded px-2 py-1 text-left text-[11px] text-[#3B4D48] hover:bg-[#F6F2EA] dark:text-[#C7CEDE] dark:hover:bg-[#20315C]"
+                          className="flex w-full items-center justify-between rounded px-2 py-1 text-left text-[11px] text-[#3B4D48] hover:bg-[#F6F2EA] dark:text-[#C5C9D0] dark:hover:bg-[#24272D]"
                         >
                           <span className="truncate">{opt}</span>
                           {checked && <Check size={12} className="shrink-0 text-[#14213D] dark:text-[#EEC067]" />}
@@ -209,7 +209,7 @@ export default function DashboardFilterBar({ filters, refreshing, onFilterChange
                       <button
                         type="button"
                         onClick={() => clearOne(f.id)}
-                        className="mt-1 w-full border-t border-[#D4CCBC] pt-1 text-center text-[11px] font-medium text-[#3E4A63] hover:text-[#14213D] dark:border-[#293961] dark:text-[#C7CEDE]"
+                        className="mt-1 w-full border-t border-[#D4CCBC] pt-1 text-center text-[11px] font-medium text-[#3E4A63] hover:text-[#14213D] dark:border-[#2C3038] dark:text-[#C5C9D0]"
                       >
                         Clear {f.label}
                       </button>
@@ -222,8 +222,8 @@ export default function DashboardFilterBar({ filters, refreshing, onFilterChange
 
           const strVal = typeof f.value === 'string' ? f.value : '';
           return (
-            <div key={f.id} className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4CCBC] bg-white px-2 py-1 dark:border-[#293961] dark:bg-[#18264A]">
-              <span className="font-medium text-[#3B4D48] dark:text-[#C7CEDE]">{f.label}:</span>
+            <div key={f.id} className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4CCBC] bg-white px-2 py-1 dark:border-[#2C3038] dark:bg-[#1C1E22]">
+              <span className="font-medium text-[#3B4D48] dark:text-[#C5C9D0]">{f.label}:</span>
               <input
                 type="text"
                 aria-label={`Filter by ${f.label}`}
@@ -241,7 +241,7 @@ export default function DashboardFilterBar({ filters, refreshing, onFilterChange
             type="button"
             onClick={resetAll}
             title="Reset all filters"
-            className="ml-auto inline-flex items-center gap-1 rounded-md border border-[#D4CCBC] bg-white px-2 py-1 text-[11px] font-medium text-[#3E4A63] hover:bg-[#F6F2EA] dark:border-[#293961] dark:bg-[#18264A] dark:text-[#C7CEDE]"
+            className="ml-auto inline-flex items-center gap-1 rounded-md border border-[#D4CCBC] bg-white px-2 py-1 text-[11px] font-medium text-[#3E4A63] hover:bg-[#F6F2EA] dark:border-[#2C3038] dark:bg-[#1C1E22] dark:text-[#C5C9D0]"
           >
             <RotateCcw size={11} />
             Reset all
@@ -255,8 +255,8 @@ export default function DashboardFilterBar({ filters, refreshing, onFilterChange
 
       {/* Applied Filter Chips (update immediately) */}
       {applied.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5 border-t border-[#D4CCBC] pt-1.5 text-[11px] dark:border-[#293961]">
-          <span className="text-[#3E4A63] dark:text-[#C7CEDE]">Applied:</span>
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-[#D4CCBC] pt-1.5 text-[11px] dark:border-[#2C3038]">
+          <span className="text-[#3E4A63] dark:text-[#C5C9D0]">Applied:</span>
           {applied.map(f => (
             <span
               key={f.id}

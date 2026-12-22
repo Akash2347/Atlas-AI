@@ -189,11 +189,11 @@ export default function Layout({
               : 5;
 
   const renderSidebarContent = (collapsed: boolean) => (
-    <div className="flex h-full flex-col bg-[#F6F2EA] dark:bg-[#0F1833]">
+    <div className="flex h-full flex-col bg-[#F6F2EA] dark:bg-[#141619]">
       {/* Brand Header */}
       <div
         className={cn(
-          'flex h-14 shrink-0 items-center border-b border-[#D4CCBC] dark:border-[#293961]',
+          'flex h-14 shrink-0 items-center border-b border-[#D4CCBC] dark:border-[#2C3038]',
           collapsed ? 'justify-center px-2' : 'justify-between px-4',
         )}
       >
@@ -201,17 +201,17 @@ export default function Layout({
           type="button"
           onClick={() => navigate('overview')}
           className="flex min-w-0 items-center gap-2.5 text-left"
-          title="Atlas AI — Dashboard"
+          title="Atlas — Dashboard"
         >
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-[#14213D] text-[#FAF7F2] dark:bg-[#FAF7F2] dark:text-[#0B132B]">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-[#14213D] text-[#FAF7F2] dark:bg-[#FAF7F2] dark:text-[#0E0F11]">
             <Layers size={16} strokeWidth={2} />
           </div>
           {!collapsed && (
             <div className="min-w-0">
               <div className="truncate font-display text-[16px] font-bold tracking-[-0.015em] text-[#14213D] dark:text-[#FAF7F2]">
-                Atlas AI
+                Atlas
               </div>
-              <div className="truncate text-[11px] font-medium text-[#3E4A63] dark:text-[#C7CEDE]">
+              <div className="truncate text-[11px] font-medium text-[#3E4A63] dark:text-[#C5C9D0]">
                 Data analyst
               </div>
             </div>
@@ -236,7 +236,7 @@ export default function Layout({
           onClick={newChat}
           title="New analysis"
           className={cn(
-            'flex h-9 w-full items-center justify-center gap-2 rounded-full bg-[#14213D] text-[13px] font-semibold text-[#FAF7F2] transition-all duration-state-change ease-state-change hover:bg-[#1E3159] active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7B5902]/45 dark:bg-[#FAF7F2] dark:text-[#0B132B] dark:hover:bg-[#EDE7DC] dark:focus-visible:ring-[#EEC067]/50',
+            'flex h-9 w-full items-center justify-center gap-2 rounded-full bg-[#14213D] text-[13px] font-semibold text-[#FAF7F2] transition-all duration-state-change ease-state-change hover:bg-[#1E3159] active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7B5902]/45 dark:bg-[#FAF7F2] dark:text-[#0E0F11] dark:hover:bg-[#EDE7DC] dark:focus-visible:ring-[#EEC067]/50',
             collapsed ? 'px-0' : 'px-3.5',
           )}
         >
@@ -252,7 +252,7 @@ export default function Layout({
           <div
             aria-hidden="true"
             data-testid="sidebar-nav-pill"
-            className="pointer-events-none absolute left-0 right-0 h-9 rounded border border-[#D4CCBC] bg-white shadow-xs transition-transform duration-tab-pill-glide ease-tab-pill-glide dark:border-[#293961] dark:bg-[#20315C] dark:shadow-none"
+            className="pointer-events-none absolute left-0 right-0 h-9 rounded border border-[#D4CCBC] bg-white shadow-xs transition-transform duration-tab-pill-glide ease-tab-pill-glide dark:border-[#2C3038] dark:bg-[#24272D] dark:shadow-none"
             style={{ transform: `translateY(${activeNavIndex * 38}px)` }}
           />
           <button
@@ -298,7 +298,7 @@ export default function Layout({
                           'rounded-full px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums',
                           key === 'sources'
                             ? 'bg-[#F7E6C4] text-[#412D00] dark:bg-[#3B2B08] dark:text-[#FFDEA4]'
-                            : 'bg-[#E6DFD0] text-[#3E4A63] dark:bg-[#18264A] dark:text-[#C7CEDE]',
+                            : 'bg-[#E6DFD0] text-[#3E4A63] dark:bg-[#1C1E22] dark:text-[#C5C9D0]',
                         )}
                       >
                         {badgeCount}
@@ -313,9 +313,9 @@ export default function Layout({
 
         {/* Recent Chats */}
         {!collapsed && (
-          <div className="border-t border-[#D4CCBC] pt-3 dark:border-[#293961]">
+          <div className="border-t border-[#D4CCBC] pt-3 dark:border-[#2C3038]">
             <div className="mb-2 flex items-center justify-between px-2.5">
-              <span className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[#3E4A63] dark:text-[#C7CEDE]">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[#3E4A63] dark:text-[#C5C9D0]">
                 Recent chats
               </span>
               {chats.length > 6 && (
@@ -329,7 +329,7 @@ export default function Layout({
               )}
             </div>
             {!chats.length ? (
-              <p className="px-2.5 py-1.5 text-xs text-[#6E778C] dark:text-[#8C98B5]">
+              <p className="px-2.5 py-1.5 text-xs text-[#6E778C] dark:text-[#8B919E]">
                 No conversations yet
               </p>
             ) : (
@@ -340,19 +340,32 @@ export default function Layout({
                     return (
                       <form
                         key={chat.id}
+                        noValidate
                         onSubmit={e => {
                           e.preventDefault();
+                          if (!editingTitle.trim()) return;
                           void submitRename(chat.id);
                         }}
                         className="px-2 py-1"
                       >
                         <input
                           autoFocus
+                          aria-label="Rename conversation"
+                          aria-invalid={!editingTitle.trim() ? true : undefined}
                           value={editingTitle}
                           onChange={e => setEditingTitle(e.target.value)}
                           onBlur={() => void submitRename(chat.id)}
-                          className="w-full rounded-sm border border-[#7B5902] bg-white px-2 py-1 text-xs text-[#14213D] dark:border-[#EEC067] dark:bg-[#131F40] dark:text-[#FAF7F2]"
+                          className={`w-full rounded-sm border bg-white px-2 py-1 text-xs text-[#14213D] dark:bg-[#181A1E] dark:text-[#FAF7F2] ${
+                            !editingTitle.trim()
+                              ? 'border-[#BA1A1A] dark:border-[#FFB4AB]'
+                              : 'border-[#7B5902] dark:border-[#EEC067]'
+                          }`}
                         />
+                        {!editingTitle.trim() && (
+                          <p role="alert" className="mt-0.5 text-[10.5px] font-medium text-[#BA1A1A] dark:text-[#FFB4AB]">
+                            Title cannot be empty.
+                          </p>
+                        )}
                       </form>
                     );
                   }
@@ -362,8 +375,8 @@ export default function Layout({
                         className={cn(
                           'group flex h-8 items-center rounded pr-1 transition-colors duration-state-change',
                           isCurrent
-                            ? 'bg-[#D9E2FF] font-semibold text-[#0D1B36] dark:bg-[#1E2F5A] dark:text-[#EDF0FF]'
-                            : 'text-[#3E4A63] hover:bg-[#EFE9DD] hover:text-[#14213D] dark:text-[#C7CEDE] dark:hover:bg-[#18264A] dark:hover:text-[#FAF7F2]',
+                            ? 'bg-[#D9E2FF] font-semibold text-[#0D1B36] dark:bg-[#262A32] dark:text-[#EDF0FF]'
+                            : 'text-[#3E4A63] hover:bg-[#EFE9DD] hover:text-[#14213D] dark:text-[#C5C9D0] dark:hover:bg-[#1C1E22] dark:hover:text-[#FAF7F2]',
                         )}
                       >
                         <button
@@ -381,7 +394,7 @@ export default function Layout({
                               'shrink-0',
                               isCurrent
                                 ? 'text-[#14213D] dark:text-[#EEC067]'
-                                : 'text-[#6E778C] dark:text-[#8C98B5]',
+                                : 'text-[#6E778C] dark:text-[#8B919E]',
                             )}
                           />
                           <span className="min-w-0 flex-1 truncate">{chat.title}</span>
@@ -394,7 +407,7 @@ export default function Layout({
                           }}
                           title="Rename chat"
                           aria-label={`Rename ${chat.title}`}
-                          className="rounded-full p-1 text-[#6E778C] opacity-0 transition-opacity hover:text-[#14213D] group-hover:opacity-100 dark:text-[#8C98B5] dark:hover:text-[#FAF7F2]"
+                          className="rounded-full p-1 text-[#6E778C] opacity-0 transition-opacity hover:text-[#14213D] group-hover:opacity-100 dark:text-[#8B919E] dark:hover:text-[#FAF7F2]"
                         >
                           <Edit3 size={12} strokeWidth={1.5} />
                         </button>
@@ -410,7 +423,7 @@ export default function Layout({
                           }
                           title="Delete chat"
                           aria-label={`Delete ${chat.title}`}
-                          className="rounded-full p-1 text-[#6E778C] opacity-0 transition-opacity hover:text-[#BA1A1A] group-hover:opacity-100 disabled:opacity-40 dark:text-[#8C98B5] dark:hover:text-[#FFB4AB]"
+                          className="rounded-full p-1 text-[#6E778C] opacity-0 transition-opacity hover:text-[#BA1A1A] group-hover:opacity-100 disabled:opacity-40 dark:text-[#8B919E] dark:hover:text-[#FFB4AB]"
                         >
                           <Trash2 size={12} strokeWidth={1.5} />
                         </button>
@@ -424,10 +437,10 @@ export default function Layout({
         )}
 
         {/* Connected Sources */}
-        <div className="border-t border-[#D4CCBC] pt-3 dark:border-[#293961]">
+        <div className="border-t border-[#D4CCBC] pt-3 dark:border-[#2C3038]">
           {!collapsed && (
             <div className="mb-2 flex items-center justify-between px-2.5">
-              <span className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[#3E4A63] dark:text-[#C7CEDE]">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[#3E4A63] dark:text-[#C5C9D0]">
                 Data sources
               </span>
               <button
@@ -444,7 +457,7 @@ export default function Layout({
               <button
                 type="button"
                 onClick={() => navigate('sources')}
-                className="flex w-full items-center gap-2 rounded-full border border-dashed border-[#D4CCBC] bg-white px-3 py-1.5 text-left text-xs text-[#3E4A63] transition-colors hover:border-[#7B5902] hover:text-[#7B5902] dark:border-[#293961] dark:bg-[#131F40] dark:text-[#C7CEDE] dark:hover:border-[#EEC067] dark:hover:text-[#EEC067]"
+                className="flex w-full items-center gap-2 rounded-full border border-dashed border-[#D4CCBC] bg-white px-3 py-1.5 text-left text-xs text-[#3E4A63] transition-colors hover:border-[#7B5902] hover:text-[#7B5902] dark:border-[#2C3038] dark:bg-[#181A1E] dark:text-[#C5C9D0] dark:hover:border-[#EEC067] dark:hover:text-[#EEC067]"
               >
                 <Plus size={14} strokeWidth={1.5} />
                 <span>Connect source</span>
@@ -468,8 +481,8 @@ export default function Layout({
                       'flex h-8 w-full items-center gap-2 rounded px-2.5 text-left text-xs transition-colors duration-state-change',
                       collapsed && 'justify-center px-2',
                       isSelected
-                        ? 'bg-[#D9E2FF] font-semibold text-[#0D1B36] dark:bg-[#1E2F5A] dark:text-[#EDF0FF]'
-                        : 'bg-[#EFE9DD]/70 text-[#14213D] hover:bg-[#E6DFD0] dark:bg-[#18264A] dark:text-[#FAF7F2] dark:hover:bg-[#20315C]',
+                        ? 'bg-[#D9E2FF] font-semibold text-[#0D1B36] dark:bg-[#262A32] dark:text-[#EDF0FF]'
+                        : 'bg-[#EFE9DD]/70 text-[#14213D] hover:bg-[#E6DFD0] dark:bg-[#1C1E22] dark:text-[#FAF7F2] dark:hover:bg-[#24272D]',
                     )}
                   >
                     <span className="relative flex shrink-0 items-center">
@@ -478,12 +491,12 @@ export default function Layout({
                       ) : (
                         <Database size={14} strokeWidth={1.6} />
                       )}
-                      <span className="absolute -bottom-0.5 -right-0.5 h-1.5 w-1.5 rounded-full bg-[#166534] ring-1 ring-[#F6F2EA] dark:bg-[#4ADE80] dark:ring-[#0F1833]" />
+                      <span className="absolute -bottom-0.5 -right-0.5 h-1.5 w-1.5 rounded-full bg-[#166534] ring-1 ring-[#F6F2EA] dark:bg-[#4ADE80] dark:ring-[#141619]" />
                     </span>
                     {!collapsed && (
                       <>
                         <span className="min-w-0 flex-1 truncate">{source.label}</span>
-                        <span className="font-mono text-[10px] text-[#3E4A63] dark:text-[#C7CEDE]">
+                        <span className="font-mono text-[10px] text-[#3E4A63] dark:text-[#C5C9D0]">
                           {isFile ? 'sheet' : source.kind}
                         </span>
                       </>
@@ -498,20 +511,20 @@ export default function Layout({
 
       {/* Bottom User Profile & Origin-Aware Dropdown */}
       <div
-        className="relative shrink-0 border-t border-[#D4CCBC] p-2.5 dark:border-[#293961]"
+        className="relative shrink-0 border-t border-[#D4CCBC] p-2.5 dark:border-[#2C3038]"
         ref={profileMenuRef}
       >
         <button
           type="button"
           onClick={() => setProfileOpen(v => !v)}
           className={cn(
-            'flex w-full items-center gap-2.5 rounded-full p-1.5 text-left transition-colors duration-state-change hover:bg-[#EFE9DD] dark:hover:bg-[#18264A]',
+            'flex w-full items-center gap-2.5 rounded-full p-1.5 text-left transition-colors duration-state-change hover:bg-[#EFE9DD] dark:hover:bg-[#1C1E22]',
             collapsed && 'justify-center',
           )}
           aria-expanded={profileOpen}
           aria-label="User account menu"
         >
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#14213D] text-xs font-semibold text-[#FAF7F2] dark:bg-[#FAF7F2] dark:text-[#0B132B]">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#14213D] text-xs font-semibold text-[#FAF7F2] dark:bg-[#FAF7F2] dark:text-[#0E0F11]">
             {initials(user.name)}
           </div>
           {!collapsed && (
@@ -520,11 +533,11 @@ export default function Layout({
                 <p className="truncate text-xs font-semibold text-[#14213D] dark:text-[#FAF7F2]">
                   {user.name}
                 </p>
-                <p className="truncate text-[11px] text-[#3E4A63] dark:text-[#C7CEDE]">
+                <p className="truncate text-[11px] text-[#3E4A63] dark:text-[#C5C9D0]">
                   {user.email}
                 </p>
               </div>
-              <ChevronDown size={14} strokeWidth={1.5} className="mr-1 shrink-0 text-[#6E778C] dark:text-[#8C98B5]" />
+              <ChevronDown size={14} strokeWidth={1.5} className="mr-1 shrink-0 text-[#6E778C] dark:text-[#8B919E]" />
             </>
           )}
         </button>
@@ -532,13 +545,13 @@ export default function Layout({
         <div
           data-open={profileOpen ? 'true' : 'false'}
           style={{ transformOrigin: 'bottom left' }}
-          className="origin-menu absolute bottom-[calc(100%+6px)] left-2.5 right-2.5 z-50 min-w-[216px] rounded-md border border-[#D4CCBC] bg-white p-1.5 shadow-float dark:border-[#293961] dark:bg-[#18264A] dark:shadow-[0_12px_28px_rgba(8,14,33,0.65)]"
+          className="origin-menu absolute bottom-[calc(100%+6px)] left-2.5 right-2.5 z-50 min-w-[216px] rounded-md border border-[#D4CCBC] bg-white p-1.5 shadow-float dark:border-[#2C3038] dark:bg-[#1C1E22] dark:shadow-[0_12px_28px_rgba(8,14,33,0.65)]"
         >
-          <div className="border-b border-[#D4CCBC] px-3 py-2 dark:border-[#293961]">
+          <div className="border-b border-[#D4CCBC] px-3 py-2 dark:border-[#2C3038]">
             <p className="truncate text-xs font-semibold text-[#14213D] dark:text-[#FAF7F2]">
               {user.name}
             </p>
-            <p className="truncate text-[11px] text-[#3E4A63] dark:text-[#C7CEDE]">{user.email}</p>
+            <p className="truncate text-[11px] text-[#3E4A63] dark:text-[#C5C9D0]">{user.email}</p>
           </div>
           <div className="py-1">
             <button
@@ -547,9 +560,9 @@ export default function Layout({
                 setProfileOpen(false);
                 navigate('settings');
               }}
-              className="flex w-full items-center gap-2 rounded px-3 py-1.5 text-xs font-medium text-[#14213D] transition-colors hover:bg-[#F6F2EA] dark:text-[#FAF7F2] dark:hover:bg-[#20315C]"
+              className="flex w-full items-center gap-2 rounded px-3 py-1.5 text-xs font-medium text-[#14213D] transition-colors hover:bg-[#F6F2EA] dark:text-[#FAF7F2] dark:hover:bg-[#24272D]"
             >
-              <SettingsIcon size={14} strokeWidth={1.5} className="text-[#3E4A63] dark:text-[#C7CEDE]" />
+              <SettingsIcon size={14} strokeWidth={1.5} className="text-[#3E4A63] dark:text-[#C5C9D0]" />
               Settings
             </button>
             <button
@@ -558,13 +571,13 @@ export default function Layout({
                 setProfileOpen(false);
                 navigate('email');
               }}
-              className="flex w-full items-center gap-2 rounded px-3 py-1.5 text-xs font-medium text-[#14213D] transition-colors hover:bg-[#F6F2EA] dark:text-[#FAF7F2] dark:hover:bg-[#20315C]"
+              className="flex w-full items-center gap-2 rounded px-3 py-1.5 text-xs font-medium text-[#14213D] transition-colors hover:bg-[#F6F2EA] dark:text-[#FAF7F2] dark:hover:bg-[#24272D]"
             >
-              <Mail size={14} strokeWidth={1.5} className="text-[#3E4A63] dark:text-[#C7CEDE]" />
+              <Mail size={14} strokeWidth={1.5} className="text-[#3E4A63] dark:text-[#C5C9D0]" />
               Email reports
             </button>
           </div>
-          <div className="border-t border-[#D4CCBC] pt-1 dark:border-[#293961]">
+          <div className="border-t border-[#D4CCBC] pt-1 dark:border-[#2C3038]">
             <button
               type="button"
               onClick={() => {
@@ -591,14 +604,14 @@ export default function Layout({
       className={
         hideShell
           ? 'flex min-h-screen w-full'
-          : 'flex min-h-screen bg-[#FCF9F4] text-[#14213D] transition-colors duration-150 dark:bg-[#0B132B] dark:text-[#FAF7F2]'
+          : 'flex min-h-screen bg-[#FCF9F4] text-[#14213D] transition-colors duration-150 dark:bg-[#0E0F11] dark:text-[#FAF7F2]'
       }
     >
       {/* Desktop Left Sidebar */}
       {!hideShell && (
         <aside
           className={cn(
-            'sticky top-0 hidden h-screen shrink-0 border-r border-[#D4CCBC] bg-[#F6F2EA] transition-[width] duration-tab-pill-glide ease-tab-pill-glide dark:border-[#293961] dark:bg-[#0F1833] lg:block',
+            'sticky top-0 hidden h-screen shrink-0 border-r border-[#D4CCBC] bg-[#F6F2EA] transition-[width] duration-tab-pill-glide ease-tab-pill-glide dark:border-[#2C3038] dark:bg-[#141619] lg:block',
             sidebarCollapsed ? 'w-[64px]' : 'w-[256px]',
           )}
         >
@@ -615,7 +628,7 @@ export default function Layout({
             onClick={() => setMobile(false)}
             className="absolute inset-0 bg-[#14213D]/40 transition-opacity duration-skeleton-handoff dark:bg-[#080E21]/70"
           />
-          <aside className="relative h-full w-[264px] border-r border-[#D4CCBC] bg-[#F6F2EA] shadow-float dark:border-[#293961] dark:bg-[#0F1833]">
+          <aside className="relative h-full w-[264px] border-r border-[#D4CCBC] bg-[#F6F2EA] shadow-float dark:border-[#2C3038] dark:bg-[#141619]">
             {renderSidebarContent(false)}
           </aside>
         </div>
@@ -625,7 +638,7 @@ export default function Layout({
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Top Navigation Bar — navigation & global utilities only */}
         {!hideShell && (
-          <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-[#D4CCBC] bg-[#FCF9F4]/95 px-4 backdrop-blur-xs transition-colors duration-150 dark:border-[#293961] dark:bg-[#0F1833]/95 lg:px-6">
+          <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-[#D4CCBC] bg-[#FCF9F4]/95 px-4 backdrop-blur-xs transition-colors duration-150 dark:border-[#2C3038] dark:bg-[#141619]/95 lg:px-6">
             {/* Left: Sidebar Toggle + Breadcrumbs */}
             <div className="flex min-w-0 items-center gap-2">
               <button
@@ -654,16 +667,16 @@ export default function Layout({
                 <button
                   type="button"
                   onClick={() => navigate('overview')}
-                  className="font-semibold text-[#3E4A63] transition-colors hover:text-[#14213D] dark:text-[#C7CEDE] dark:hover:text-[#FAF7F2]"
+                  className="font-semibold text-[#3E4A63] transition-colors hover:text-[#14213D] dark:text-[#C5C9D0] dark:hover:text-[#FAF7F2]"
                 >
-                  Atlas AI
+                  Atlas
                 </button>
-                <ChevronRight size={13} strokeWidth={1.5} className="shrink-0 text-[#B8AF9D] dark:text-[#3B4F82]" />
+                <ChevronRight size={13} strokeWidth={1.5} className="shrink-0 text-[#B8AF9D] dark:text-[#3C424D]" />
                 <span
                   className={cn(
                     'truncate font-semibold',
                     page === 'chat' && currentChat
-                      ? 'text-[#3E4A63] dark:text-[#C7CEDE]'
+                      ? 'text-[#3E4A63] dark:text-[#C5C9D0]'
                       : 'text-[#14213D] dark:text-[#FAF7F2]',
                   )}
                 >
@@ -671,7 +684,7 @@ export default function Layout({
                 </span>
                 {page === 'chat' && (
                   <>
-                    <ChevronRight size={13} strokeWidth={1.5} className="shrink-0 text-[#B8AF9D] dark:text-[#3B4F82]" />
+                    <ChevronRight size={13} strokeWidth={1.5} className="shrink-0 text-[#B8AF9D] dark:text-[#3C424D]" />
                     <span className="max-w-[180px] truncate font-semibold text-[#14213D] dark:text-[#FAF7F2] sm:max-w-[260px]">
                       {currentChat ? currentChat.title : 'New analysis'}
                     </span>
@@ -704,7 +717,7 @@ export default function Layout({
                   aria-label="Workspace notifications"
                   aria-expanded={notifOpen}
                   title="Workspace status"
-                  className="icon-button relative border border-transparent hover:border-[#D4CCBC] dark:hover:border-[#293961]"
+                  className="icon-button relative border border-transparent hover:border-[#D4CCBC] dark:hover:border-[#2C3038]"
                 >
                   <Bell size={16} strokeWidth={1.6} />
                   {(chatGenerating || schemaErrorsCount > 0) && (
@@ -721,7 +734,7 @@ export default function Layout({
                 <div
                   data-open={notifOpen ? 'true' : 'false'}
                   style={{ transformOrigin: 'top right' }}
-                  className="origin-menu absolute right-0 top-[calc(100%+6px)] z-50 w-72 rounded-md border border-[#D4CCBC] bg-white p-3 shadow-float dark:border-[#293961] dark:bg-[#18264A] dark:shadow-[0_12px_28px_rgba(8,14,33,0.65)]"
+                  className="origin-menu absolute right-0 top-[calc(100%+6px)] z-50 w-72 rounded-md border border-[#D4CCBC] bg-white p-3 shadow-float dark:border-[#2C3038] dark:bg-[#1C1E22] dark:shadow-[0_12px_28px_rgba(8,14,33,0.65)]"
                 >
                   <div className="mb-2.5 flex items-center justify-between">
                     <span className="text-xs font-semibold text-[#14213D] dark:text-[#FAF7F2]">
@@ -730,20 +743,20 @@ export default function Layout({
                     <Badge tone="good">Online</Badge>
                   </div>
                   <div className="space-y-2 text-xs">
-                    <div className="rounded border border-[#D4CCBC] bg-[#F6F2EA] p-2.5 dark:border-[#293961] dark:bg-[#131F40]">
+                    <div className="rounded border border-[#D4CCBC] bg-[#F6F2EA] p-2.5 dark:border-[#2C3038] dark:bg-[#181A1E]">
                       <div className="font-semibold text-[#14213D] dark:text-[#FAF7F2]">
                         Connected data sources
                       </div>
-                      <p className="mt-0.5 text-[11px] tabular-nums text-[#3E4A63] dark:text-[#C7CEDE]">
+                      <p className="mt-0.5 text-[11px] tabular-nums text-[#3E4A63] dark:text-[#C5C9D0]">
                         {overview?.connected_databases ?? 0} SQL databases ·{' '}
                         {overview?.loaded_sheets ?? 0} spreadsheet sheets ready
                       </p>
                     </div>
-                    <div className="rounded border border-[#D4CCBC] bg-[#F6F2EA] p-2.5 dark:border-[#293961] dark:bg-[#131F40]">
+                    <div className="rounded border border-[#D4CCBC] bg-[#F6F2EA] p-2.5 dark:border-[#2C3038] dark:bg-[#181A1E]">
                       <div className="font-semibold text-[#14213D] dark:text-[#FAF7F2]">
                         Verified query engine
                       </div>
-                      <p className="mt-0.5 text-[11px] text-[#3E4A63] dark:text-[#C7CEDE]">
+                      <p className="mt-0.5 text-[11px] text-[#3E4A63] dark:text-[#C5C9D0]">
                         Read-only SQL validation and grounded interpretation active
                       </p>
                     </div>
@@ -757,7 +770,7 @@ export default function Layout({
                 onClick={() => navigate('settings')}
                 title={`${user.name} — Settings`}
                 aria-label={`${user.name} — Settings`}
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-[#14213D] text-xs font-semibold text-[#FAF7F2] transition-transform duration-state-change hover:opacity-90 active:scale-95 dark:bg-[#FAF7F2] dark:text-[#0B132B]"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-[#14213D] text-xs font-semibold text-[#FAF7F2] transition-transform duration-state-change hover:opacity-90 active:scale-95 dark:bg-[#FAF7F2] dark:text-[#0E0F11]"
               >
                 {initials(user.name)}
               </button>

@@ -171,7 +171,7 @@ export default function ChatComposer({
           aria-label="Suggested follow-up questions"
           className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scroll-smooth [scrollbar-width:thin]"
         >
-          <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-[#3E4A63] dark:text-[#C7CEDE]">
+          <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-[#3E4A63] dark:text-[#C5C9D0]">
             <CornerDownRight size={12} strokeWidth={1.6} className="text-[#7B5902] dark:text-[#EEC067]" />
             Follow-ups
           </span>
@@ -181,7 +181,7 @@ export default function ChatComposer({
               type="button"
               onClick={() => onSend(suggestion)}
               title={suggestion}
-              className="max-w-[340px] shrink-0 truncate rounded-full border border-[#D4CCBC] bg-white px-2.5 py-0.5 text-[11.5px] font-semibold text-[#14213D] shadow-2xs transition-colors duration-state-change hover:border-[#7B5902] hover:bg-[#F7E6C4] hover:text-[#412D00] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7B5902]/35 dark:border-[#293961] dark:bg-[#18264A] dark:text-[#FAF7F2] dark:shadow-none dark:hover:border-[#EEC067]/70 dark:hover:bg-[#3B2B08] dark:hover:text-[#FFDEA4] sm:max-w-[440px]"
+              className="max-w-[340px] shrink-0 truncate rounded-full border border-[#D4CCBC] bg-white px-2.5 py-0.5 text-[11.5px] font-semibold text-[#14213D] shadow-2xs transition-colors duration-state-change hover:border-[#7B5902] hover:bg-[#F7E6C4] hover:text-[#412D00] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7B5902]/35 dark:border-[#2C3038] dark:bg-[#1C1E22] dark:text-[#FAF7F2] dark:shadow-none dark:hover:border-[#EEC067]/70 dark:hover:bg-[#3B2B08] dark:hover:text-[#FFDEA4] sm:max-w-[440px]"
             >
               {suggestion}
             </button>
@@ -190,7 +190,7 @@ export default function ChatComposer({
       )}
 
       {/* Unified Compact Rounded Composer Container */}
-      <div className="rounded-lg border border-[#D4CCBC] bg-white px-3 pt-2 pb-1.5 shadow-panel transition-colors duration-state-change focus-within:border-[#7B5902] focus-within:ring-2 focus-within:ring-[#7B5902]/15 dark:border-[#293961] dark:bg-[#131F40] dark:shadow-none dark:focus-within:border-[#EEC067] dark:focus-within:ring-[#EEC067]/20">
+      <div className="rounded-lg border border-[#D4CCBC] bg-white px-3 pt-2 pb-1.5 shadow-panel transition-colors duration-state-change focus-within:border-[#7B5902] focus-within:ring-2 focus-within:ring-[#7B5902]/15 dark:border-[#2C3038] dark:bg-[#181A1E] dark:shadow-none dark:focus-within:border-[#EEC067] dark:focus-within:ring-[#EEC067]/20">
         {/* Top Input Area */}
         <textarea
           ref={textRef}
@@ -212,11 +212,11 @@ export default function ChatComposer({
               submit();
             }
           }}
-          className="min-h-[30px] max-h-36 w-full resize-none bg-transparent px-1 py-1 text-[13.5px] leading-5 text-[#14213D] placeholder:text-[#6E778C] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 dark:text-[#FAF7F2] dark:placeholder:text-[#8C98B5]"
+          className="min-h-[30px] max-h-36 w-full resize-none bg-transparent px-1 py-1 text-[13.5px] leading-5 text-[#14213D] placeholder:text-[#6E778C] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 dark:text-[#FAF7F2] dark:placeholder:text-[#8B919E]"
         />
 
         {/* Subtle Divider + Compact Bottom Toolbar */}
-        <div className="mt-1 flex flex-wrap items-center justify-between gap-2 border-t border-[#D4CCBC] pt-1.5 dark:border-[#293961]">
+        <div className="mt-1 flex flex-wrap items-center justify-between gap-2 border-t border-[#D4CCBC] pt-1.5 dark:border-[#2C3038]">
           {/* Left: Sources & AI Provider/Model Selectors */}
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
             {/* Sources Selector */}
@@ -233,8 +233,8 @@ export default function ChatComposer({
                 className={cn(
                   'inline-flex h-7 max-w-[200px] items-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7B5902]/35 dark:focus-visible:ring-[#EEC067]/40',
                   sourceMenuOpen || activeSource
-                    ? 'border-[#B6C6F2] bg-[#D9E2FF] text-[#0D1B36] dark:border-[#2E457D] dark:bg-[#1E2F5A] dark:text-[#EDF0FF]'
-                    : 'border-[#D4CCBC] bg-[#F6F2EA] text-[#14213D] hover:border-[#B8AF9D] hover:bg-[#EFE9DD] dark:border-[#293961] dark:bg-[#18264A] dark:text-[#FAF7F2] dark:hover:border-[#3B4F82]',
+                    ? 'border-[#B6C6F2] bg-[#D9E2FF] text-[#0D1B36] dark:border-[#454C59] dark:bg-[#262A32] dark:text-[#EDF0FF]'
+                    : 'border-[#D4CCBC] bg-[#F6F2EA] text-[#14213D] hover:border-[#B8AF9D] hover:bg-[#EFE9DD] dark:border-[#2C3038] dark:bg-[#1C1E22] dark:text-[#FAF7F2] dark:hover:border-[#3C424D]',
                 )}
               >
                 <Database
@@ -244,7 +244,7 @@ export default function ChatComposer({
                     'shrink-0',
                     connectedSources.length > 0
                       ? 'text-[#7B5902] dark:text-[#EEC067]'
-                      : 'text-[#6E778C] dark:text-[#8C98B5]',
+                      : 'text-[#6E778C] dark:text-[#8B919E]',
                   )}
                 />
                 <span className="truncate">{sourceLabel}</span>
@@ -256,9 +256,9 @@ export default function ChatComposer({
                 aria-label="Active data source"
                 data-open={sourceMenuOpen ? 'true' : 'false'}
                 style={{ transformOrigin: 'bottom left' }}
-                className="origin-menu absolute bottom-[calc(100%+8px)] left-0 z-50 w-64 rounded-md border border-[#D4CCBC] bg-white p-1.5 shadow-float dark:border-[#293961] dark:bg-[#18264A] dark:shadow-[0_12px_28px_rgba(8,14,33,0.65)]"
+                className="origin-menu absolute bottom-[calc(100%+8px)] left-0 z-50 w-64 rounded-md border border-[#D4CCBC] bg-white p-1.5 shadow-float dark:border-[#2C3038] dark:bg-[#1C1E22] dark:shadow-[0_12px_28px_rgba(8,14,33,0.65)]"
               >
-                <div className="px-3 py-1.5 text-[11px] font-semibold text-[#3E4A63] dark:text-[#C7CEDE]">
+                <div className="px-3 py-1.5 text-[11px] font-semibold text-[#3E4A63] dark:text-[#C5C9D0]">
                   Active source scope
                 </div>
                 <button
@@ -269,7 +269,7 @@ export default function ChatComposer({
                     onSelectSource?.('all');
                     setSourceMenuOpen(false);
                   }}
-                  className="flex w-full items-center justify-between rounded px-3 py-2 text-left text-xs transition-colors hover:bg-[#F6F2EA] dark:hover:bg-[#20315C]"
+                  className="flex w-full items-center justify-between rounded px-3 py-2 text-left text-xs transition-colors hover:bg-[#F6F2EA] dark:hover:bg-[#24272D]"
                 >
                   <span className="font-semibold text-[#14213D] dark:text-[#FAF7F2]">
                     All connected sources ({connectedSources.length})
@@ -290,12 +290,12 @@ export default function ChatComposer({
                         onSelectSource?.(src.id);
                         setSourceMenuOpen(false);
                       }}
-                      className="flex w-full items-center gap-2 rounded px-3 py-2 text-left text-xs transition-colors hover:bg-[#F6F2EA] dark:hover:bg-[#20315C]"
+                      className="flex w-full items-center gap-2 rounded px-3 py-2 text-left text-xs transition-colors hover:bg-[#F6F2EA] dark:hover:bg-[#24272D]"
                     >
                       {isFile ? (
-                        <FileSpreadsheet size={14} strokeWidth={1.5} className="shrink-0 text-[#3E4A63] dark:text-[#C7CEDE]" />
+                        <FileSpreadsheet size={14} strokeWidth={1.5} className="shrink-0 text-[#3E4A63] dark:text-[#C5C9D0]" />
                       ) : (
-                        <Database size={14} strokeWidth={1.5} className="shrink-0 text-[#3E4A63] dark:text-[#C7CEDE]" />
+                        <Database size={14} strokeWidth={1.5} className="shrink-0 text-[#3E4A63] dark:text-[#C5C9D0]" />
                       )}
                       <span className="min-w-0 flex-1 truncate text-[#14213D] dark:text-[#FAF7F2]">
                         {src.label}
@@ -307,7 +307,7 @@ export default function ChatComposer({
                   );
                 })}
                 {onNavigateSources && (
-                  <div className="mt-1 border-t border-[#D4CCBC] pt-1 dark:border-[#293961]">
+                  <div className="mt-1 border-t border-[#D4CCBC] pt-1 dark:border-[#2C3038]">
                     <button
                       type="button"
                       onClick={() => {
@@ -340,7 +340,7 @@ export default function ChatComposer({
                   'inline-flex h-7 max-w-[210px] items-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7B5902]/35 dark:focus-visible:ring-[#EEC067]/40',
                   modelOpen
                     ? 'border-[#E5C98B] bg-[#F7E6C4] text-[#412D00] dark:border-[#6B5014] dark:bg-[#3B2B08] dark:text-[#FFDEA4]'
-                    : 'border-[#D4CCBC] bg-[#F6F2EA] text-[#14213D] hover:border-[#B8AF9D] hover:bg-[#EFE9DD] dark:border-[#293961] dark:bg-[#18264A] dark:text-[#FAF7F2] dark:hover:border-[#3B4F82]',
+                    : 'border-[#D4CCBC] bg-[#F6F2EA] text-[#14213D] hover:border-[#B8AF9D] hover:bg-[#EFE9DD] dark:border-[#2C3038] dark:bg-[#1C1E22] dark:text-[#FAF7F2] dark:hover:border-[#3C424D]',
                 )}
               >
                 {modelBusy ? (
@@ -357,9 +357,9 @@ export default function ChatComposer({
                 aria-label="Select AI model"
                 data-open={modelOpen ? 'true' : 'false'}
                 style={{ transformOrigin: 'bottom left' }}
-                className="origin-menu absolute bottom-[calc(100%+8px)] left-0 z-50 w-64 rounded-md border border-[#D4CCBC] bg-white p-1.5 shadow-float dark:border-[#293961] dark:bg-[#18264A] dark:shadow-[0_12px_28px_rgba(8,14,33,0.65)]"
+                className="origin-menu absolute bottom-[calc(100%+8px)] left-0 z-50 w-64 rounded-md border border-[#D4CCBC] bg-white p-1.5 shadow-float dark:border-[#2C3038] dark:bg-[#1C1E22] dark:shadow-[0_12px_28px_rgba(8,14,33,0.65)]"
               >
-                <div className="px-3 py-1.5 text-[11px] font-semibold text-[#3E4A63] dark:text-[#C7CEDE]">
+                <div className="px-3 py-1.5 text-[11px] font-semibold text-[#3E4A63] dark:text-[#C5C9D0]">
                   SQL generation provider
                 </div>
                 {modelOptions.map(option => (
@@ -371,7 +371,7 @@ export default function ChatComposer({
                     onClick={() =>
                       void chooseModel({ provider: option.provider, model: option.model })
                     }
-                    className="flex w-full items-start gap-2 rounded px-3 py-2 text-left transition-colors hover:bg-[#F6F2EA] dark:hover:bg-[#20315C]"
+                    className="flex w-full items-start gap-2 rounded px-3 py-2 text-left transition-colors hover:bg-[#F6F2EA] dark:hover:bg-[#24272D]"
                   >
                     <span className="mt-0.5 w-4 shrink-0 text-[#7B5902] dark:text-[#EEC067]">
                       {selectedProvider === option.provider && <Check size={14} strokeWidth={1.75} />}
@@ -380,10 +380,10 @@ export default function ChatComposer({
                       <span className="block text-xs font-semibold text-[#14213D] dark:text-[#FAF7F2]">
                         {option.providerLabel}
                       </span>
-                      <span className="mt-0.5 block truncate font-mono text-[11px] text-[#3E4A63] dark:text-[#C7CEDE]">
+                      <span className="mt-0.5 block truncate font-mono text-[11px] text-[#3E4A63] dark:text-[#C5C9D0]">
                         {option.label}
                       </span>
-                      <span className="mt-0.5 block text-[11px] text-[#6E778C] dark:text-[#8C98B5]">
+                      <span className="mt-0.5 block text-[11px] text-[#6E778C] dark:text-[#8B919E]">
                         {option.note}
                       </span>
                     </span>
@@ -404,7 +404,7 @@ export default function ChatComposer({
               className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-all duration-state-change active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7B5902]/45 disabled:cursor-not-allowed disabled:opacity-40 dark:focus-visible:ring-[#EEC067]/50 ${
                 loading
                   ? 'bg-[#BA1A1A] text-white hover:bg-[#93000A] dark:bg-[#FFB4AB] dark:text-[#690005]'
-                  : 'bg-[#14213D] text-[#FAF7F2] hover:bg-[#1E3159] dark:bg-[#FAF7F2] dark:text-[#0B132B] dark:hover:bg-[#EDE7DC]'
+                  : 'bg-[#14213D] text-[#FAF7F2] hover:bg-[#1E3159] dark:bg-[#FAF7F2] dark:text-[#0E0F11] dark:hover:bg-[#EDE7DC]'
               }`}
             >
               {loading ? <Square size={11} fill="currentColor" /> : <ArrowUp size={15} strokeWidth={2.2} />}

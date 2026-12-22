@@ -257,7 +257,7 @@ export type ResultData = {
   provenance?: Array<{ kind: string; source_id: string; table: string }>;
   performance?: { request_id?: string; model_calls?: number; total_seconds?: number; total_ms?: number; response_time_ms?: number; cache_hits?: number; tot_branches?: number; execution_seconds?: number; sql_generation_strategy?: string; stages?: Record<string, number> } | null;
 } | null;
-export type Message = { id: number | string; role: 'user' | 'assistant'; content: string; result?: ResultData; created_at?: string };
+export type Message = { id: number | string; clientKey?: string; role: 'user' | 'assistant'; content: string; result?: ResultData; created_at?: string };
 export type Source = { id: string; label: string; kind: string };
 export type ModelSelection = { provider: 'amd' | 'gemini'; model: string };
 export type Overview = {
@@ -689,8 +689,30 @@ export const api = {
     }),
 };
 
+export type TableStreamEventData =
+  | {
+      phase: 'columns';
+      columns: string[];
+      column_semantics?: NonNullable<ResultData>['column_semantics'];
+      total_row_count?: number;
+      dialect?: string | null;
+      sql?: string;
+    }
+  | {
+      phase: 'rows';
+      offset: number;
+      rows: Array<Record<string, string | number | boolean | null>>;
+    }
+  | {
+      phase: 'done';
+      row_count: number;
+    };
+
 export type StreamEvent =
   | { kind: 'progress'; data: { component: string; phase: string; detail: string } }
+  | { kind: 'token'; data: { delta: string } }
+  | { kind: 'text_done'; data: Record<string, never> }
+  | { kind: 'table'; data: TableStreamEventData }
   | { kind: 'answer'; data: { chat_id: number; message_id: number; answer: string; result: ResultData } }
   | { kind: 'error'; data: { chat_id?: number; message: string; code?: string; stage?: string; correlation_id?: string; follow_up_suggestions?: string[]; remaining_budget?: number; result?: ResultData } }
   | { kind: 'cancelled'; data: Record<string, never> };
@@ -747,7 +769,7 @@ export async function streamQuestion(
         pending = pending.slice(split + 2);
         const event = block.match(/^event:\s*(.+)$/m)?.[1];
         const json = block.match(/^data:\s*(.*)$/m)?.[1];
-        if (json && ['progress', 'answer', 'error', 'cancelled'].includes(event || '')) {
+        if (json && ['progress', 'token', 'text_done', 'table', 'answer', 'error', 'cancelled'].includes(event || '')) {
           let parsed: Record<string, unknown>;
           try {
             parsed = JSON.parse(json) as Record<string, unknown>;
@@ -786,7 +808,7 @@ export async function streamQuestion(
           } else {
             onEvent({ kind: event as StreamEvent['kind'], data: parsed } as StreamEvent);
           }
-          if (event !== 'progress') {
+          if (event !== 'progress' && event !== 'token' && event !== 'text_done' && event !== 'table') {
             // A terminal event settles analysis even if a proxy keeps SSE open.
             try { await reader.cancel(); } catch { /* terminal payload already delivered */ }
             return;

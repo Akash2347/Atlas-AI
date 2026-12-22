@@ -81,12 +81,12 @@ function ErdLeftExplorerInner({
   return (
     <aside
       data-testid="erd-left-explorer"
-      className="flex w-[272px] shrink-0 flex-col border-r border-[#D4CCBC] bg-[#FCF9F4] dark:border-[#20315C] dark:bg-[#0F1833]"
+      className="flex w-[272px] shrink-0 flex-col border-r border-[#D4CCBC] bg-[#FCF9F4] dark:border-[#24272D] dark:bg-[#141619]"
     >
       {/* Sidebar Header */}
-      <div className="flex items-center justify-between border-b border-[#D4CCBC] px-3 py-2.5 dark:border-[#20315C]">
+      <div className="flex items-center justify-between border-b border-[#D4CCBC] px-3 py-2.5 dark:border-[#24272D]">
         <div className="min-w-0">
-          <div className="text-[11px] font-bold uppercase tracking-[0.06em] text-[#3E4A63] dark:text-[#C7CEDE]">
+          <div className="text-[11px] font-bold uppercase tracking-[0.06em] text-[#3E4A63] dark:text-[#C5C9D0]">
             Database Explorer
           </div>
           <div className="text-[10px] text-[#3E4A63] dark:text-[#737B7E]">
@@ -98,14 +98,14 @@ function ErdLeftExplorerInner({
           onClick={onCollapseSidebar}
           title="Collapse explorer"
           aria-label="Collapse database explorer"
-          className="rounded-md p-1 text-[#3E4A63] hover:bg-[#D4CCBC]/70 hover:text-[#14213D] dark:text-[#C7CEDE] dark:hover:bg-[#20315C] dark:hover:text-[#FAF7F2]"
+          className="rounded-md p-1 text-[#3E4A63] hover:bg-[#D4CCBC]/70 hover:text-[#14213D] dark:text-[#C5C9D0] dark:hover:bg-[#24272D] dark:hover:text-[#FAF7F2]"
         >
           <PanelLeftClose size={14} />
         </button>
       </div>
 
       {/* Search & Visibility Controls */}
-      <div className="space-y-2 border-b border-[#D4CCBC] p-2.5 dark:border-[#20315C]">
+      <div className="space-y-2 border-b border-[#D4CCBC] p-2.5 dark:border-[#24272D]">
         <div className="relative">
           <Search
             size={13}
@@ -117,7 +117,7 @@ function ErdLeftExplorerInner({
             onChange={e => onSearchChange(e.target.value)}
             placeholder="Filter tables or columns..."
             aria-label="Filter tables or columns"
-            className="w-full rounded-lg border border-[#B8AF9D] bg-white py-1.5 pl-8 pr-7 text-xs text-[#14213D] placeholder:text-[#6E778C] focus:border-[#EEC067] focus:outline-none dark:border-[#293961] dark:bg-[#0F1833] dark:text-[#FAF7F2] dark:placeholder:text-[#737B7E]"
+            className="w-full rounded-lg border border-[#B8AF9D] bg-white py-1.5 pl-8 pr-7 text-xs text-[#14213D] placeholder:text-[#6E778C] focus:border-[#EEC067] focus:outline-none dark:border-[#2C3038] dark:bg-[#141619] dark:text-[#FAF7F2] dark:placeholder:text-[#737B7E]"
           />
           {searchQuery && (
             <button
@@ -135,7 +135,7 @@ function ErdLeftExplorerInner({
             type="button"
             onClick={onShowAll}
             disabled={hiddenCount === 0}
-            className="flex-1 rounded-md border border-[#B8AF9D] bg-white px-2 py-1 font-semibold text-[#3B4D48] hover:bg-[#F6F2EA] disabled:opacity-40 dark:border-[#293961] dark:bg-[#0F1833] dark:text-[#C7CEDE] dark:hover:bg-[#20315C]"
+            className="flex-1 rounded-md border border-[#B8AF9D] bg-white px-2 py-1 font-semibold text-[#3B4D48] hover:bg-[#F6F2EA] disabled:opacity-40 dark:border-[#2C3038] dark:bg-[#141619] dark:text-[#C5C9D0] dark:hover:bg-[#24272D]"
           >
             Show All
           </button>
@@ -143,7 +143,7 @@ function ErdLeftExplorerInner({
             type="button"
             onClick={onHideAll}
             disabled={visibleCount === 0}
-            className="flex-1 rounded-md border border-[#B8AF9D] bg-white px-2 py-1 font-semibold text-[#3B4D48] hover:bg-[#F6F2EA] disabled:opacity-40 dark:border-[#293961] dark:bg-[#0F1833] dark:text-[#C7CEDE] dark:hover:bg-[#20315C]"
+            className="flex-1 rounded-md border border-[#B8AF9D] bg-white px-2 py-1 font-semibold text-[#3B4D48] hover:bg-[#F6F2EA] disabled:opacity-40 dark:border-[#2C3038] dark:bg-[#141619] dark:text-[#C5C9D0] dark:hover:bg-[#24272D]"
           >
             Hide All
           </button>
@@ -165,7 +165,7 @@ function ErdLeftExplorerInner({
                   <span className="min-w-0 flex-1 truncate" title={group.database}>
                     {group.database}
                   </span>
-                  <span className="rounded bg-[#D4CCBC] px-1.5 py-0.5 font-mono text-[9px] text-[#3E4A63] dark:bg-[#18264A] dark:text-[#C7CEDE]">
+                  <span className="rounded bg-[#D4CCBC] px-1.5 py-0.5 font-mono text-[9px] text-[#3E4A63] dark:bg-[#1C1E22] dark:text-[#C5C9D0]">
                     {group.items.length}
                   </span>
                 </div>
@@ -191,8 +191,8 @@ function ErdLeftExplorerInner({
                             isSelected
                               ? 'bg-[#D9E2FF] font-semibold text-[#1E3159] dark:bg-[#172724] dark:text-[#EEC067]'
                               : isHidden
-                                ? 'text-[#6E778C] dark:text-[#3B4F82]'
-                                : 'text-[#14213D] hover:bg-[#D4CCBC]/60 dark:text-[#C7CEDE] dark:hover:bg-[#0F1833]'
+                                ? 'text-[#6E778C] dark:text-[#3C424D]'
+                                : 'text-[#14213D] hover:bg-[#D4CCBC]/60 dark:text-[#C5C9D0] dark:hover:bg-[#141619]'
                           }`}
                         >
                           <button
@@ -237,7 +237,7 @@ function ErdLeftExplorerInner({
                             title={isHidden ? 'Show on canvas' : 'Hide from canvas'}
                             className={`shrink-0 rounded p-0.5 transition-colors ${
                               isHidden
-                                ? 'text-[#6E778C] hover:text-[#EEC067] dark:text-[#3B4F82] dark:hover:text-[#EEC067]'
+                                ? 'text-[#6E778C] hover:text-[#EEC067] dark:text-[#3C424D] dark:hover:text-[#EEC067]'
                                 : 'text-[#6E778C] opacity-60 hover:text-[#14213D] hover:opacity-100 group-hover:opacity-100 dark:text-[#737B7E] dark:hover:text-[#FAF7F2]'
                             }`}
                           >
@@ -246,7 +246,7 @@ function ErdLeftExplorerInner({
                         </div>
 
                         {isExpanded && (
-                          <div className="ml-4 mt-0.5 space-y-0.5 border-l border-[#D4CCBC] pl-2 pb-1 dark:border-[#20315C]">
+                          <div className="ml-4 mt-0.5 space-y-0.5 border-l border-[#D4CCBC] pl-2 pb-1 dark:border-[#24272D]">
                             {displayCols.map(colName => {
                               const col = node.data.columns[colName];
                               const isPk = pkSet.has(colName);
@@ -262,7 +262,7 @@ function ErdLeftExplorerInner({
                                   className={`flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-left font-mono text-[10px] transition-colors ${
                                     isColActive
                                       ? 'bg-[#C7D4FA] text-[#1E3159] dark:bg-[#172724] dark:text-[#B6C6F2]'
-                                      : 'text-[#3E4A63] hover:bg-[#D4CCBC]/60 dark:text-[#C7CEDE] dark:hover:bg-[#0F1833] dark:hover:text-[#C7CEDE]'
+                                      : 'text-[#3E4A63] hover:bg-[#D4CCBC]/60 dark:text-[#C5C9D0] dark:hover:bg-[#141619] dark:hover:text-[#C5C9D0]'
                                   }`}
                                 >
                                   {isPk ? (

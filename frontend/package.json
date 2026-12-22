@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test:stream": "node --experimental-strip-types --test tests/streaming.test.mjs",
+    "test": "node --test --test-concurrency=1 tests/answer-streaming.test.mjs tests/validation-and-toasts.test.mjs tests/composer-and-followups.test.mjs tests/micro-interactions.test.mjs tests/pivot-table.test.mjs tests/dashboard-sqlbi-redesign.test.mjs tests/dashboard-rendering.test.mjs tests/chart-rendering.test.mjs tests/chart-palette-and-currency.test.mjs tests/error-sanitization.test.mjs tests/query-lifecycle.test.mjs tests/followup-and-retry.test.mjs tests/ui-improvements.test.mjs",
+    "test:stream": "node --test tests/answer-streaming.test.mjs",
     "test:live": "node --experimental-strip-types --test tests/live-api.test.mjs",
     "dev": "vite --host 127.0.0.1",
     "build": "tsc -b && vite build",

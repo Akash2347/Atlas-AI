@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 from contextlib import nullcontext
+from contextvars import ContextVar
 import hashlib
 import json
 import logging
@@ -63,6 +64,111 @@ from agent.runtime.execution_budget import active_budget
 
 LOG = logging.getLogger("atlas.pipeline")
 PERF_LOG = logging.getLogger("atlas.performance")
+
+# Optional per-request callbacks for progressive answer text, text completion, and table streaming.
+active_answer_stream: ContextVar[Callable[[str], None] | None] = ContextVar(
+    "atlas_active_answer_stream", default=None
+)
+active_text_done: ContextVar[Callable[[], None] | None] = ContextVar(
+    "atlas_active_text_done", default=None
+)
+active_table_stream: ContextVar[Callable[[dict[str, Any]], None] | None] = ContextVar(
+    "atlas_active_table_stream", default=None
+)
+
+
+class _AnswerFieldStreamExtractor:
+    """Incremental JSON parser that emits decoded deltas ONLY for the top-level `"answer"` string.
+
+    Guarantees zero partial JSON keys, braces, or non-answer fields (`description`,
+    `visualization`, `follow_up_suggestions`) are ever forwarded to the user.
+    """
+
+    def __init__(
+        self,
+        on_delta: Callable[[str], None] | None = None,
+        on_done: Callable[[], None] | None = None,
+    ) -> None:
+        self._on_delta = on_delta
+        self._on_done = on_done
+        self._buf = ""
+        self._state = "seek_key"  # seek_key -> in_answer -> done
+        self._escape = False
+        self._unicode_buf: str | None = None
+        self.emitted_chars = 0
+        self._done_notified = False
+
+    def _notify_done(self) -> None:
+        if not self._done_notified:
+            self._done_notified = True
+            if self._on_done is not None:
+                self._on_done()
+
+    def feed(self, chunk: str) -> str:
+        if not chunk or self._state == "done":
+            return ""
+        if self._state == "seek_key":
+            self._buf += chunk
+            m = re.search(r'"answer"\s*:\s*"', self._buf)
+            if not m:
+                if len(self._buf) > 32:
+                    self._buf = self._buf[-32:]
+                return ""
+            rest = self._buf[m.end():]
+            self._buf = ""
+            self._state = "in_answer"
+            if not rest:
+                return ""
+            chunk = rest
+
+        out: list[str] = []
+        for ch in chunk:
+            if self._state != "in_answer":
+                break
+            if self._unicode_buf is not None:
+                self._unicode_buf += ch
+                if len(self._unicode_buf) == 4:
+                    try:
+                        out.append(chr(int(self._unicode_buf, 16)))
+                    except ValueError:
+                        out.append("\\u" + self._unicode_buf)
+                    self._unicode_buf = None
+                continue
+            if self._escape:
+                self._escape = False
+                if ch == "n":
+                    out.append("\n")
+                elif ch == "r":
+                    out.append("\r")
+                elif ch == "t":
+                    out.append("\t")
+                elif ch == '"':
+                    out.append('"')
+                elif ch == "\\":
+                    out.append("\\")
+                elif ch == "/":
+                    out.append("/")
+                elif ch == "u":
+                    self._unicode_buf = ""
+                else:
+                    out.append(ch)
+                continue
+            if ch == "\\":
+                self._escape = True
+                continue
+            if ch == '"':
+                self._state = "done"
+                break
+            out.append(ch)
+
+        delta = "".join(out)
+        if delta:
+            self.emitted_chars += len(delta)
+            if self._on_delta is not None:
+                self._on_delta(delta)
+        if self._state == "done":
+            self._notify_done()
+        return delta
 _SCHEMA_CACHE_LOCK = threading.RLock()
 _SCHEMA_CACHE_VERSION = 5
 
@@ -588,6 +694,137 @@ class QwenClient:
         self.host = (host or OLLAMA_HOST).rstrip("/")
         self.model = (model if model is not None else QWEN_MODEL).strip()
         self.timeout = timeout or QWEN_TIMEOUT_SECONDS
+
+    def stream_json(
+        self,
+        system: str,
+        user: str,
+        *,
+        on_answer_delta: Callable[[str], None] | None = None,
+        on_answer_done: Callable[[], None] | None = None,
+        max_tokens: int | None = None,
+        keep_alive: str | None = None,
+    ) -> dict:
+        """Stream Qwen's JSON response while emitting decoded `"answer"` text deltas from token #1."""
+        from agent.inference.rust_transport import is_rust_transport_enabled, get_rust_transport
+        from config import OLLAMA_KEEP_ALIVE as _DEFAULT_KEEP_ALIVE
+
+        effective_max_tokens = int(max_tokens) if max_tokens is not None else OLLAMA_INTERPRETATION_MAX_TOKENS
+        effective_keep_alive = keep_alive if keep_alive is not None else _DEFAULT_KEEP_ALIVE
+        extractor = _AnswerFieldStreamExtractor(on_answer_delta, on_done=on_answer_done)
+        parts: list[str] = []
+
+        if is_rust_transport_enabled():
+            from uuid import uuid4
+            from agent.inference.contracts import InferenceRequest
+
+            budget = active_budget.get()
+            parent_req_id = getattr(budget, "request_id", None) or uuid4().hex
+            sub_req_id = f"{parent_req_id}-qwen-{uuid4().hex[:8]}"
+            deadline_epoch = (time.time() + budget.remaining) if (budget and budget.timeout_seconds is not None) else None
+            req = InferenceRequest(
+                provider="qwen",
+                model=self.model,
+                messages=({"role": "system", "content": system}, {"role": "user", "content": user}),
+                request_id=sub_req_id,
+                correlation_id=str(parent_req_id),
+                call_kind="qwen_interpretation",
+                temperature=0.0,
+                max_tokens=effective_max_tokens,
+                response_format="json",
+                stream=True,
+                read_timeout_s=float(self.timeout),
+                deadline_epoch_s=deadline_epoch,
+            )
+            started = time.perf_counter()
+            ttft_s: float | None = None
+            final_usage = None
+            for chunk in get_rust_transport().stream(
+                req,
+                num_ctx=OLLAMA_INTERPRETATION_NUM_CTX,
+                keep_alive=effective_keep_alive,
+            ):
+                if chunk.delta:
+                    if ttft_s is None:
+                        ttft_s = time.perf_counter() - started
+                    parts.append(chunk.delta)
+                    extractor.feed(chunk.delta)
+                if chunk.usage is not None:
+                    final_usage = chunk.usage
+            content = "".join(parts)
+            if not content.strip():
+                raise ModelGatewayError("Qwen returned empty content", provider="qwen", model=self.model, category="empty_response")
+            if budget is not None:
+                budget.provider_calls += 1
+                wall_s = time.perf_counter() - started
+                budget.provider_wait_seconds += wall_s
+                if final_usage and isinstance(final_usage.prompt_tokens, int) and isinstance(final_usage.completion_tokens, int):
+                    budget.prompt_tokens += final_usage.prompt_tokens
+                    budget.completion_tokens += final_usage.completion_tokens
+                    budget.token_usage_available = True
+                    budget.model_metrics.append({
+                        "provider": "qwen",
+                        "model": self.model,
+                        "call_kind": "qwen_interpretation",
+                        "wall_seconds": wall_s,
+                        "prompt_tokens": final_usage.prompt_tokens,
+                        "completion_tokens": final_usage.completion_tokens,
+                        "ttft": ttft_s,
+                        "streaming": True,
+                        "transport": "rust_reqwest",
+                    })
+            return self._normalise_response(content)
+
+        if not self.model:
+            raise ModelGatewayError("Qwen is not configured; set QWEN_MODEL")
+
+        import httpx
+        from agent.cancellation import check_cancelled
+        from config import OLLAMA_HTTP_HEADERS as _RAW_OLLAMA_HEADERS
+
+        extra_headers: dict[str, str] = {}
+        if isinstance(_RAW_OLLAMA_HEADERS, dict):
+            extra_headers = {str(k): str(v) for k, v in _RAW_OLLAMA_HEADERS.items()}
+        elif isinstance(_RAW_OLLAMA_HEADERS, str) and _RAW_OLLAMA_HEADERS.strip():
+            try:
+                parsed_hdrs = json.loads(_RAW_OLLAMA_HEADERS)
+                if isinstance(parsed_hdrs, dict):
+                    extra_headers = {str(k): str(v) for k, v in parsed_hdrs.items()}
+            except ValueError:
+                extra_headers = {}
+
+        payload = {
+            "model": self.model,
+            "stream": True,
+            "format": "json",
+            "think": False,
+            "keep_alive": effective_keep_alive,
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+            "options": {"temperature": 0, "num_predict": effective_max_tokens, "num_ctx": OLLAMA_INTERPRETATION_NUM_CTX},
+        }
+        headers = {"Content-Type": "application/json", **extra_headers}
+        with httpx.Client(timeout=httpx.Timeout(self.timeout, connect=10.0)) as client:
+            with client.stream("POST", f"{self.host}/api/chat", json=payload, headers=headers) as resp:
+                if resp.status_code >= 400:
+                    raise ModelGatewayError("Qwen returned a provider error", provider="qwen", model=self.model, category="provider_response", status_code=resp.status_code)
+                for line in resp.iter_lines():
+                    check_cancelled()
+                    if not line:
+                        continue
+                    try:
+                        frame = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    delta = ((frame.get("message") or {}).get("content") if isinstance(frame.get("message"), dict) else None) or frame.get("response") or ""
+                    if isinstance(delta, str) and delta:
+                        parts.append(delta)
+                        extractor.feed(delta)
+                    if frame.get("done"):
+                        break
+        content = "".join(parts)
+        if not content.strip():
+            raise ModelGatewayError("Qwen returned empty content", provider="qwen", model=self.model, category="empty_response")
+        return self._normalise_response(content)
 
     def generate_json(self, system: str, user: str, *, max_tokens: int | None = None, keep_alive: str | None = None) -> dict:
         from agent.inference.rust_transport import is_rust_transport_enabled, get_rust_transport
@@ -2005,7 +2242,19 @@ class ResultInterpreter:
                 if knowledge_context:
                     prompt_data["datasource_knowledge"] = knowledge_context
                 user = json.dumps(prompt_data, default=str, ensure_ascii=False, separators=(",", ":"))
-            response = self.qwen.generate_json(system, user)
+            stream_cb = active_answer_stream.get()
+            text_done_cb = active_text_done.get()
+            if stream_cb is not None and callable(getattr(self.qwen, "stream_json", None)):
+                try:
+                    response = self.qwen.stream_json(
+                        system, user, on_answer_delta=stream_cb, on_answer_done=text_done_cb
+                    )
+                except TypeError:
+                    response = self.qwen.stream_json(system, user, on_answer_delta=stream_cb)
+                    if text_done_cb is not None:
+                        text_done_cb()
+            else:
+                response = self.qwen.generate_json(system, user)
             LOG.info("result_interpretation_response_parsed request_id=%s response_type=%s answer_style=%s",
                      request_id, type(response).__name__, response.get("answer_style", "model_selected")
                      if isinstance(response, dict) else "invalid")
@@ -2875,12 +3124,74 @@ class AtlasPipeline:
         )
         if knowledge_limitations:
             result["limitations"] = list(dict.fromkeys((result.get("limitations") or []) + knowledge_limitations))
-        with measure_stage("qwen_interpretation"):
-            answer, description, visualization, limitations = self.interpreter.interpret(
-                question, query, display_result, result["analysis_context"],
-                schema=context, conversation=conversation or [],
-                knowledge_context=executed_source_knowledge,
-            )
+        # Prepare table streaming to run CONCURRENTLY with Qwen text generation, starting ONLY
+        # after the first real answer text token arrives so text always renders first and the
+        # table never jumps ahead of preceding text.
+        table_cb = active_table_stream.get()
+        orig_answer_cb = active_answer_stream.get()
+        table_thread: threading.Thread | None = None
+        wrapped_answer_token = None
+        if table_cb is not None and not result.get("dashboard"):
+            table_rows = display_result.get("rows") or []
+            table_cols = list(display_result.get("columns") or (list(table_rows[0].keys()) if table_rows and isinstance(table_rows[0], dict) else []))
+            if table_cols:
+                from agent.cancellation import CancelledGeneration, check_cancelled, get_cancel_event, cancellation_scope
+                from config import RESULT_PAGE_SIZE as _STREAM_TABLE_MAX_ROWS
+                parent_cancel_ev = get_cancel_event()
+                table_started = threading.Event()
+                stream_rows = table_rows[:_STREAM_TABLE_MAX_ROWS]
+                table_meta = {
+                    "phase": "columns",
+                    "columns": table_cols,
+                    "column_semantics": display_result.get("column_semantics") or display_result.get("semantic_columns") or {},
+                    "total_row_count": int(result.get("total_row_count", len(table_rows)) or len(table_rows)),
+                    "dialect": verification.dialect,
+                    "sql": verification.sql,
+                }
+
+                def _emit_table_concurrently() -> None:
+                    scope = cancellation_scope(parent_cancel_ev) if parent_cancel_ev is not None else nullcontext()
+                    with scope:
+                        try:
+                            check_cancelled()
+                            table_cb(table_meta)
+                            chunk_size = 25
+                            for offset in range(0, len(stream_rows), chunk_size):
+                                check_cancelled()
+                                table_cb({
+                                    "phase": "rows",
+                                    "offset": offset,
+                                    "rows": stream_rows[offset:offset + chunk_size],
+                                })
+                            table_cb({"phase": "done", "row_count": len(stream_rows)})
+                        except CancelledGeneration:
+                            return
+                        except Exception:
+                            return
+
+                if orig_answer_cb is not None:
+                    def _ordered_answer_cb(delta: str) -> None:
+                        nonlocal table_thread
+                        # Emit the text token FIRST so text always begins rendering before the table.
+                        orig_answer_cb(delta)
+                        if not table_started.is_set():
+                            table_started.set()
+                            table_thread = threading.Thread(target=_emit_table_concurrently, daemon=True)
+                            table_thread.start()
+
+                    wrapped_answer_token = active_answer_stream.set(_ordered_answer_cb)
+        try:
+            with measure_stage("qwen_interpretation"):
+                answer, description, visualization, limitations = self.interpreter.interpret(
+                    question, query, display_result, result["analysis_context"],
+                    schema=context, conversation=conversation or [],
+                    knowledge_context=executed_source_knowledge,
+                )
+        finally:
+            if wrapped_answer_token is not None:
+                active_answer_stream.reset(wrapped_answer_token)
+            if table_thread is not None:
+                table_thread.join(timeout=2.0)
         result["answer"] = answer
         result["analysis_context"]["answer"] = answer
         result["description"] = description

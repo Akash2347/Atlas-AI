@@ -553,7 +553,7 @@ export default function DashboardCanvas({ initialDashboard, onDeleted }: Props) 
     return (
       <section
         data-testid="dashboard-deleted-banner"
-        className="mt-4 rounded-xl border border-[#D4CCBC] bg-[#FCF9F4] px-4 py-3 text-xs text-[#3E4A63] dark:border-[#293961] dark:bg-[#0B132B] dark:text-[#C7CEDE]"
+        className="mt-4 rounded-xl border border-[#D4CCBC] bg-[#FCF9F4] px-4 py-3 text-xs text-[#3E4A63] dark:border-[#2C3038] dark:bg-[#0E0F11] dark:text-[#C5C9D0]"
       >
         Dashboard &ldquo;{dashboard.title}&rdquo; has been permanently deleted.
       </section>
@@ -578,16 +578,16 @@ export default function DashboardCanvas({ initialDashboard, onDeleted }: Props) 
       <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex h-8 w-8 items-center justify-center rounded bg-[#14213D] text-[#FAF7F2] dark:bg-[#FAF7F2] dark:text-[#0B132B]">
+            <span className="inline-flex h-8 w-8 items-center justify-center rounded bg-[#14213D] text-[#FAF7F2] dark:bg-[#FAF7F2] dark:text-[#0E0F11]">
               <LayoutDashboard size={15} />
             </span>
             <h3 className="truncate font-display text-lg font-bold text-[#14213D] dark:text-[#FAF7F2]">
               {dashboard.title}
             </h3>
-            <span className="rounded-sm border border-[#B6C6F2] bg-[#D9E2FF] px-2 py-0.5 font-mono text-[11px] font-semibold text-[#0D1B36] dark:border-[#2E457D] dark:bg-[#1E2F5A] dark:text-[#EDF0FF]">
+            <span className="rounded-sm border border-[#B6C6F2] bg-[#D9E2FF] px-2 py-0.5 font-mono text-[11px] font-semibold text-[#0D1B36] dark:border-[#454C59] dark:bg-[#262A32] dark:text-[#EDF0FF]">
               v{dashboard.version}
             </span>
-            <span className="font-mono text-[11px] tabular-nums text-[#3E4A63] dark:text-[#C7CEDE]">
+            <span className="font-mono text-[11px] tabular-nums text-[#3E4A63] dark:text-[#C5C9D0]">
               {dashboard.widgets.length} widget{dashboard.widgets.length === 1 ? '' : 's'}
             </span>
             {quality && qualityStatus && (
@@ -626,14 +626,14 @@ export default function DashboardCanvas({ initialDashboard, onDeleted }: Props) 
             )}
           </div>
           {dashboard.description && (
-            <p className="mt-1 text-xs text-[#3E4A63] dark:text-[#C7CEDE]">{dashboard.description}</p>
+            <p className="mt-1 text-xs text-[#3E4A63] dark:text-[#C5C9D0]">{dashboard.description}</p>
           )}
         </div>
 
         {/* Global Dashboard Actions */}
         <div className="flex flex-wrap items-center gap-1.5">
           {hasMonetaryWidgets && (
-            <label className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4CCBC] bg-white px-2.5 py-1 text-xs font-medium text-[#3E4A63] dark:border-[#293961] dark:bg-[#18264A] dark:text-[#C7CEDE]" title="Display currency (original database values remain unchanged)">
+            <label className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4CCBC] bg-white px-2.5 py-1 text-xs font-medium text-[#3E4A63] dark:border-[#2C3038] dark:bg-[#1C1E22] dark:text-[#C5C9D0]" title="Display currency (original database values remain unchanged)">
               <span className="text-[11px]">Currency</span>
               <select
                 aria-label="Display currency"
@@ -644,7 +644,7 @@ export default function DashboardCanvas({ initialDashboard, onDeleted }: Props) 
                 className="cursor-pointer bg-transparent text-xs font-semibold text-[#14213D] focus:outline-none disabled:opacity-50 dark:text-[#FAF7F2]"
               >
                 {['INR', 'USD', 'EUR', 'GBP', 'AED', 'JPY', 'CAD', 'AUD'].map(code => (
-                  <option key={code} value={code} className="bg-white text-[#14213D] dark:bg-[#18264A] dark:text-[#FAF7F2]">
+                  <option key={code} value={code} className="bg-white text-[#14213D] dark:bg-[#1C1E22] dark:text-[#FAF7F2]">
                     {code}
                   </option>
                 ))}
@@ -655,7 +655,7 @@ export default function DashboardCanvas({ initialDashboard, onDeleted }: Props) 
             <button
               type="button"
               onClick={() => setShowAddModal(true)}
-              className="inline-flex items-center gap-1 rounded-lg border border-[#B6C6F2] bg-[#D9E2FF] px-2.5 py-1.5 text-xs font-medium text-[#14213D] transition-colors hover:bg-[#C7D4FA] dark:border-[#2E457D] dark:bg-[#1E2F5A] dark:text-[#EEC067] dark:hover:bg-[#1E2F5A]/80"
+              className="inline-flex items-center gap-1 rounded-lg border border-[#B6C6F2] bg-[#D9E2FF] px-2.5 py-1.5 text-xs font-medium text-[#14213D] transition-colors hover:bg-[#C7D4FA] dark:border-[#454C59] dark:bg-[#262A32] dark:text-[#EEC067] dark:hover:bg-[#262A32]/80"
             >
               <Plus size={13} strokeWidth={1.5} />
               Add widget
@@ -665,7 +665,7 @@ export default function DashboardCanvas({ initialDashboard, onDeleted }: Props) 
             type="button"
             disabled={refreshingAll}
             onClick={() => void handleRefreshAll()}
-            className="inline-flex items-center gap-1 rounded-lg border border-[#D4CCBC] bg-white px-2.5 py-1.5 text-xs font-medium text-[#14213D] transition-colors hover:bg-[#F6F2EA] disabled:opacity-50 dark:border-[#293961] dark:bg-[#18264A] dark:text-[#FAF7F2] dark:hover:bg-[#20315C]"
+            className="inline-flex items-center gap-1 rounded-lg border border-[#D4CCBC] bg-white px-2.5 py-1.5 text-xs font-medium text-[#14213D] transition-colors hover:bg-[#F6F2EA] disabled:opacity-50 dark:border-[#2C3038] dark:bg-[#1C1E22] dark:text-[#FAF7F2] dark:hover:bg-[#24272D]"
           >
             <RefreshCw size={12} strokeWidth={1.5} className={refreshingAll ? 'animate-spin' : ''} />
             {refreshingAll ? 'Refreshing...' : 'Refresh'}
@@ -674,7 +674,7 @@ export default function DashboardCanvas({ initialDashboard, onDeleted }: Props) 
             href={`/api/dashboards/${encodeURIComponent(dashboard.dashboard_id)}/export${isConverted ? '?converted=true' : ''}`}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 rounded-lg border border-[#D4CCBC] bg-white px-2.5 py-1.5 text-xs font-medium text-[#14213D] transition-colors hover:bg-[#F6F2EA] dark:border-[#293961] dark:bg-[#18264A] dark:text-[#FAF7F2] dark:hover:bg-[#20315C]"
+            className="inline-flex items-center gap-1 rounded-lg border border-[#D4CCBC] bg-white px-2.5 py-1.5 text-xs font-medium text-[#14213D] transition-colors hover:bg-[#F6F2EA] dark:border-[#2C3038] dark:bg-[#1C1E22] dark:text-[#FAF7F2] dark:hover:bg-[#24272D]"
           >
             <Download size={12} strokeWidth={1.5} />
             {isConverted ? `Export (${activeCurrency})` : 'Export'}
@@ -683,7 +683,7 @@ export default function DashboardCanvas({ initialDashboard, onDeleted }: Props) 
             type="button"
             onClick={() => setFullscreen(f => !f)}
             title={fullscreen ? 'Exit fullscreen' : 'Expand dashboard'}
-            className="rounded-lg border border-[#D4CCBC] bg-white p-1.5 text-[#3E4A63] transition-colors hover:bg-[#F6F2EA] hover:text-[#14213D] dark:border-[#293961] dark:bg-[#18264A] dark:text-[#C7CEDE] dark:hover:bg-[#20315C] dark:hover:text-[#FAF7F2]"
+            className="rounded-lg border border-[#D4CCBC] bg-white p-1.5 text-[#3E4A63] transition-colors hover:bg-[#F6F2EA] hover:text-[#14213D] dark:border-[#2C3038] dark:bg-[#1C1E22] dark:text-[#C5C9D0] dark:hover:bg-[#24272D] dark:hover:text-[#FAF7F2]"
           >
             {fullscreen ? <Minimize2 size={13} strokeWidth={1.5} /> : <Maximize2 size={13} strokeWidth={1.5} />}
           </button>
@@ -696,7 +696,7 @@ export default function DashboardCanvas({ initialDashboard, onDeleted }: Props) 
                 aria-expanded={showActionsMenu}
                 data-testid="dashboard-actions-menu-btn"
                 onClick={() => setShowActionsMenu(m => !m)}
-                className="rounded-lg border border-[#D4CCBC] bg-white p-1.5 text-[#3E4A63] transition-colors hover:bg-[#F6F2EA] hover:text-[#14213D] dark:border-[#293961] dark:bg-[#18264A] dark:text-[#C7CEDE] dark:hover:bg-[#20315C] dark:hover:text-[#FAF7F2]"
+                className="rounded-lg border border-[#D4CCBC] bg-white p-1.5 text-[#3E4A63] transition-colors hover:bg-[#F6F2EA] hover:text-[#14213D] dark:border-[#2C3038] dark:bg-[#1C1E22] dark:text-[#C5C9D0] dark:hover:bg-[#24272D] dark:hover:text-[#FAF7F2]"
               >
                 <MoreVertical size={13} strokeWidth={1.5} />
               </button>
@@ -705,7 +705,7 @@ export default function DashboardCanvas({ initialDashboard, onDeleted }: Props) 
                 data-open={showActionsMenu ? 'true' : 'false'}
                 data-testid="dashboard-actions-menu"
                 style={{ transformOrigin: 'top right' }}
-                className="origin-menu absolute right-0 top-full z-40 mt-1 w-44 rounded border border-[#D4CCBC] bg-white py-1 shadow-float dark:border-[#293961] dark:bg-[#18264A]"
+                className="origin-menu absolute right-0 top-full z-40 mt-1 w-44 rounded border border-[#D4CCBC] bg-white py-1 shadow-float dark:border-[#2C3038] dark:bg-[#1C1E22]"
               >
                 <button
                   type="button"
@@ -753,7 +753,7 @@ export default function DashboardCanvas({ initialDashboard, onDeleted }: Props) 
           ]}
         />
         {dashboard.purpose && dashboard.purpose !== dashboard.description && (
-          <span className="truncate text-xs text-[#3E4A63] dark:text-[#C7CEDE]">{dashboard.purpose}</span>
+          <span className="truncate text-xs text-[#3E4A63] dark:text-[#C5C9D0]">{dashboard.purpose}</span>
         )}
       </div>
 
@@ -879,7 +879,7 @@ export default function DashboardCanvas({ initialDashboard, onDeleted }: Props) 
                 {activeLayer === 'all' && chartItems.length > 0 && (
                   <div className="flex items-center justify-between pt-1">
                     <span className={DASHBOARD_TOKENS.sectionLabel}>Detailed Records</span>
-                    <span className="font-mono text-[11px] text-[#3E4A63] dark:text-[#C7CEDE]">
+                    <span className="font-mono text-[11px] text-[#3E4A63] dark:text-[#C5C9D0]">
                       {tableItems.length} table{tableItems.length === 1 ? '' : 's'}
                     </span>
                   </div>
@@ -918,8 +918,8 @@ export default function DashboardCanvas({ initialDashboard, onDeleted }: Props) 
       {/* Drill-down Modal */}
       {(drillLoading || drilldown) && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
-          <div className="max-h-[80vh] w-full max-w-3xl overflow-hidden rounded-2xl border border-[#D4CCBC] bg-white shadow-xl dark:border-[#293961] dark:bg-[#18264A]">
-            <div className="flex items-center justify-between border-b border-[#D4CCBC] px-4 py-3 dark:border-[#293961]">
+          <div className="max-h-[80vh] w-full max-w-3xl overflow-hidden rounded-2xl border border-[#D4CCBC] bg-white shadow-xl dark:border-[#2C3038] dark:bg-[#1C1E22]">
+            <div className="flex items-center justify-between border-b border-[#D4CCBC] px-4 py-3 dark:border-[#2C3038]">
               <div className="text-xs font-bold text-[#14213D] dark:text-[#FAF7F2]">
                 {drillLoading
                   ? 'Loading drill-down...'
@@ -935,7 +935,7 @@ export default function DashboardCanvas({ initialDashboard, onDeleted }: Props) 
                         'drilldown.csv',
                       )
                     }
-                    className="inline-flex items-center gap-1 rounded border border-[#D4CCBC] px-2 py-1 text-[11px] font-medium text-[#3B4D48] hover:bg-[#FCF9F4] dark:border-[#293961] dark:text-[#C7CEDE]"
+                    className="inline-flex items-center gap-1 rounded border border-[#D4CCBC] px-2 py-1 text-[11px] font-medium text-[#3B4D48] hover:bg-[#FCF9F4] dark:border-[#2C3038] dark:text-[#C5C9D0]"
                   >
                     <Download size={11} />
                     CSV
@@ -947,7 +947,7 @@ export default function DashboardCanvas({ initialDashboard, onDeleted }: Props) 
                     setDrilldown(null);
                     setDrillLoading(false);
                   }}
-                  className="rounded p-1 text-[#3E4A63] hover:bg-[#F6F2EA] dark:hover:bg-[#20315C]"
+                  className="rounded p-1 text-[#3E4A63] hover:bg-[#F6F2EA] dark:hover:bg-[#24272D]"
                 >
                   <X size={14} />
                 </button>
@@ -968,16 +968,16 @@ export default function DashboardCanvas({ initialDashboard, onDeleted }: Props) 
                 <div className="py-8 text-center text-xs text-[#3E4A63]">No matching drill-down rows found.</div>
               ) : (
                 <table className="w-full border-collapse text-left text-xs">
-                  <thead className="bg-[#FCF9F4] text-[11px] font-semibold text-[#3E4A63] dark:bg-[#0F1833] dark:text-[#C7CEDE]">
+                  <thead className="bg-[#FCF9F4] text-[11px] font-semibold text-[#3E4A63] dark:bg-[#141619] dark:text-[#C5C9D0]">
                     <tr>
                       {drilldown.columns.map(col => (
-                        <th key={col} className="whitespace-nowrap border-b border-[#D4CCBC] px-2.5 py-2 dark:border-[#293961]">
+                        <th key={col} className="whitespace-nowrap border-b border-[#D4CCBC] px-2.5 py-2 dark:border-[#2C3038]">
                           {human(col)}
                         </th>
                       ))}
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#D4CCBC] dark:divide-[#293961]">
+                  <tbody className="divide-y divide-[#D4CCBC] dark:divide-[#2C3038]">
                     {drilldown.rows.map((r, i) => (
                       <tr key={i}>
                         {drilldown.columns.map(col => {
@@ -988,7 +988,7 @@ export default function DashboardCanvas({ initialDashboard, onDeleted }: Props) 
                             <td
                               key={col}
                               title={exact !== formatted ? `Exact value: ${exact}` : undefined}
-                              className="whitespace-nowrap px-2.5 py-1.5 text-[#14213D] tabular-nums dark:text-[#C7CEDE]"
+                              className="whitespace-nowrap px-2.5 py-1.5 text-[#14213D] tabular-nums dark:text-[#C5C9D0]"
                             >
                               {formatted}
                             </td>

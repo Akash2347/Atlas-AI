@@ -573,7 +573,7 @@ export default function PlainView({
             <GitBranch size={13} />
           </span>
           <span className="font-display text-xs font-bold tracking-tight text-[#172421] dark:text-[#F2F4F5]">
-            Atlas AI
+            Atlas
           </span>
           <span className="text-[11px] text-[#899791]">/</span>
           <span className="text-xs font-semibold text-[#0D9B78] dark:text-[#55BFA3]">Plain View</span>

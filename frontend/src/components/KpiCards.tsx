@@ -141,9 +141,9 @@ export default function KpiCards({ result }: Props) {
         {metrics.map(metric => (
           <div
             key={metric.col}
-            className="rounded-xl border border-[#D4CCBC] bg-[#FCF9F4] px-4 py-3.5 transition-colors duration-150 hover:border-[#B8AF9D] hover:bg-white dark:border-[#293961] dark:bg-[#0F1833] dark:hover:border-[#3B4F82] dark:hover:bg-[#0F1833]"
+            className="rounded-xl border border-[#D4CCBC] bg-[#FCF9F4] px-4 py-3.5 transition-colors duration-150 hover:border-[#B8AF9D] hover:bg-white dark:border-[#2C3038] dark:bg-[#141619] dark:hover:border-[#3C424D] dark:hover:bg-[#141619]"
           >
-            <div className="truncate text-xs font-medium text-[#3E4A63] dark:text-[#C7CEDE]">
+            <div className="truncate text-xs font-medium text-[#3E4A63] dark:text-[#C5C9D0]">
               {metric.label}
             </div>
             <div
@@ -161,7 +161,7 @@ export default function KpiCards({ result }: Props) {
               {metric.formatted}
             </div>
             {entitySubtitle && (
-              <div className="mt-1 truncate text-[11px] text-[#3E4A63] dark:text-[#C7CEDE]">
+              <div className="mt-1 truncate text-[11px] text-[#3E4A63] dark:text-[#C5C9D0]">
                 {entitySubtitle}
               </div>
             )}

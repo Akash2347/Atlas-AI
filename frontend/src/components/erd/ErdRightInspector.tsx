@@ -63,12 +63,12 @@ function ErdRightInspectorInner({
   return (
     <aside
       data-testid="erd-right-inspector"
-      className="flex w-[320px] shrink-0 flex-col border-l border-[#D4CCBC] bg-[#FCF9F4] dark:border-[#20315C] dark:bg-[#0F1833]"
+      className="flex w-[320px] shrink-0 flex-col border-l border-[#D4CCBC] bg-[#FCF9F4] dark:border-[#24272D] dark:bg-[#141619]"
     >
       {/* Inspector Header */}
-      <div className="flex items-center justify-between border-b border-[#D4CCBC] px-3.5 py-2.5 dark:border-[#20315C]">
+      <div className="flex items-center justify-between border-b border-[#D4CCBC] px-3.5 py-2.5 dark:border-[#24272D]">
         <div className="min-w-0">
-          <div className="text-[11px] font-bold uppercase tracking-[0.06em] text-[#3E4A63] dark:text-[#C7CEDE]">
+          <div className="text-[11px] font-bold uppercase tracking-[0.06em] text-[#3E4A63] dark:text-[#C5C9D0]">
             {selectedTable ? 'Table Inspector' : selectedEdge ? 'Relationship Inspector' : 'Schema Inspector'}
           </div>
           <div className="truncate text-[10px] text-[#3E4A63] dark:text-[#737B7E]">
@@ -84,7 +84,7 @@ function ErdRightInspectorInner({
           onClick={onClose}
           title="Collapse inspector"
           aria-label="Collapse inspector"
-          className="rounded-md p-1 text-[#3E4A63] hover:bg-[#D4CCBC]/70 hover:text-[#14213D] dark:text-[#C7CEDE] dark:hover:bg-[#20315C] dark:hover:text-[#FAF7F2]"
+          className="rounded-md p-1 text-[#3E4A63] hover:bg-[#D4CCBC]/70 hover:text-[#14213D] dark:text-[#C5C9D0] dark:hover:bg-[#24272D] dark:hover:text-[#FAF7F2]"
         >
           <PanelRightClose size={14} />
         </button>
@@ -95,7 +95,7 @@ function ErdRightInspectorInner({
         {selectedTable ? (
           <div className="space-y-4">
             {/* Table Identity Header */}
-            <div className="rounded-xl border border-[#D4CCBC] bg-white p-3 dark:border-[#20315C] dark:bg-[#0F1833]">
+            <div className="rounded-xl border border-[#D4CCBC] bg-white p-3 dark:border-[#24272D] dark:bg-[#141619]">
               <div className="flex items-start justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-2">
                   <span
@@ -113,7 +113,7 @@ function ErdRightInspectorInner({
                         ? selectedTable.data.table
                         : `${selectedTable.data.schema}.${selectedTable.data.table}`}
                     </h3>
-                    <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-[#3E4A63] dark:text-[#C7CEDE]">
+                    <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-[#3E4A63] dark:text-[#C5C9D0]">
                       <Database size={10} />
                       <span className="truncate">{selectedTable.data.database}</span>
                       <span>·</span>
@@ -133,11 +133,11 @@ function ErdRightInspectorInner({
               </div>
 
               {selectedTable.data.description ? (
-                <p className="mt-2.5 border-t border-[#F6F2EA] pt-2 text-[11px] leading-4 text-[#3E4A63] dark:border-[#20315C] dark:text-[#C7CEDE]">
+                <p className="mt-2.5 border-t border-[#F6F2EA] pt-2 text-[11px] leading-4 text-[#3E4A63] dark:border-[#24272D] dark:text-[#C5C9D0]">
                   {selectedTable.data.description}
                 </p>
               ) : (
-                <p className="mt-2.5 border-t border-[#F6F2EA] pt-2 text-[11px] italic text-[#6E778C] dark:border-[#20315C] dark:text-[#737B7E]">
+                <p className="mt-2.5 border-t border-[#F6F2EA] pt-2 text-[11px] italic text-[#6E778C] dark:border-[#24272D] dark:text-[#737B7E]">
                   No table description available.
                 </p>
               )}
@@ -153,7 +153,7 @@ function ErdRightInspectorInner({
               ].map(stat => (
                 <div
                   key={stat.label}
-                  className="rounded-lg border border-[#D4CCBC] bg-white px-2.5 py-2 dark:border-[#20315C] dark:bg-[#0F1833]"
+                  className="rounded-lg border border-[#D4CCBC] bg-white px-2.5 py-2 dark:border-[#24272D] dark:bg-[#141619]"
                 >
                   <div className="text-[10px] font-medium text-[#3E4A63] dark:text-[#737B7E]">{stat.label}</div>
                   <div className="mt-0.5 font-mono text-sm font-bold text-[#14213D] dark:text-[#FAF7F2]">
@@ -165,7 +165,7 @@ function ErdRightInspectorInner({
 
             {/* Primary & Foreign Keys Summary */}
             {(selectedTable.data.primaryKeys.length > 0 || selectedTable.data.foreignKeys.length > 0) && (
-              <div className="space-y-2 rounded-xl border border-[#D4CCBC] bg-white p-3 dark:border-[#20315C] dark:bg-[#0F1833]">
+              <div className="space-y-2 rounded-xl border border-[#D4CCBC] bg-white p-3 dark:border-[#24272D] dark:bg-[#141619]">
                 {selectedTable.data.primaryKeys.length > 0 && (
                   <div>
                     <div className="mb-1 flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[#A97928] dark:text-[#D6A85C]">
@@ -206,7 +206,7 @@ function ErdRightInspectorInner({
             {/* Complete Column List */}
             <div>
               <div className="mb-1.5 flex items-center justify-between">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[#3E4A63] dark:text-[#C7CEDE]">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[#3E4A63] dark:text-[#C5C9D0]">
                   Columns ({selectedTable.data.columnOrder.length})
                 </span>
               </div>
@@ -218,11 +218,11 @@ function ErdRightInspectorInner({
                     value={colFilter}
                     onChange={e => setColFilter(e.target.value)}
                     placeholder="Filter columns..."
-                    className="w-full rounded-md border border-[#B8AF9D] bg-white py-1 pl-7 pr-2 text-[11px] text-[#14213D] focus:border-[#EEC067] focus:outline-none dark:border-[#293961] dark:bg-[#0F1833] dark:text-[#FAF7F2]"
+                    className="w-full rounded-md border border-[#B8AF9D] bg-white py-1 pl-7 pr-2 text-[11px] text-[#14213D] focus:border-[#EEC067] focus:outline-none dark:border-[#2C3038] dark:bg-[#141619] dark:text-[#FAF7F2]"
                   />
                 </div>
               )}
-              <div className="max-h-64 divide-y divide-[#F6F2EA] overflow-y-auto rounded-xl border border-[#D4CCBC] bg-white dark:divide-[#20315C] dark:border-[#20315C] dark:bg-[#0F1833]">
+              <div className="max-h-64 divide-y divide-[#F6F2EA] overflow-y-auto rounded-xl border border-[#D4CCBC] bg-white dark:divide-[#24272D] dark:border-[#24272D] dark:bg-[#141619]">
                 {selectedTable.data.columnOrder
                   .filter(c => !colFilter.trim() || c.toLowerCase().includes(colFilter.trim().toLowerCase()))
                   .map(colName => {
@@ -237,10 +237,10 @@ function ErdRightInspectorInner({
                         className={`flex w-full items-center gap-1.5 px-2.5 py-1.5 text-left font-mono text-[11px] transition-colors ${
                           highlightedColumn === colName
                             ? 'bg-[#D9E2FF] dark:bg-[#172724]/70'
-                            : 'hover:bg-[#FCF9F4] dark:hover:bg-[#20315C]'
+                            : 'hover:bg-[#FCF9F4] dark:hover:bg-[#24272D]'
                         }`}
                       >
-                        <span className="min-w-0 flex-1 truncate font-medium text-[#14213D] dark:text-[#C7CEDE]">
+                        <span className="min-w-0 flex-1 truncate font-medium text-[#14213D] dark:text-[#C5C9D0]">
                           {colName}
                         </span>
                         {isPk && (
@@ -269,11 +269,11 @@ function ErdRightInspectorInner({
 
             {/* Connected Relationships */}
             <div>
-              <div className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#3E4A63] dark:text-[#C7CEDE]">
+              <div className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#3E4A63] dark:text-[#C5C9D0]">
                 Relationships ({tableRelationships.outgoing.length + tableRelationships.incoming.length})
               </div>
               {tableRelationships.outgoing.length + tableRelationships.incoming.length === 0 ? (
-                <div className="rounded-lg border border-dashed border-[#B8AF9D] px-3 py-2.5 text-[11px] text-[#3E4A63] dark:border-[#293961] dark:text-[#737B7E]">
+                <div className="rounded-lg border border-dashed border-[#B8AF9D] px-3 py-2.5 text-[11px] text-[#3E4A63] dark:border-[#2C3038] dark:text-[#737B7E]">
                   No declared relationships connect to this table.
                 </div>
               ) : (
@@ -285,7 +285,7 @@ function ErdRightInspectorInner({
                         key={edge.id}
                         type="button"
                         onClick={() => onSelectEdge(edge.id)}
-                        className="w-full rounded-lg border border-[#D4CCBC] bg-white p-2 text-left text-[11px] transition-colors hover:border-[#EEC067] dark:border-[#20315C] dark:bg-[#0F1833] dark:hover:border-[#EEC067]/60"
+                        className="w-full rounded-lg border border-[#D4CCBC] bg-white p-2 text-left text-[11px] transition-colors hover:border-[#EEC067] dark:border-[#24272D] dark:bg-[#141619] dark:hover:border-[#EEC067]/60"
                       >
                         <div className="flex items-center justify-between gap-1">
                           <span className="text-[9px] font-bold uppercase tracking-wider text-[#3E4A63] dark:text-[#737B7E]">
@@ -295,7 +295,7 @@ function ErdRightInspectorInner({
                             {edge.data?.cardinality}
                           </span>
                         </div>
-                        <div className="mt-1 flex items-center gap-1 truncate font-mono text-[10px] text-[#14213D] dark:text-[#C7CEDE]">
+                        <div className="mt-1 flex items-center gap-1 truncate font-mono text-[10px] text-[#14213D] dark:text-[#C5C9D0]">
                           <span className="truncate">
                             {edge.data?.from_table}.{edge.data?.from_columns.join(', ')}
                           </span>
@@ -312,12 +312,12 @@ function ErdRightInspectorInner({
             </div>
 
             {/* Honest Table Statistics Notice */}
-            <div className="rounded-xl border border-[#D4CCBC] bg-white p-3 dark:border-[#20315C] dark:bg-[#0F1833]">
-              <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-[#3E4A63] dark:text-[#C7CEDE]">
+            <div className="rounded-xl border border-[#D4CCBC] bg-white p-3 dark:border-[#24272D] dark:bg-[#141619]">
+              <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-[#3E4A63] dark:text-[#C5C9D0]">
                 Table Statistics
               </div>
               {selectedTable.data.uniqueConstraintCount > 0 && (
-                <div className="mb-1.5 flex items-center justify-between text-[11px] text-[#3B4D48] dark:text-[#C7CEDE]">
+                <div className="mb-1.5 flex items-center justify-between text-[11px] text-[#3B4D48] dark:text-[#C5C9D0]">
                   <span>Unique Constraints</span>
                   <span className="font-mono font-semibold">{selectedTable.data.uniqueConstraintCount}</span>
                 </div>
@@ -350,7 +350,7 @@ function ErdRightInspectorInner({
             </div>
 
             {/* Endpoints */}
-            <div className="space-y-2.5 rounded-xl border border-[#D4CCBC] bg-white p-3 dark:border-[#20315C] dark:bg-[#0F1833]">
+            <div className="space-y-2.5 rounded-xl border border-[#D4CCBC] bg-white p-3 dark:border-[#24272D] dark:bg-[#141619]">
               <div>
                 <div className="text-[10px] font-bold uppercase tracking-wider text-[#3E4A63] dark:text-[#737B7E]">
                   Source (Foreign Key)
@@ -362,15 +362,15 @@ function ErdRightInspectorInner({
                 >
                   {selectedEdge.data.from_table}
                 </button>
-                <div className="mt-0.5 font-mono text-[11px] text-[#3B4D48] dark:text-[#C7CEDE]">
+                <div className="mt-0.5 font-mono text-[11px] text-[#3B4D48] dark:text-[#C5C9D0]">
                   Column: {selectedEdge.data.from_columns.join(', ')}
                 </div>
               </div>
 
               <div className="flex items-center gap-2 py-0.5 text-[#EEC067]">
-                <div className="h-px flex-1 bg-[#D4CCBC] dark:bg-[#20315C]" />
+                <div className="h-px flex-1 bg-[#D4CCBC] dark:bg-[#24272D]" />
                 <ArrowRight size={13} />
-                <div className="h-px flex-1 bg-[#D4CCBC] dark:bg-[#20315C]" />
+                <div className="h-px flex-1 bg-[#D4CCBC] dark:bg-[#24272D]" />
               </div>
 
               <div>
@@ -384,14 +384,14 @@ function ErdRightInspectorInner({
                 >
                   {selectedEdge.data.to_table}
                 </button>
-                <div className="mt-0.5 font-mono text-[11px] text-[#3B4D48] dark:text-[#C7CEDE]">
+                <div className="mt-0.5 font-mono text-[11px] text-[#3B4D48] dark:text-[#C5C9D0]">
                   Column: {selectedEdge.data.to_columns.join(', ')}
                 </div>
               </div>
             </div>
 
             {/* Metadata Details */}
-            <div className="divide-y divide-[#F6F2EA] rounded-xl border border-[#D4CCBC] bg-white text-xs dark:divide-[#20315C] dark:border-[#20315C] dark:bg-[#0F1833]">
+            <div className="divide-y divide-[#F6F2EA] rounded-xl border border-[#D4CCBC] bg-white text-xs dark:divide-[#24272D] dark:border-[#24272D] dark:bg-[#141619]">
               {[
                 { label: 'Relationship Type', value: selectedEdge.data.relationshipType },
                 { label: 'Cardinality', value: selectedEdge.data.cardinality },
@@ -410,12 +410,12 @@ function ErdRightInspectorInner({
           </div>
         ) : (
           <div className="space-y-4">
-            <div className="rounded-xl border border-[#D4CCBC] bg-white p-3.5 dark:border-[#20315C] dark:bg-[#0F1833]">
+            <div className="rounded-xl border border-[#D4CCBC] bg-white p-3.5 dark:border-[#24272D] dark:bg-[#141619]">
               <div className="flex items-center gap-2 text-xs font-bold text-[#14213D] dark:text-[#FAF7F2]">
                 <Info size={14} className="text-[#EEC067]" />
                 Schema Overview
               </div>
-              <p className="mt-1.5 text-[11px] leading-4 text-[#3E4A63] dark:text-[#C7CEDE]">
+              <p className="mt-1.5 text-[11px] leading-4 text-[#3E4A63] dark:text-[#C5C9D0]">
                 Click any table card to inspect its columns, keys, and relationships, or click a connector line to inspect foreign-key details.
               </p>
             </div>
@@ -430,7 +430,7 @@ function ErdRightInspectorInner({
               ].map(item => (
                 <div
                   key={item.label}
-                  className="rounded-lg border border-[#D4CCBC] bg-white px-2.5 py-2 dark:border-[#20315C] dark:bg-[#0F1833]"
+                  className="rounded-lg border border-[#D4CCBC] bg-white px-2.5 py-2 dark:border-[#24272D] dark:bg-[#141619]"
                 >
                   <div className="text-[10px] text-[#3E4A63] dark:text-[#737B7E]">{item.label}</div>
                   <div className="mt-0.5 font-mono text-sm font-bold text-[#14213D] dark:text-[#FAF7F2]">
@@ -440,8 +440,8 @@ function ErdRightInspectorInner({
               ))}
             </div>
 
-            <div className="rounded-xl border border-[#D4CCBC] bg-white p-3 text-[11px] text-[#3E4A63] dark:border-[#20315C] dark:bg-[#0F1833] dark:text-[#C7CEDE]">
-              <div className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#3E4A63] dark:text-[#C7CEDE]">
+            <div className="rounded-xl border border-[#D4CCBC] bg-white p-3 text-[11px] text-[#3E4A63] dark:border-[#24272D] dark:bg-[#141619] dark:text-[#C5C9D0]">
+              <div className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#3E4A63] dark:text-[#C5C9D0]">
                 Legend
               </div>
               <div className="space-y-1.5">

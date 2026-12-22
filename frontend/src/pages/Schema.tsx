@@ -82,7 +82,7 @@ export function AdvisoryDescription({
 }) {
   if (description) return <>{description}</>;
   return (
-    <span className="text-[#3E4A63] dark:text-[#C7CEDE]">
+    <span className="text-[#3E4A63] dark:text-[#C5C9D0]">
       {status !== 'ready' ? 'AI advisory unavailable (see warning above)' : 'Not described'}
     </span>
   );
@@ -124,7 +124,7 @@ export function schemaTableItems(schema: SchemaResponse | null): SchemaTableEntr
 }
 
 function GroupIcon({ icon }: { icon: SchemaGroupIconKey }) {
-  const cls = 'shrink-0 text-[#3E4A63] dark:text-[#C7CEDE]';
+  const cls = 'shrink-0 text-[#3E4A63] dark:text-[#C5C9D0]';
   switch (icon) {
     case 'users':
       return <Users size={16} strokeWidth={1.5} className={cls} />;
@@ -354,7 +354,7 @@ export default function Schema({ sourceRevision = 0, onPlainViewChange }: Schema
   return (
     <div className="space-y-4">
       {/* Header */}
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#D4CCBC] pb-4 dark:border-[#293961]">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#D4CCBC] pb-4 dark:border-[#2C3038]">
         <div className="min-w-0">
           <h1 className="font-display text-2xl font-medium tracking-tight text-[#14213D] dark:text-[#EDEDED]">
             Schema Explorer
@@ -369,7 +369,7 @@ export default function Schema({ sourceRevision = 0, onPlainViewChange }: Schema
             type="button"
             onClick={expandAll}
             disabled={!groups.length}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#D4CCBC] bg-white px-3 text-xs font-medium text-[#3B4D48] transition-colors duration-150 hover:bg-[#F4F6F5] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14213D] disabled:opacity-40 dark:border-[#293961] dark:bg-[#19191B] dark:text-[#D4D4D8] dark:hover:bg-[#232325] dark:focus-visible:ring-[#EEC067]"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#D4CCBC] bg-white px-3 text-xs font-medium text-[#3B4D48] transition-colors duration-150 hover:bg-[#F4F6F5] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14213D] disabled:opacity-40 dark:border-[#2C3038] dark:bg-[#19191B] dark:text-[#D4D4D8] dark:hover:bg-[#232325] dark:focus-visible:ring-[#EEC067]"
           >
             <ChevronsUpDown size={14} strokeWidth={1.5} />
             Expand all
@@ -378,7 +378,7 @@ export default function Schema({ sourceRevision = 0, onPlainViewChange }: Schema
             type="button"
             onClick={collapseAll}
             disabled={!groups.length}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#D4CCBC] bg-white px-3 text-xs font-medium text-[#3B4D48] transition-colors duration-150 hover:bg-[#F4F6F5] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14213D] disabled:opacity-40 dark:border-[#293961] dark:bg-[#19191B] dark:text-[#D4D4D8] dark:hover:bg-[#232325] dark:focus-visible:ring-[#EEC067]"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#D4CCBC] bg-white px-3 text-xs font-medium text-[#3B4D48] transition-colors duration-150 hover:bg-[#F4F6F5] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14213D] disabled:opacity-40 dark:border-[#2C3038] dark:bg-[#19191B] dark:text-[#D4D4D8] dark:hover:bg-[#232325] dark:focus-visible:ring-[#EEC067]"
           >
             <ChevronsDownUp size={14} strokeWidth={1.5} />
             Collapse all
@@ -438,7 +438,7 @@ export default function Schema({ sourceRevision = 0, onPlainViewChange }: Schema
         ].map(stat => (
           <div
             key={stat.label}
-            className="rounded-xl border border-[#D4CCBC] bg-white px-4 py-3 dark:border-[#293961] dark:bg-[#19191B]"
+            className="rounded-xl border border-[#D4CCBC] bg-white px-4 py-3 dark:border-[#2C3038] dark:bg-[#19191B]"
           >
             <div className="text-xs text-[#52645F] dark:text-[#A1A1A6]">{stat.label}</div>
             <div className="mt-1 font-display text-2xl font-medium tabular-nums text-[#14213D] dark:text-[#EDEDED]">
@@ -462,7 +462,7 @@ export default function Schema({ sourceRevision = 0, onPlainViewChange }: Schema
             value={query}
             onChange={e => setQuery(e.target.value)}
             placeholder="Search tables, columns, or descriptions"
-            className="h-9 w-full rounded-lg border border-[#D8E0DD] bg-white pl-9 pr-8 text-sm text-[#14213D] placeholder-[#7A8A85] transition-colors duration-150 focus:border-[#14213D] focus:outline-none dark:border-[#293961] dark:bg-[#19191B] dark:text-[#EDEDED] dark:placeholder-[#85858B] dark:focus:border-[#EEC067]"
+            className="h-9 w-full rounded-lg border border-[#D8E0DD] bg-white pl-9 pr-8 text-sm text-[#14213D] placeholder-[#7A8A85] transition-colors duration-150 focus:border-[#14213D] focus:outline-none dark:border-[#2C3038] dark:bg-[#19191B] dark:text-[#EDEDED] dark:placeholder-[#85858B] dark:focus:border-[#EEC067]"
           />
           {query && (
             <button
@@ -481,7 +481,7 @@ export default function Schema({ sourceRevision = 0, onPlainViewChange }: Schema
             aria-label="Filter by group"
             value={selectedGroupFilter}
             onChange={e => setSelectedGroupFilter(e.target.value)}
-            className="h-9 rounded-lg border border-[#D8E0DD] bg-white px-3 text-xs font-medium text-[#3B4D48] transition-colors duration-150 focus:border-[#14213D] focus:outline-none dark:border-[#293961] dark:bg-[#19191B] dark:text-[#D4D4D8] dark:focus:border-[#EEC067]"
+            className="h-9 rounded-lg border border-[#D8E0DD] bg-white px-3 text-xs font-medium text-[#3B4D48] transition-colors duration-150 focus:border-[#14213D] focus:outline-none dark:border-[#2C3038] dark:bg-[#19191B] dark:text-[#D4D4D8] dark:focus:border-[#EEC067]"
           >
             <option value="all">All groups ({groups.length})</option>
             {groups.map(g => (
@@ -497,7 +497,7 @@ export default function Schema({ sourceRevision = 0, onPlainViewChange }: Schema
             aria-label="Filter by data source"
             value={selectedSourceFilter}
             onChange={e => setSelectedSourceFilter(e.target.value)}
-            className="h-9 rounded-lg border border-[#D8E0DD] bg-white px-3 text-xs font-medium text-[#3B4D48] transition-colors duration-150 focus:border-[#14213D] focus:outline-none dark:border-[#293961] dark:bg-[#19191B] dark:text-[#D4D4D8] dark:focus:border-[#EEC067]"
+            className="h-9 rounded-lg border border-[#D8E0DD] bg-white px-3 text-xs font-medium text-[#3B4D48] transition-colors duration-150 focus:border-[#14213D] focus:outline-none dark:border-[#2C3038] dark:bg-[#19191B] dark:text-[#D4D4D8] dark:focus:border-[#EEC067]"
           >
             <option value="all">All sources ({sourcesList.length})</option>
             {sourcesList.map(src => (
@@ -554,7 +554,7 @@ export default function Schema({ sourceRevision = 0, onPlainViewChange }: Schema
               <section
                 key={group.id}
                 data-testid={`schema-group-${group.id}`}
-                className="rounded-xl border border-[#D4CCBC] bg-white dark:border-[#293961] dark:bg-[#19191B]"
+                className="rounded-xl border border-[#D4CCBC] bg-white dark:border-[#2C3038] dark:bg-[#19191B]"
               >
                 {/* Group Header */}
                 <button
@@ -568,11 +568,11 @@ export default function Schema({ sourceRevision = 0, onPlainViewChange }: Schema
                     <span className="truncate text-sm font-medium text-[#14213D] dark:text-[#EDEDED]">
                       {group.label}
                     </span>
-                    <span className="font-mono text-xs tabular-nums text-[#3E4A63] dark:text-[#C7CEDE]">
+                    <span className="font-mono text-xs tabular-nums text-[#3E4A63] dark:text-[#C5C9D0]">
                       {group.tables.length} {group.tables.length === 1 ? 'table' : 'tables'}
                     </span>
                   </div>
-                  <span className="shrink-0 text-[#3E4A63] dark:text-[#C7CEDE]">
+                  <span className="shrink-0 text-[#3E4A63] dark:text-[#C5C9D0]">
                     {isOpen ? (
                       <ChevronDown size={16} strokeWidth={1.5} />
                     ) : (
@@ -583,7 +583,7 @@ export default function Schema({ sourceRevision = 0, onPlainViewChange }: Schema
 
                 {/* Expanded 2-Column Compact Table Directory */}
                 {isOpen && (
-                  <div className="border-t border-[#D4CCBC] p-3 dark:border-[#293961]">
+                  <div className="border-t border-[#D4CCBC] p-3 dark:border-[#2C3038]">
                     <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
                       {group.tables.map(item => {
                         const isSelected = selectedTableKey === item.key;
@@ -600,7 +600,7 @@ export default function Schema({ sourceRevision = 0, onPlainViewChange }: Schema
                             className={`flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14213D] dark:focus-visible:ring-[#EEC067] ${
                               isSelected
                                 ? 'border-[#14213D] bg-[#D9E2FF]/50 dark:border-[#EEC067]/70 dark:bg-[#232325]'
-                                : 'border-[#E8EEEB] bg-[#FAFAFA] hover:border-[#B8AF9D] hover:bg-white dark:border-[#262628] dark:bg-[#141415] dark:hover:border-[#3B4F82] dark:hover:bg-[#232325]'
+                                : 'border-[#E8EEEB] bg-[#FAFAFA] hover:border-[#B8AF9D] hover:bg-white dark:border-[#262628] dark:bg-[#141415] dark:hover:border-[#3C424D] dark:hover:bg-[#232325]'
                             }`}
                           >
                             <div className="flex min-w-0 items-center gap-2.5">
@@ -611,7 +611,7 @@ export default function Schema({ sourceRevision = 0, onPlainViewChange }: Schema
                                   className={
                                     isSelected
                                       ? 'shrink-0 text-[#14213D] dark:text-[#EEC067]'
-                                      : 'shrink-0 text-[#3E4A63] dark:text-[#C7CEDE]'
+                                      : 'shrink-0 text-[#3E4A63] dark:text-[#C5C9D0]'
                                   }
                                 />
                               ) : (
@@ -621,7 +621,7 @@ export default function Schema({ sourceRevision = 0, onPlainViewChange }: Schema
                                   className={
                                     isSelected
                                       ? 'shrink-0 text-[#14213D] dark:text-[#EEC067]'
-                                      : 'shrink-0 text-[#3E4A63] dark:text-[#C7CEDE]'
+                                      : 'shrink-0 text-[#3E4A63] dark:text-[#C5C9D0]'
                                   }
                                 />
                               )}
@@ -678,7 +678,7 @@ export default function Schema({ sourceRevision = 0, onPlainViewChange }: Schema
                       return (
                         <div
                           data-testid={`schema-detail-${selectedInGroup.name}`}
-                          className="mt-3 rounded-lg border border-[#D4CCBC] bg-[#FAFAFA] p-4 dark:border-[#293961] dark:bg-[#141415]"
+                          className="mt-3 rounded-lg border border-[#D4CCBC] bg-[#FAFAFA] p-4 dark:border-[#2C3038] dark:bg-[#141415]"
                         >
                           <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
                             <div className="min-w-0">
@@ -686,7 +686,7 @@ export default function Schema({ sourceRevision = 0, onPlainViewChange }: Schema
                                 <span className="font-mono text-sm font-medium text-[#14213D] dark:text-[#EDEDED]">
                                   {selectedInGroup.name}
                                 </span>
-                                <span className="font-mono text-xs text-[#3E4A63] dark:text-[#C7CEDE]">
+                                <span className="font-mono text-xs text-[#3E4A63] dark:text-[#C5C9D0]">
                                   {selectedInGroup.db}
                                 </span>
                               </div>
@@ -707,9 +707,9 @@ export default function Schema({ sourceRevision = 0, onPlainViewChange }: Schema
                             </button>
                           </div>
 
-                          <div className="overflow-x-auto rounded-lg border border-[#D4CCBC] bg-white dark:border-[#293961] dark:bg-[#19191B]">
+                          <div className="overflow-x-auto rounded-lg border border-[#D4CCBC] bg-white dark:border-[#2C3038] dark:bg-[#19191B]">
                             <table className="w-full min-w-[480px] text-left text-xs">
-                              <thead className="border-b border-[#D4CCBC] bg-[#FCF9F4] dark:border-[#293961] dark:bg-[#141415]">
+                              <thead className="border-b border-[#D4CCBC] bg-[#FCF9F4] dark:border-[#2C3038] dark:bg-[#141415]">
                                 <tr className="text-xs font-medium text-[#52645F] dark:text-[#A1A1A6]">
                                   <th className="px-4 py-2">Column</th>
                                   <th className="px-4 py-2">Data type</th>
@@ -733,7 +733,7 @@ export default function Schema({ sourceRevision = 0, onPlainViewChange }: Schema
                                         )}
                                       </td>
                                       <td className="px-4 py-2">
-                                        <code className="rounded bg-[#F4F6F5] px-2 py-0.5 font-mono text-[11px] text-[#3B4D48] dark:bg-[#232325] dark:text-[#C7CEDE]">
+                                        <code className="rounded bg-[#F4F6F5] px-2 py-0.5 font-mono text-[11px] text-[#3B4D48] dark:bg-[#232325] dark:text-[#C5C9D0]">
                                           {col.type}
                                         </code>
                                       </td>
@@ -766,7 +766,7 @@ export default function Schema({ sourceRevision = 0, onPlainViewChange }: Schema
                           </div>
 
                           {tableRels.length > 0 && (
-                            <div className="mt-3 rounded-lg border border-[#D4CCBC] bg-white p-3 dark:border-[#293961] dark:bg-[#19191B]">
+                            <div className="mt-3 rounded-lg border border-[#D4CCBC] bg-white p-3 dark:border-[#2C3038] dark:bg-[#19191B]">
                               <div className="mb-1.5 text-xs font-medium text-[#52645F] dark:text-[#A1A1A6]">
                                 Verified foreign-key relationships ({tableRels.length})
                               </div>
@@ -774,7 +774,7 @@ export default function Schema({ sourceRevision = 0, onPlainViewChange }: Schema
                                 {tableRels.map((rel, idx) => (
                                   <div
                                     key={idx}
-                                    className="flex items-center gap-2 font-mono text-xs text-[#3B4D48] dark:text-[#C7CEDE]"
+                                    className="flex items-center gap-2 font-mono text-xs text-[#3B4D48] dark:text-[#C5C9D0]"
                                   >
                                     <Link2
                                       size={12}

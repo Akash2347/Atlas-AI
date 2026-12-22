@@ -11,7 +11,7 @@
  * - Settled job records are bounded to prevent memory leaks.
  */
 
-import { api, streamQuestion, type Message } from './api';
+import { api, streamQuestion, type Message, type ResultData, type TableStreamEventData } from './api';
 import { sanitizeErrorMessage, sanitizeStreamErrorPayload } from './errorSanitizer';
 
 export type ChatJobStatus = 'idle' | 'running' | 'completed' | 'error' | 'stopped';
@@ -23,6 +23,10 @@ export type ActiveChatJob = {
   question: string;
   optimisticUserMessage: Message;
   assistantMessage: Message | null;
+  streamingAnswer: string;
+  textDone: boolean;
+  streamingTable: ResultData;
+  tableStreaming: boolean;
   status: ChatJobStatus;
   startedAtMs: number;
   sequence: number;
@@ -53,6 +57,8 @@ export class ChatRuntimeManager {
   private lastUserQuestion = '';
   private lastQuestionByChat = new Map<string, string>();
   private sequenceCounter = 0;
+  private pendingTokenBuffers = new Map<string, string>();
+  private tokenRafIds = new Map<string, number>();
   private cachedSnapshot: readonly ActiveChatJob[] = [];
   private streamFn: StreamFn;
   private stopFn: StopFn;
@@ -166,6 +172,111 @@ export class ChatRuntimeManager {
     }
   }
 
+  private clearTokenFlush(requestId: string): void {
+    const rafId = this.tokenRafIds.get(requestId);
+    if (rafId !== undefined && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(rafId);
+    }
+    this.tokenRafIds.delete(requestId);
+    this.pendingTokenBuffers.delete(requestId);
+  }
+
+  private appendToken(requestId: string, delta: string): void {
+    if (!delta) return;
+    const existing = this.jobs.get(requestId);
+    if (!existing || existing.status !== 'running') return;
+
+    // Emit the very first token immediately (0ms delay) so the neural wave indicator
+    // transitions to the streaming answer the instant token #1 arrives.
+    if (!existing.streamingAnswer && !this.pendingTokenBuffers.has(requestId)) {
+      this.updateJob(requestId, { streamingAnswer: delta });
+      return;
+    }
+
+    const combined = (this.pendingTokenBuffers.get(requestId) ?? '') + delta;
+    this.pendingTokenBuffers.set(requestId, combined);
+
+    if (typeof requestAnimationFrame !== 'function') {
+      this.pendingTokenBuffers.delete(requestId);
+      this.updateJob(requestId, { streamingAnswer: existing.streamingAnswer + combined });
+      return;
+    }
+
+    if (this.tokenRafIds.has(requestId)) return;
+    const id = requestAnimationFrame(() => {
+      this.tokenRafIds.delete(requestId);
+      const buffered = this.pendingTokenBuffers.get(requestId);
+      this.pendingTokenBuffers.delete(requestId);
+      if (!buffered) return;
+      const latest = this.jobs.get(requestId);
+      if (!latest || latest.status !== 'running') return;
+      this.updateJob(requestId, { streamingAnswer: latest.streamingAnswer + buffered });
+    });
+    this.tokenRafIds.set(requestId, id);
+  }
+
+  private flushPendingTokensNow(requestId: string): void {
+    const rafId = this.tokenRafIds.get(requestId);
+    if (rafId !== undefined && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(rafId);
+    }
+    this.tokenRafIds.delete(requestId);
+    const buffered = this.pendingTokenBuffers.get(requestId);
+    this.pendingTokenBuffers.delete(requestId);
+    if (!buffered) return;
+    const latest = this.jobs.get(requestId);
+    if (!latest || latest.status !== 'running') return;
+    this.updateJob(requestId, { streamingAnswer: latest.streamingAnswer + buffered });
+  }
+
+  private applyTableEvent(requestId: string, payload: TableStreamEventData): void {
+    const existing = this.jobs.get(requestId);
+    if (!existing || existing.status !== 'running') return;
+    if (payload.phase === 'columns') {
+      this.updateJob(requestId, {
+        tableStreaming: true,
+        streamingTable: {
+          columns: payload.columns,
+          rows: [],
+          display_rows: [],
+          row_count: 0,
+          total_row_count: payload.total_row_count ?? 0,
+          column_semantics: payload.column_semantics,
+          dialect: payload.dialect ?? null,
+          sql: payload.sql,
+          truncated: false,
+        },
+      });
+    } else if (payload.phase === 'rows') {
+      const prev = existing.streamingTable;
+      if (!prev) return;
+      const incoming = Array.isArray(payload.rows) ? payload.rows : [];
+      if (incoming.length === 0) return;
+      const mergedRows = [...(prev.rows ?? []), ...incoming];
+      this.updateJob(requestId, {
+        streamingTable: {
+          ...prev,
+          rows: mergedRows,
+          display_rows: mergedRows,
+          row_count: mergedRows.length,
+          total_row_count: Math.max(prev.total_row_count ?? 0, mergedRows.length),
+        },
+      });
+    } else if (payload.phase === 'done') {
+      const prev = existing.streamingTable;
+      this.updateJob(requestId, {
+        tableStreaming: false,
+        streamingTable: prev
+          ? {
+              ...prev,
+              row_count: payload.row_count ?? prev.row_count,
+              total_row_count: Math.max(prev.total_row_count ?? 0, payload.row_count ?? prev.row_count),
+            }
+          : null,
+      });
+    }
+  }
+
   private updateJob(requestId: string, patch: Partial<ActiveChatJob>): void {
     const existing = this.jobs.get(requestId);
     if (!existing) return;
@@ -214,6 +325,10 @@ export class ChatRuntimeManager {
       question,
       optimisticUserMessage,
       assistantMessage: null,
+      streamingAnswer: '',
+      textDone: false,
+      streamingTable: null,
+      tableStreaming: false,
       status: 'running',
       startedAtMs: Date.now(),
       sequence: ++this.sequenceCounter,
@@ -251,11 +366,28 @@ export class ChatRuntimeManager {
             }
             return;
           }
+          if (event.kind === 'token') {
+            if (typeof event.data.delta === 'string' && event.data.delta) {
+              this.appendToken(requestId, event.data.delta);
+            }
+            return;
+          }
+          if (event.kind === 'text_done') {
+            this.flushPendingTokensNow(requestId);
+            this.updateJob(requestId, { textDone: true });
+            return;
+          }
+          if (event.kind === 'table') {
+            this.applyTableEvent(requestId, event.data);
+            return;
+          }
           if (event.kind === 'answer') {
             answered = true;
+            this.clearTokenFlush(requestId);
             const resolvedChatId = event.data.chat_id;
             const assistantMessage: Message = {
               id: event.data.message_id,
+              clientKey: requestId,
               role: 'assistant',
               content: event.data.answer,
               result: event.data.result,
@@ -264,6 +396,10 @@ export class ChatRuntimeManager {
             this.updateJob(requestId, {
               chatId: resolvedChatId,
               assistantMessage,
+              streamingAnswer: '',
+              textDone: true,
+              streamingTable: null,
+              tableStreaming: false,
               status: 'completed',
               dashboardProgress: null,
               reconnecting: false,
@@ -274,6 +410,7 @@ export class ChatRuntimeManager {
             this.callbacks.onRefreshChats?.();
           } else if (event.kind === 'error') {
             answered = true;
+            this.clearTokenFlush(requestId);
             const sanitized = sanitizeStreamErrorPayload(event.data);
             const mergedResult = {
               ...(event.data.result ?? { rows: [], columns: [], row_count: 0, truncated: false }),
@@ -282,6 +419,7 @@ export class ChatRuntimeManager {
             const resolvedChatId = event.data.chat_id ?? currentJob.chatId ?? null;
             const assistantMessage: Message = {
               id: `error-${requestId}`,
+              clientKey: requestId,
               role: 'assistant',
               content: sanitized.message,
               result: mergedResult,
@@ -289,6 +427,10 @@ export class ChatRuntimeManager {
             this.updateJob(requestId, {
               chatId: resolvedChatId,
               assistantMessage,
+              streamingAnswer: '',
+              textDone: true,
+              streamingTable: null,
+              tableStreaming: false,
               status: 'error',
               dashboardProgress: null,
               reconnecting: false,
@@ -299,7 +441,12 @@ export class ChatRuntimeManager {
             this.callbacks.onRefreshChats?.();
           } else if (event.kind === 'cancelled') {
             answered = true;
+            this.clearTokenFlush(requestId);
             this.updateJob(requestId, {
+              streamingAnswer: '',
+              textDone: true,
+              streamingTable: null,
+              tableStreaming: false,
               status: 'stopped',
               dashboardProgress: null,
               explicitlyStopped: true,
@@ -318,7 +465,12 @@ export class ChatRuntimeManager {
         postJob &&
         postJob.status === 'running'
       ) {
+        this.clearTokenFlush(requestId);
         this.updateJob(requestId, {
+          streamingAnswer: '',
+          textDone: true,
+          streamingTable: null,
+          tableStreaming: false,
           status: 'error',
           error: 'Something went wrong while processing your request. Please try again.',
           dashboardProgress: null,
@@ -326,12 +478,25 @@ export class ChatRuntimeManager {
         });
       }
     } catch (err) {
+      this.clearTokenFlush(requestId);
       const errJob = this.jobs.get(requestId);
       if (!errJob) return;
       if (controller.signal.aborted || errJob.explicitlyStopped) {
-        this.updateJob(requestId, { status: 'stopped', dashboardProgress: null, reconnecting: false });
+        this.updateJob(requestId, {
+          streamingAnswer: '',
+          textDone: true,
+          streamingTable: null,
+          tableStreaming: false,
+          status: 'stopped',
+          dashboardProgress: null,
+          reconnecting: false,
+        });
       } else {
         this.updateJob(requestId, {
+          streamingAnswer: '',
+          textDone: true,
+          streamingTable: null,
+          tableStreaming: false,
           status: 'error',
           error: sanitizeErrorMessage(err, 'stream'),
           dashboardProgress: null,
@@ -339,6 +504,7 @@ export class ChatRuntimeManager {
         });
       }
     } finally {
+      this.clearTokenFlush(requestId);
       if (this.controllers.get(requestId) === controller) {
         this.controllers.delete(requestId);
       }
@@ -351,7 +517,12 @@ export class ChatRuntimeManager {
   stopRequest(requestId: string): void {
     const job = this.jobs.get(requestId);
     if (!job || job.status !== 'running') return;
+    this.clearTokenFlush(requestId);
     this.updateJob(requestId, {
+      streamingAnswer: '',
+      textDone: true,
+      streamingTable: null,
+      tableStreaming: false,
       status: 'stopped',
       dashboardProgress: null,
       explicitlyStopped: true,

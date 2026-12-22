@@ -25,7 +25,7 @@ function iconFor(semType: SemanticType, value: number) {
   if (semType === 'count') {
     return { Icon: Hash, accent: 'bg-[#14213D] dark:bg-[#EEC067]', cls: 'border-[#B6C6F2] bg-[#D9E2FF] text-[#14213D] dark:border-[#EEC067]/35 dark:bg-[#EEC067]/15 dark:text-[#EEC067]' };
   }
-  return { Icon: Activity, accent: 'bg-[#14213D] dark:bg-[#EEC067]', cls: 'border-[#D4CCBC] bg-[#FCF9F4] text-[#3E4A63] dark:border-[#3B4F82] dark:bg-[#20315C] dark:text-[#C7CEDE]' };
+  return { Icon: Activity, accent: 'bg-[#14213D] dark:bg-[#EEC067]', cls: 'border-[#D4CCBC] bg-[#FCF9F4] text-[#3E4A63] dark:border-[#3C424D] dark:bg-[#24272D] dark:text-[#C5C9D0]' };
 }
 
 const DELTA_COL_RE = /(?:^|[\s_-])(?:pct_change|percent_change|change_pct|growth_pct|growth_rate|growth|delta|variance_pct|mom|yoy|qoq)(?:$|[\s_-])/i;
@@ -41,7 +41,7 @@ export default function DashboardKpiWidget({
   const rows = widget.display_rows ?? widget.rows ?? [];
   const row = rows[0];
   if (!row) {
-    return <p className="text-xs text-[#3E4A63] dark:text-[#C7CEDE]">No metric value returned.</p>;
+    return <p className="text-xs text-[#3E4A63] dark:text-[#C5C9D0]">No metric value returned.</p>;
   }
 
   const cols = widget.columns?.length ? widget.columns : Object.keys(row);
@@ -159,7 +159,7 @@ export default function DashboardKpiWidget({
             {primary.formatted}
           </div>
           {contextLabel && (
-            <div className="mt-0.5 truncate text-xs text-[#3E4A63] dark:text-[#C7CEDE]">
+            <div className="mt-0.5 truncate text-xs text-[#3E4A63] dark:text-[#C5C9D0]">
               {contextLabel}
             </div>
           )}
@@ -179,15 +179,15 @@ export default function DashboardKpiWidget({
             {deltaBadge.value >= 0 ? <TrendingUp size={11} aria-hidden="true" /> : <TrendingDown size={11} aria-hidden="true" />}
             {deltaBadge.formatted}
           </span>
-          <span className="truncate text-[11px] text-[#3E4A63] dark:text-[#C7CEDE]">{deltaBadge.label}</span>
+          <span className="truncate text-[11px] text-[#3E4A63] dark:text-[#C5C9D0]">{deltaBadge.label}</span>
         </div>
       )}
 
       {secondary.length > 0 && (
-        <div className="flex flex-wrap gap-x-3 gap-y-1 border-t border-[#D4CCBC] pt-2 dark:border-[#293961]">
+        <div className="flex flex-wrap gap-x-3 gap-y-1 border-t border-[#D4CCBC] pt-2 dark:border-[#2C3038]">
           {secondary.map(item => (
             <div key={item.col} className="text-[11px]" title={item.exactFormatted}>
-              <span className="text-[#3E4A63] dark:text-[#C7CEDE]">{item.label}: </span>
+              <span className="text-[#3E4A63] dark:text-[#C5C9D0]">{item.label}: </span>
               <span className="font-semibold text-[#14213D] tabular-nums dark:text-[#FAF7F2]">{item.formatted}</span>
             </div>
           ))}

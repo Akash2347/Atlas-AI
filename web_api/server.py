@@ -126,9 +126,10 @@ COOKIE = "analyst_session"
 SESSION_AGE_SECONDS = 60 * 60 * 24 * 7
 COOKIE_SECURE = os.getenv("WEB_SECURE_COOKIES", "false").lower() in {"true", "1", "yes"}
 DEV_ORIGINS = {"http://localhost:5173", "http://127.0.0.1:5173"}
-ALLOWED_ORIGINS = DEV_ORIGINS | {
+_EXTRA_ORIGINS = {
     entry.strip().rstrip("/") for entry in os.getenv("WEB_ORIGINS", "").split(",") if entry.strip()
 }
+ALLOWED_ORIGINS = _EXTRA_ORIGINS if COOKIE_SECURE else (DEV_ORIGINS | _EXTRA_ORIGINS)
 
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
@@ -329,11 +330,24 @@ async def security_headers(request: Request, call_next):
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
     if request.url.path.startswith("/api/"):
-        response.headers["Cache-Control"] = "no-store"
+        response.headers.setdefault("Cache-Control", "no-store")
         response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'"
     else:
         response.headers["Content-Security-Policy"] = "frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
     return response
+
+
+_SESSION_CACHE_TTL_SECONDS = 15.0
+_session_cache: dict[str, tuple[float, dict]] = {}
+_session_cache_lock = threading.Lock()
+
+
+def _invalidate_session_cache(token: str | None = None) -> None:
+    with _session_cache_lock:
+        if token is None:
+            _session_cache.clear()
+        else:
+            _session_cache.pop(token, None)
 
 
 def _current_user(session: str | None = Cookie(None, alias=COOKIE)) -> dict:
@@ -344,14 +358,28 @@ def _current_user(session: str | None = Cookie(None, alias=COOKIE)) -> dict:
         identifier = int(data["user_id"])
     except (BadSignature, SignatureExpired, KeyError, TypeError, ValueError):
         raise HTTPException(401, "Your session expired. Please sign in again.")
+    now = time.monotonic()
+    with _session_cache_lock:
+        cached = _session_cache.get(session)
+        if cached is not None and cached[0] > now:
+            return dict(cached[1])
     if USERS.is_session_revoked(session):
+        _invalidate_session_cache(session)
         raise HTTPException(401, "Your session has been signed out. Please sign in again.")
-    # Look up current user each time; do not trust user data in the signed token.
+    # Look up current user; do not trust user data in the signed token.
     with USERS._connect() as connection:
         row = connection.execute("SELECT id,name,email,role FROM users WHERE id = ?", (identifier,)).fetchone()
     if not row:
+        _invalidate_session_cache(session)
         raise HTTPException(401, "Please sign in again.")
-    return dict(row)
+    user_dict = dict(row)
+    with _session_cache_lock:
+        if len(_session_cache) > 1000:
+            expired = [k for k, (exp, _) in _session_cache.items() if exp <= now]
+            for k in expired:
+                _session_cache.pop(k, None)
+        _session_cache[session] = (now + _SESSION_CACHE_TTL_SECONDS, user_dict)
+    return dict(user_dict)
 
 
 def _set_session(response: Response, user: dict):
@@ -535,6 +563,7 @@ class Workspace:
         "component": "",
         "detail": "Waiting to inspect schema",
     })
+    last_used_at: float = field(default_factory=time.time)
 
     def chat_lock(self, chat_id: int) -> threading.RLock:
         with self.state_lock:
@@ -552,17 +581,95 @@ def _invalidate_schema_cache(ws: Workspace) -> None:
         ws.schema_dirty = True
 
 
+# Supported deployment topology: single FastAPI worker + multi-threaded SQL/SSE +
+# dedicated async Rust Inference Engine (in-memory workspace & job registry).
+_WORKSPACE_IDLE_TTL_SECONDS = float(os.getenv("ATLAS_WORKSPACE_IDLE_TTL_SECONDS", "1800"))
+_MAX_WORKSPACES = max(4, int(os.getenv("ATLAS_MAX_WORKSPACES", "64")))
 _workspaces: dict[int, Workspace] = {}
 _workspaces_lock = threading.Lock()
 
 
+def _workspace_is_busy(ws: Workspace) -> bool:
+    with ws.active_lock:
+        if ws.active_requests:
+            return True
+        return any(j.get("status") == "running" for j in ws.active_jobs.values())
+
+
+def _dispose_workspace(ws: Workspace) -> None:
+    with ws.state_lock:
+        connectors = list(ws.connectors.values())
+        ws.connectors.clear()
+        ws.sheets.clear()
+        ws.cached_schema = None
+        ws.schema_dirty = True
+        ws.agent = None
+    for conn in connectors:
+        close_fn = getattr(conn, "close", None)
+        if callable(close_fn):
+            try:
+                close_fn()
+            except Exception:
+                pass
+
+
+def _evict_idle_workspaces_unlocked(now: float, *, exclude_user_id: int | None = None) -> list[Workspace]:
+    evicted: list[Workspace] = []
+    # 1. Evict workspaces idle longer than TTL (never evict active running workspaces).
+    for uid in list(_workspaces.keys()):
+        if uid == exclude_user_id:
+            continue
+        ws = _workspaces[uid]
+        if (now - ws.last_used_at) >= _WORKSPACE_IDLE_TTL_SECONDS and not _workspace_is_busy(ws):
+            evicted.append(_workspaces.pop(uid))
+    # 2. Enforce upper bound by evicting oldest idle workspaces first.
+    if len(_workspaces) > _MAX_WORKSPACES:
+        idle_candidates = sorted(
+            (
+                (ws.last_used_at, uid)
+                for uid, ws in _workspaces.items()
+                if uid != exclude_user_id and not _workspace_is_busy(ws)
+            ),
+            key=lambda item: item[0],
+        )
+        for _, uid in idle_candidates:
+            if len(_workspaces) <= _MAX_WORKSPACES:
+                break
+            evicted.append(_workspaces.pop(uid))
+    return evicted
+
+
+def evict_user_workspace(user_id: int) -> bool:
+    """Dispose a user's in-memory workspace if idle (e.g. on logout)."""
+    removed: Workspace | None = None
+    with _workspaces_lock:
+        ws = _workspaces.get(user_id)
+        if ws is not None and not _workspace_is_busy(ws):
+            removed = _workspaces.pop(user_id, None)
+    if removed is not None:
+        _dispose_workspace(removed)
+        return True
+    return False
+
+
 def workspace(user_id: int) -> Workspace:
+    now = time.time()
+    evicted: list[Workspace] = []
     with _workspaces_lock:
         if user_id not in _workspaces:
             selection = USERS.sql_selection(user_id)
-            _workspaces[user_id] = Workspace(authorization_context=str(user_id),
-                                              sql_provider=selection["provider"], sql_model=selection["model"])
-        return _workspaces[user_id]
+            _workspaces[user_id] = Workspace(
+                authorization_context=str(user_id),
+                sql_provider=selection["provider"],
+                sql_model=selection["model"],
+                last_used_at=now,
+            )
+            evicted = _evict_idle_workspaces_unlocked(now, exclude_user_id=user_id)
+        ws = _workspaces[user_id]
+        ws.last_used_at = now
+    for old_ws in evicted:
+        _dispose_workspace(old_ws)
+    return ws
 
 
 def _sync_workspace_provider(ws: Workspace) -> dict:
@@ -703,35 +810,22 @@ def signup(data: SignUp, request: Request, response: Response):
     return {"user": user}
 
 
-_login_attempts: dict[str, list[float]] = {}
-_login_lock = threading.Lock()
-
-
 @app.post("/api/auth/login")
 def login(data: Credentials, request: Request, response: Response):
     client = request.client.host if request.client else "unknown"
     email_key = (data.email or "").strip().lower()
-    now = time.time()
-    with _login_lock:
-        if len(_login_attempts) > 2000:
-            stale = [k for k, ts in _login_attempts.items() if not ts or now - ts[-1] >= 120]
-            for k in stale:
-                _login_attempts.pop(k, None)
-        recent_ip = [t for t in _login_attempts.get(client, []) if now - t < 120]
-        recent_acct = [t for t in _login_attempts.get(f"{client}:{email_key}", []) if now - t < 120]
-        if len(recent_ip) >= 15 or len(recent_acct) >= 10:
-            raise HTTPException(429, "Too many attempts. Please try again later.")
-        _login_attempts[client] = recent_ip
-        _login_attempts[f"{client}:{email_key}"] = recent_acct
+    acct_key = f"{client}:{email_key}"
+    if _rate_limit_exceeded("auth_login_ip", client, limit=15, window_seconds=120) or _rate_limit_exceeded(
+        "auth_login_acct", acct_key, limit=10, window_seconds=120
+    ):
+        raise HTTPException(429, "Too many attempts. Please try again later.")
     try:
         user = USERS.authenticate(data.email, data.password)
     except AuthError as exc:
-        with _login_lock:
-            _login_attempts.setdefault(client, []).append(now)
-            _login_attempts.setdefault(f"{client}:{email_key}", []).append(now)
+        _record_rate_hit("auth_login_ip", client, window_seconds=120)
+        _record_rate_hit("auth_login_acct", acct_key, window_seconds=120)
         raise HTTPException(401, str(exc))
-    with _login_lock:
-        _login_attempts.pop(f"{client}:{email_key}", None)
+    _clear_rate_bucket("auth_login_acct", acct_key)
     _set_session(response, user)
     return {"user": user}
 
@@ -739,6 +833,7 @@ def login(data: Credentials, request: Request, response: Response):
 @app.post("/api/auth/logout")
 def logout(response: Response, session: str | None = Cookie(None, alias=COOKIE)):
     if session:
+        _invalidate_session_cache(session)
         uid = None
         try:
             uid = int(SIGNER.loads(session, max_age=SESSION_AGE_SECONDS)["user_id"])
@@ -748,6 +843,8 @@ def logout(response: Response, session: str | None = Cookie(None, alias=COOKIE))
             USERS.revoke_session_by_token(session, user_id=uid)
         except Exception:
             pass
+        if uid is not None:
+            evict_user_workspace(uid)
     response.delete_cookie(COOKIE, path="/")
     return {"ok": True}
 
@@ -956,14 +1053,43 @@ _rate_buckets: dict[tuple[str, str], list[float]] = {}
 _rate_lock = threading.Lock()
 
 
+def _prune_rate_buckets_unlocked(now: float, window_seconds: int) -> None:
+    if len(_rate_buckets) > 2000:
+        stale_keys = [bk for bk, ts in _rate_buckets.items() if not ts or now - ts[-1] >= window_seconds]
+        for bk in stale_keys:
+            _rate_buckets.pop(bk, None)
+
+
+def _rate_limit_exceeded(bucket: str, key: str, limit: int, window_seconds: int) -> bool:
+    now = time.time()
+    k = (bucket, key)
+    with _rate_lock:
+        _prune_rate_buckets_unlocked(now, window_seconds)
+        recent = [t for t in _rate_buckets.get(k, []) if now - t < window_seconds]
+        _rate_buckets[k] = recent
+        return len(recent) >= limit
+
+
+def _record_rate_hit(bucket: str, key: str, window_seconds: int = 120) -> None:
+    now = time.time()
+    k = (bucket, key)
+    with _rate_lock:
+        _prune_rate_buckets_unlocked(now, window_seconds)
+        recent = [t for t in _rate_buckets.get(k, []) if now - t < window_seconds]
+        recent.append(now)
+        _rate_buckets[k] = recent
+
+
+def _clear_rate_bucket(bucket: str, key: str) -> None:
+    with _rate_lock:
+        _rate_buckets.pop((bucket, key), None)
+
+
 def _enforce_rate_limit(bucket: str, key: str, limit: int, window_seconds: int) -> None:
     now = time.time()
     k = (bucket, key)
     with _rate_lock:
-        if len(_rate_buckets) > 2000:
-            stale_keys = [bk for bk, ts in _rate_buckets.items() if not ts or now - ts[-1] >= window_seconds]
-            for bk in stale_keys:
-                _rate_buckets.pop(bk, None)
+        _prune_rate_buckets_unlocked(now, window_seconds)
         recent = [t for t in _rate_buckets.get(k, []) if now - t < window_seconds]
         if len(recent) >= limit:
             raise HTTPException(429, "Too many requests. Please wait a moment and try again.")
@@ -2062,7 +2188,11 @@ async def chat_ask(payload: ChatInput, request: Request, user: dict = Depends(_c
 
     def execute():
         perf_log = logging.getLogger("atlas.performance")
+        from agent.gemini_qwen_pipeline import active_answer_stream, active_table_stream, active_text_done
         budget_token = active_budget.set(request_budget)
+        stream_token = active_answer_stream.set(lambda delta: send("token", {"delta": delta}) if delta else None)
+        text_done_token = active_text_done.set(lambda: send("text_done", {}))
+        table_token = active_table_stream.set(lambda payload: send("table", payload) if isinstance(payload, dict) else None)
         perf_log.info(
             "[ATLAS][REQ:%s][REQUEST_RECEIVED] correlation_id=%s chat_id=%s question_chars=%d",
             request_id,
@@ -2380,6 +2510,9 @@ async def chat_ask(payload: ChatInput, request: Request, user: dict = Depends(_c
                 correlation_id,
                 final_state,
             )
+            active_table_stream.reset(table_token)
+            active_text_done.reset(text_done_token)
+            active_answer_stream.reset(stream_token)
             active_budget.reset(budget_token)
             with ws.active_lock:
                 ws.active_requests.pop(request_id, None)
@@ -2435,8 +2568,13 @@ async def chat_ask(payload: ChatInput, request: Request, user: dict = Depends(_c
 
     return StreamingResponse(
         events(),
-        media_type="text/event-stream",
-        headers={"X-Accel-Buffering": "no", "X-Correlation-ID": correlation_id},
+        media_type="text/event-stream; charset=utf-8",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+            "X-Correlation-ID": correlation_id,
+        },
     )
 
 

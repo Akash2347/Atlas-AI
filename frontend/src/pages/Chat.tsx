@@ -187,15 +187,33 @@ export default function Chat({
         list.push(activeJob.optimisticUserMessage);
       }
       list.push(activeJob.assistantMessage);
+    } else if (
+      activeJob.status === 'running' &&
+      Boolean(activeJob.streamingAnswer)
+    ) {
+      // Never render a streaming table before its preceding answer text has begun.
+      // Table rows still accumulate progressively in state in the background and appear
+      // in their exact position below the text once text generation starts.
+      list.push({
+        id: `streaming-${activeJob.requestId}`,
+        clientKey: activeJob.requestId,
+        role: 'assistant',
+        content: activeJob.streamingAnswer,
+        result: activeJob.streamingTable ?? undefined,
+      });
     }
     return list;
   }, [messages, activeJob, jobMatchesCurrentChat]);
+
+  const streamingAnswer = isJobRunningForCurrentChat ? activeJob?.streamingAnswer ?? '' : '';
+  const streamingTable = isJobRunningForCurrentChat ? activeJob?.streamingTable ?? null : null;
+  const hasStreamingContent = Boolean(streamingAnswer);
 
   useEffect(() => {
     if (visible) {
       bottom.current?.scrollIntoView({ behavior: isJobRunningForCurrentChat ? 'smooth' : 'instant' });
     }
-  }, [displayedMessages.length, isJobRunningForCurrentChat, visible]);
+  }, [displayedMessages.length, isJobRunningForCurrentChat, streamingAnswer.length, streamingTable?.row_count, visible]);
 
   const totalSources = (overview?.connected_databases ?? 0) + (overview?.loaded_sheets ?? 0);
   const hasSources = totalSources > 0;
@@ -247,29 +265,29 @@ export default function Chat({
         {!displayedMessages.length && !isJobRunningForCurrentChat ? (
           <div className="my-auto py-4">
             <div className="card p-6 sm:p-8">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#D4CCBC] pb-5 dark:border-[#293961]">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#D4CCBC] pb-5 dark:border-[#2C3038]">
                 <div>
                   <h1 className="font-display text-2xl font-semibold tracking-[-0.02em] text-[#14213D] dark:text-[#FAF7F2]">
                     What would you like to analyze?
                   </h1>
-                  <p className="mt-1.5 max-w-2xl text-[13px] leading-6 text-[#3E4A63] dark:text-[#C7CEDE]">
+                  <p className="mt-1.5 max-w-2xl text-[13px] leading-6 text-[#3E4A63] dark:text-[#C5C9D0]">
                     Ask questions in plain English across your connected SQL databases and
                     spreadsheets. Atlas validates read-only queries and presents grounded tables,
                     pivots, charts, and dashboards.
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-3 text-xs text-[#3E4A63] dark:text-[#C7CEDE]">
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[#D4CCBC] bg-[#FCF9F4] px-2.5 py-1 font-mono tabular-nums dark:border-[#293961] dark:bg-[#0F1833]">
+                <div className="flex flex-wrap items-center gap-3 text-xs text-[#3E4A63] dark:text-[#C5C9D0]">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[#D4CCBC] bg-[#FCF9F4] px-2.5 py-1 font-mono tabular-nums dark:border-[#2C3038] dark:bg-[#141619]">
                     <span
                       className={`h-1.5 w-1.5 rounded-full ${
                         hasSources
                           ? 'bg-[#147D57] dark:bg-[#55B88A]'
-                          : 'bg-[#6E778C] dark:bg-[#8C98B5]'
+                          : 'bg-[#6E778C] dark:bg-[#8B919E]'
                       }`}
                     />
                     {totalSources} {totalSources === 1 ? 'source' : 'sources'}
                   </span>
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[#D4CCBC] bg-[#FCF9F4] px-2.5 py-1 dark:border-[#293961] dark:bg-[#0F1833]">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[#D4CCBC] bg-[#FCF9F4] px-2.5 py-1 dark:border-[#2C3038] dark:bg-[#141619]">
                     <ShieldCheck size={14} strokeWidth={1.5} className="text-[#147D57] dark:text-[#55B88A]" />
                     Read-only verified
                   </span>
@@ -305,9 +323,9 @@ export default function Chat({
                     type="button"
                     onClick={() => send(prompt)}
                     disabled={isJobRunningForCurrentChat || !hasSources}
-                    className="group flex items-start gap-3 rounded-xl border border-[#D4CCBC] bg-[#FCF9F4] p-4 text-left transition-colors duration-150 hover:border-[#14213D] hover:bg-white hover:shadow-xs disabled:cursor-not-allowed disabled:opacity-55 dark:border-[#293961] dark:bg-[#0F1833] dark:hover:border-[#EEC067]/60 dark:hover:bg-[#20315C] dark:hover:shadow-none"
+                    className="group flex items-start gap-3 rounded-xl border border-[#D4CCBC] bg-[#FCF9F4] p-4 text-left transition-colors duration-150 hover:border-[#14213D] hover:bg-white hover:shadow-xs disabled:cursor-not-allowed disabled:opacity-55 dark:border-[#2C3038] dark:bg-[#141619] dark:hover:border-[#EEC067]/60 dark:hover:bg-[#24272D] dark:hover:shadow-none"
                   >
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#D4CCBC] bg-white text-[#3E4A63] transition-colors group-hover:border-[#B6C6F2] group-hover:bg-[#D9E2FF] group-hover:text-[#14213D] dark:border-[#293961] dark:bg-[#18264A] dark:text-[#C7CEDE] dark:group-hover:border-[#2E457D] dark:group-hover:bg-[#1E2F5A] dark:group-hover:text-[#EEC067]">
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#D4CCBC] bg-white text-[#3E4A63] transition-colors group-hover:border-[#B6C6F2] group-hover:bg-[#D9E2FF] group-hover:text-[#14213D] dark:border-[#2C3038] dark:bg-[#1C1E22] dark:text-[#C5C9D0] dark:group-hover:border-[#454C59] dark:group-hover:bg-[#262A32] dark:group-hover:text-[#EEC067]">
                       <Icon size={16} strokeWidth={1.5} />
                     </div>
                     <div className="min-w-0 flex-1">
@@ -316,10 +334,10 @@ export default function Chat({
                         <ArrowUpRight
                           size={14}
                           strokeWidth={1.5}
-                          className="shrink-0 text-[#6E778C] transition-colors group-hover:text-[#14213D] dark:text-[#8C98B5] dark:group-hover:text-[#EEC067]"
+                          className="shrink-0 text-[#6E778C] transition-colors group-hover:text-[#14213D] dark:text-[#8B919E] dark:group-hover:text-[#EEC067]"
                         />
                       </div>
-                      <p className="mt-1 line-clamp-2 text-xs leading-5 text-[#3E4A63] dark:text-[#C7CEDE]">
+                      <p className="mt-1 line-clamp-2 text-xs leading-5 text-[#3E4A63] dark:text-[#C5C9D0]">
                         {prompt}
                       </p>
                     </div>
@@ -330,16 +348,26 @@ export default function Chat({
           </div>
         ) : (
           <div className="flex-1 space-y-4 pb-1">
-            {displayedMessages.map(msg => (
-              <ChatMessage
-                key={msg.id}
-                message={msg}
-                userInitials={initials(user.name)}
-                onEmail={openEmail}
-              />
-            ))}
+            {displayedMessages.map(msg => {
+              const isLiveStreamingMsg =
+                isJobRunningForCurrentChat &&
+                activeJob !== null &&
+                msg.clientKey === activeJob.requestId &&
+                typeof msg.id === 'string' &&
+                msg.id.startsWith('streaming-');
+              return (
+                <ChatMessage
+                  key={msg.clientKey ?? msg.id}
+                  message={msg}
+                  userInitials={initials(user.name)}
+                  onEmail={openEmail}
+                  streamingText={Boolean(isLiveStreamingMsg && activeJob.streamingAnswer && !activeJob.textDone)}
+                  streamingTable={Boolean(isLiveStreamingMsg && activeJob.tableStreaming)}
+                />
+              );
+            })}
 
-            {isJobRunningForCurrentChat && (
+            {isJobRunningForCurrentChat && !hasStreamingContent && (
               <ProcessingIndicator
                 mode="chat"
                 elapsedSeconds={elapsedSeconds}
@@ -351,7 +379,7 @@ export default function Chat({
             {stopped && (
               <div
                 role="status"
-                className="rounded-xl border border-[#D4CCBC] bg-white px-4 py-2.5 text-xs text-[#3E4A63] shadow-2xs dark:border-[#293961] dark:bg-[#18264A] dark:text-[#C7CEDE] dark:shadow-none"
+                className="rounded-xl border border-[#D4CCBC] bg-white px-4 py-2.5 text-xs text-[#3E4A63] shadow-2xs dark:border-[#2C3038] dark:bg-[#1C1E22] dark:text-[#C5C9D0] dark:shadow-none"
               >
                 Request stopped. You can ask a new question or refine your prompt anytime.
               </div>
@@ -364,7 +392,7 @@ export default function Chat({
       </div>
 
       {/* Bottom-Pinned Compact Composer + Follow-ups */}
-      <div className="sticky bottom-0 z-20 border-t border-[#D4CCBC] bg-[#FCF9F4]/95 px-4 py-2 backdrop-blur-sm transition-colors duration-150 dark:border-[#293961] dark:bg-[#0B132B]/95 sm:px-6 lg:px-8">
+      <div className="sticky bottom-0 z-20 border-t border-[#D4CCBC] bg-[#FCF9F4]/95 px-4 py-2 backdrop-blur-sm transition-colors duration-150 dark:border-[#2C3038] dark:bg-[#0E0F11]/95 sm:px-6 lg:px-8">
         <div className="mx-auto w-full max-w-[1080px]">
           <ChatComposer
             key={chatId ?? 'new'}

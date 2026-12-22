@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   BookOpen,
@@ -24,6 +24,13 @@ import { sanitizeErrorMessage } from '../lib/errorSanitizer';
 import DatabaseConfigModal from '../components/DatabaseConfigModal';
 import { Badge, Button, CollapsibleDeleteItem, Empty, Input, Loading, SectionHeading, SuccessNotice } from '../components/UI';
 import { useDeleteCollapse } from '../lib/useDeleteCollapse';
+import {
+  useFormValidation,
+  validateHost,
+  validatePassword,
+  validatePort,
+  validateRequired,
+} from '../lib/validation';
 
 type Props = { onChanged: () => void; refreshTrigger?: number };
 
@@ -75,18 +82,42 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
   }, [refreshTrigger]);
 
   const currentType = dbTypes.find(kind => kind.id === form.dialect);
+  const needsHost = currentType?.requires_host !== false;
+  const needsCreds =
+    currentType?.requires_credentials !== false &&
+    !(form.dialect === 'mssql' && form.authMode === 'windows');
+
+  const validators = useMemo(
+    () => ({
+      label: (v: string) => validateRequired(v, 'Connection name'),
+      host: (v: string) => (needsHost ? validateHost(v) : null),
+      port: (v: number) => (needsHost ? validatePort(v, { min: 0, max: 65535 }) : null),
+      database: (v: string) =>
+        validateRequired(v, needsHost ? 'Database name' : 'Database file path'),
+      username: (v: string) => (needsCreds ? validateRequired(v, 'Username') : null),
+      password: (v: string) => (needsCreds ? validatePassword(v) : null),
+    }),
+    [needsHost, needsCreds],
+  );
+  const validation = useFormValidation(validators);
+
+  function closeAddModal() {
+    validation.resetValidation();
+    setAddOpen(false);
+  }
 
   async function create(e: React.FormEvent) {
     e.preventDefault();
+    if (!validation.validateAll(form)) return;
     setSaving(true);
     try {
       const result = await api.addDatabase({
         dialect: form.dialect,
-        label: form.label,
-        host: form.host,
+        label: form.label.trim(),
+        host: form.host.trim(),
         port: form.port,
-        database: form.database,
-        username: form.dialect === 'mssql' && form.authMode === 'windows' ? '' : form.username,
+        database: form.database.trim(),
+        username: form.dialect === 'mssql' && form.authMode === 'windows' ? '' : form.username.trim(),
         password: form.dialect === 'mssql' && form.authMode === 'windows' ? '' : form.password,
       });
       toast.success(
@@ -95,6 +126,7 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
           : 'Database connection saved',
       );
       setForm(initialForm);
+      validation.resetValidation();
       setAddOpen(false);
       await refresh();
       onChanged();
@@ -219,7 +251,7 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
           { label: 'Loaded sheets', value: files.sheets.length },
         ].map(item => (
           <div className="card px-5 py-4" key={item.label}>
-            <p className="text-xs font-medium text-[#3E4A63] dark:text-[#C7CEDE]">
+            <p className="text-xs font-medium text-[#3E4A63] dark:text-[#C5C9D0]">
               {item.label}
             </p>
             <p className="mt-2 font-display text-2xl font-semibold leading-none tracking-[-0.02em] tabular-nums text-[#14213D] dark:text-[#FAF7F2]">
@@ -235,7 +267,7 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
           <h2 className="font-display text-base font-semibold text-[#14213D] dark:text-[#FAF7F2]">
             SQL database connections
           </h2>
-          <p className="mt-0.5 text-xs text-[#3E4A63] dark:text-[#C7CEDE]">
+          <p className="mt-0.5 text-xs text-[#3E4A63] dark:text-[#C5C9D0]">
             Connect saved SQL databases to make their schemas and tables available in Chats and
             Schema explorer.
           </p>
@@ -263,14 +295,14 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
                 <div>
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex min-w-0 items-center gap-3">
-                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#D4CCBC] bg-[#FCF9F4] text-[#3E4A63] dark:border-[#293961] dark:bg-[#0F1833] dark:text-[#C7CEDE]">
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#D4CCBC] bg-[#FCF9F4] text-[#3E4A63] dark:border-[#2C3038] dark:bg-[#141619] dark:text-[#C5C9D0]">
                         <Database size={16} strokeWidth={1.5} />
                       </div>
                       <div className="min-w-0">
                         <div className="truncate font-display text-sm font-semibold text-[#14213D] dark:text-[#FAF7F2]">
                           {db.label}
                         </div>
-                        <p className="mt-0.5 truncate font-mono text-[11px] text-[#3E4A63] dark:text-[#C7CEDE]">
+                        <p className="mt-0.5 truncate font-mono text-[11px] text-[#3E4A63] dark:text-[#C5C9D0]">
                           {db.database} · {db.dialect}
                           {db.host ? ` · ${db.host}:${db.port}` : ''}
                         </p>
@@ -291,7 +323,7 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
                     </Badge>
                   </div>
 
-                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[#3E4A63] dark:text-[#C7CEDE]">
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[#3E4A63] dark:text-[#C5C9D0]">
                     <span className="truncate">
                       {db.dialect === 'mssql' && !db.username
                         ? 'Authentication: Windows Integrated'
@@ -320,7 +352,7 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
                   </div>
                 </div>
 
-                <div className="mt-4 flex items-center justify-between gap-2 border-t border-[#F6F2EA] pt-3.5 dark:border-[#293961]">
+                <div className="mt-4 flex items-center justify-between gap-2 border-t border-[#F6F2EA] pt-3.5 dark:border-[#2C3038]">
                   <Button
                     className="!px-3.5 !py-1.5 !text-xs"
                     disabled={db.supported === false && !db.connected}
@@ -375,7 +407,7 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
           <h2 className="font-display text-base font-semibold text-[#14213D] dark:text-[#FAF7F2]">
             Excel and CSV workbooks
           </h2>
-          <p className="mt-0.5 text-xs text-[#3E4A63] dark:text-[#C7CEDE]">
+          <p className="mt-0.5 text-xs text-[#3E4A63] dark:text-[#C5C9D0]">
             Upload spreadsheets (.xlsx, .xls, .csv) to analyze alongside your SQL databases.
           </p>
         </div>
@@ -399,9 +431,9 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
               e.preventDefault();
               if (e.dataTransfer.files) void upload(e.dataTransfer.files);
             }}
-            className="flex w-full flex-col items-center rounded-lg border border-dashed border-[#B8AF9D] bg-[#FCF9F4] px-6 py-7 text-center transition-colors duration-150 hover:border-[#14213D] hover:bg-[#D9E2FF]/40 disabled:opacity-60 dark:border-[#293961] dark:bg-[#0F1833] dark:hover:border-[#EEC067] dark:hover:bg-[#20315C]/50"
+            className="flex w-full flex-col items-center rounded-lg border border-dashed border-[#B8AF9D] bg-[#FCF9F4] px-6 py-7 text-center transition-colors duration-150 hover:border-[#14213D] hover:bg-[#D9E2FF]/40 disabled:opacity-60 dark:border-[#2C3038] dark:bg-[#141619] dark:hover:border-[#EEC067] dark:hover:bg-[#24272D]/50"
           >
-            <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-lg border border-[#D4CCBC] bg-white text-[#3E4A63] dark:border-[#293961] dark:bg-[#18264A] dark:text-[#C7CEDE]">
+            <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-lg border border-[#D4CCBC] bg-white text-[#3E4A63] dark:border-[#2C3038] dark:bg-[#1C1E22] dark:text-[#C5C9D0]">
               {uploadBusy ? (
                 <LoaderCircle size={18} strokeWidth={1.5} className="animate-spin text-[#14213D] dark:text-[#EEC067]" />
               ) : (
@@ -413,7 +445,7 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
                 ? 'Uploading and indexing sheets…'
                 : 'Click to upload or drag and drop files here'}
             </div>
-            <p className="mt-1 text-xs text-[#3E4A63] dark:text-[#C7CEDE]">
+            <p className="mt-1 text-xs text-[#3E4A63] dark:text-[#C5C9D0]">
               Supports .xlsx, .xls, and .csv · Up to 15 MB per file
             </p>
             <span className="btn-ghost mt-4 !py-1.5 !text-xs">
@@ -426,7 +458,7 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
               {files.files.map(file => (
                 <CollapsibleDeleteItem key={file.filename} collapsing={sourceDelete.isCollapsing(file.filename)}>
                   <div
-                    className="flex items-center gap-3 rounded-xl border border-[#D4CCBC] bg-[#FCF9F4] px-4 py-3 dark:border-[#293961] dark:bg-[#0F1833]"
+                    className="flex items-center gap-3 rounded-xl border border-[#D4CCBC] bg-[#FCF9F4] px-4 py-3 dark:border-[#2C3038] dark:bg-[#141619]"
                   >
                   <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#B6C6F2] bg-[#E6F6EF] text-[#168B61] dark:border-[#55B88A]/35 dark:bg-[#55B88A]/14 dark:text-[#55B88A]">
                     <FileSpreadsheet size={17} />
@@ -438,7 +470,7 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
                       </p>
                       {file.supported === false && <Badge tone="warn">Disabled source</Badge>}
                     </div>
-                    <p className="mt-0.5 text-[11px] tabular-nums text-[#3E4A63] dark:text-[#C7CEDE]">
+                    <p className="mt-0.5 text-[11px] tabular-nums text-[#3E4A63] dark:text-[#C5C9D0]">
                       {(file.size / 1024).toFixed(1)} KB
                     </p>
                   </div>
@@ -459,8 +491,8 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
           )}
 
           {!!files.sheets.length && (
-            <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-[#F6F2EA] pt-4 dark:border-[#293961]">
-              <span className="mr-1 text-xs font-semibold text-[#3E4A63] dark:text-[#C7CEDE]">
+            <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-[#F6F2EA] pt-4 dark:border-[#2C3038]">
+              <span className="mr-1 text-xs font-semibold text-[#3E4A63] dark:text-[#C5C9D0]">
                 Loaded sheets:
               </span>
               {files.sheets.map(sheet => (
@@ -479,7 +511,7 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
         <div
           className="fixed inset-0 z-[70] flex items-center justify-center bg-black/55 px-4 backdrop-blur-[2px]"
           onMouseDown={e => {
-            if (e.target === e.currentTarget) setAddOpen(false);
+            if (e.target === e.currentTarget) closeAddModal();
           }}
         >
           <div
@@ -488,27 +520,27 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
             aria-label="Connect SQL database"
             className="card w-full max-w-xl overflow-hidden shadow-float"
           >
-            <div className="flex items-start justify-between border-b border-[#D4CCBC] bg-[#FCF9F4] px-6 py-4 dark:border-[#293961] dark:bg-[#0F1833]">
+            <div className="flex items-start justify-between border-b border-[#D4CCBC] bg-[#FCF9F4] px-6 py-4 dark:border-[#2C3038] dark:bg-[#141619]">
               <div>
                 <h2 className="font-display text-base font-semibold text-[#14213D] dark:text-[#FAF7F2]">
                   Add database connection
                 </h2>
-                <p className="mt-0.5 text-xs text-[#3E4A63] dark:text-[#C7CEDE]">
+                <p className="mt-0.5 text-xs text-[#3E4A63] dark:text-[#C5C9D0]">
                   Credentials are encrypted and stored locally on your server.
                 </p>
               </div>
               <button
                 type="button"
                 className="icon-button"
-                onClick={() => setAddOpen(false)}
+                onClick={closeAddModal}
                 aria-label="Close"
               >
                 <X size={16} strokeWidth={1.5} />
               </button>
             </div>
 
-            <form className="max-h-[76vh] space-y-4 overflow-y-auto p-6" onSubmit={create}>
-              <label className="block text-xs font-semibold text-[#3B4D48] dark:text-[#C7CEDE]">
+            <form className="max-h-[76vh] space-y-4 overflow-y-auto p-6" onSubmit={create} noValidate>
+              <label className="block text-xs font-semibold text-[#3B4D48] dark:text-[#C5C9D0]">
                 Database engine
                 <select
                   className="field mt-1.5"
@@ -523,6 +555,7 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
                       username: '',
                       password: '',
                     }));
+                    validation.resetValidation();
                   }}
                 >
                   {dbTypes.map(kind => (
@@ -536,8 +569,14 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
               <Input
                 label="Connection name"
                 value={form.label}
+                error={validation.errors.label}
                 placeholder="e.g. Production Analytics DB"
-                onChange={e => setForm({ ...form, label: e.target.value })}
+                onChange={e => {
+                  const next = { ...form, label: e.target.value };
+                  setForm(next);
+                  validation.onChangeField('label', next);
+                }}
+                onBlur={() => validation.onBlurField('label', form)}
                 required
               />
 
@@ -546,8 +585,14 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
                   <Input
                     label="Host"
                     value={form.host}
+                    error={validation.errors.host}
                     required
-                    onChange={e => setForm({ ...form, host: e.target.value })}
+                    onChange={e => {
+                      const next = { ...form, host: e.target.value };
+                      setForm(next);
+                      validation.onChangeField('host', next);
+                    }}
+                    onBlur={() => validation.onBlurField('host', form)}
                   />
                   <Input
                     label="Port"
@@ -556,12 +601,18 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
                     max={65535}
                     required
                     value={form.port}
-                    onChange={e => setForm({ ...form, port: Number(e.target.value) })}
+                    error={validation.errors.port}
+                    onChange={e => {
+                      const next = { ...form, port: Number(e.target.value) };
+                      setForm(next);
+                      validation.onChangeField('port', next);
+                    }}
+                    onBlur={() => validation.onBlurField('port', form)}
                   />
                 </div>
               )}
 
-              <p className="text-[11px] text-[#3E4A63] dark:text-[#C7CEDE]">
+              <p className="text-[11px] text-[#3E4A63] dark:text-[#C5C9D0]">
                 Port 0 uses the default database port or SQL Server named-instance endpoint.
               </p>
 
@@ -570,30 +621,37 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
                 required
                 placeholder="Database to analyze"
                 value={form.database}
-                onChange={e => setForm({ ...form, database: e.target.value })}
+                error={validation.errors.database}
+                onChange={e => {
+                  const next = { ...form, database: e.target.value };
+                  setForm(next);
+                  validation.onChangeField('database', next);
+                }}
+                onBlur={() => validation.onBlurField('database', form)}
               />
 
               {currentType?.requires_host === false && (
-                <p className="text-[11px] text-[#3E4A63] dark:text-[#C7CEDE]">
+                <p className="text-[11px] text-[#3E4A63] dark:text-[#C5C9D0]">
                   Use an existing local database file under an approved directory
                   (`ATLAS_LOCAL_DATABASE_ROOT` or `ATLAS_LOCAL_DATABASE_ROOTS` in `.env`).
                 </p>
               )}
 
               {form.dialect === 'mssql' && (
-                <label className="block text-xs font-semibold text-[#3B4D48] dark:text-[#C7CEDE]">
+                <label className="block text-xs font-semibold text-[#3B4D48] dark:text-[#C5C9D0]">
                   Authentication
                   <select
                     className="field mt-1.5"
                     value={form.authMode}
-                    onChange={e =>
+                    onChange={e => {
                       setForm(prev => ({
                         ...prev,
                         authMode: e.target.value as 'sql' | 'windows',
                         username: '',
                         password: '',
-                      }))
-                    }
+                      }));
+                      validation.resetValidation();
+                    }}
                   >
                     <option value="windows">Windows Authentication</option>
                     <option value="sql">SQL Server Authentication</option>
@@ -608,7 +666,13 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
                       label="Username"
                       required
                       value={form.username}
-                      onChange={e => setForm({ ...form, username: e.target.value })}
+                      error={validation.errors.username}
+                      onChange={e => {
+                        const next = { ...form, username: e.target.value };
+                        setForm(next);
+                        validation.onChangeField('username', next);
+                      }}
+                      onBlur={() => validation.onBlurField('username', form)}
                     />
                     <Input
                       label="Password"
@@ -616,20 +680,26 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
                       autoComplete="off"
                       required
                       value={form.password}
-                      onChange={e => setForm({ ...form, password: e.target.value })}
+                      error={validation.errors.password}
+                      onChange={e => {
+                        const next = { ...form, password: e.target.value };
+                        setForm(next);
+                        validation.onChangeField('password', next);
+                      }}
+                      onBlur={() => validation.onBlurField('password', form)}
                     />
                   </div>
                 )}
 
               {form.dialect === 'mssql' && form.authMode === 'windows' && (
-                <p className="text-[11px] text-[#3E4A63] dark:text-[#C7CEDE]">
-                  Uses the Windows account running the Atlas AI backend. No SQL Server username or
+                <p className="text-[11px] text-[#3E4A63] dark:text-[#C5C9D0]">
+                  Uses the Windows account running the Atlas backend. No SQL Server username or
                   password is needed.
                 </p>
               )}
 
-              <div className="flex justify-end gap-2.5 border-t border-[#D4CCBC] pt-4 dark:border-[#293961]">
-                <Button variant="ghost" type="button" onClick={() => setAddOpen(false)}>
+              <div className="flex justify-end gap-2.5 border-t border-[#D4CCBC] pt-4 dark:border-[#2C3038]">
+                <Button variant="ghost" type="button" onClick={closeAddModal}>
                   Cancel
                 </Button>
                 <Button type="submit" busy={saving}>

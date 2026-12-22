@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Check,
   CheckCircle2,
@@ -14,6 +14,13 @@ import { toast } from 'sonner';
 import type { EmailAccount } from '../lib/api';
 import { api } from '../lib/api';
 import { sanitizeErrorMessage } from '../lib/errorSanitizer';
+import {
+  useFormValidation,
+  validateEmail,
+  validateHost,
+  validatePassword,
+  validatePort,
+} from '../lib/validation';
 import { Badge, Button, Empty, Input, Loading, SectionHeading } from '../components/UI';
 
 export default function Email({ embedded = false }: { embedded?: boolean } = {}) {
@@ -25,6 +32,23 @@ export default function Email({ embedded = false }: { embedded?: boolean } = {})
   const [password, setPassword] = useState('');
   const [host, setHost] = useState('');
   const [port, setPort] = useState('');
+
+  const validators = useMemo(
+    () => ({
+      email: (v: string) => validateEmail(v),
+      password: (v: string) => validatePassword(v, { label: 'App password' }),
+      host: (v: string) => validateHost(v, { allowEmpty: true, label: 'SMTP host' }),
+      port: (v: string) => validatePort(v, { min: 1, max: 65535, allowEmpty: true, label: 'SMTP port' }),
+    }),
+    [],
+  );
+  const validation = useFormValidation(validators);
+  const formValues = { email, password, host, port };
+
+  function closeFormModal() {
+    validation.resetValidation();
+    setFormOpen(false);
+  }
 
   async function load() {
     try {
@@ -42,13 +66,14 @@ export default function Email({ embedded = false }: { embedded?: boolean } = {})
 
   async function add(e: React.FormEvent) {
     e.preventDefault();
+    if (!validation.validateAll(formValues)) return;
     setSaving(true);
     try {
       await api.addEmail({
-        email,
+        email: email.trim(),
         password,
-        smtp_host: host,
-        ...(port ? { smtp_port: Number(port) } : {}),
+        smtp_host: host.trim(),
+        ...(port.trim() ? { smtp_port: Number(port) } : {}),
       });
       toast.success('Email account saved');
       setFormOpen(false);
@@ -56,6 +81,7 @@ export default function Email({ embedded = false }: { embedded?: boolean } = {})
       setPassword('');
       setHost('');
       setPort('');
+      validation.resetValidation();
       await load();
     } catch (err) {
       toast.error(sanitizeErrorMessage(err, 'email'));
@@ -103,7 +129,7 @@ export default function Email({ embedded = false }: { embedded?: boolean } = {})
             <h2 className="font-display text-[15px] font-semibold text-[#14213D] dark:text-[#FAF7F2]">
               Email report accounts (SMTP)
             </h2>
-            <p className="mt-0.5 text-xs text-[#3E4A63] dark:text-[#C7CEDE]">
+            <p className="mt-0.5 text-xs text-[#3E4A63] dark:text-[#C5C9D0]">
               Configure outgoing SMTP sender accounts for sharing query tables and Excel workbooks.
             </p>
           </div>
@@ -115,16 +141,16 @@ export default function Email({ embedded = false }: { embedded?: boolean } = {})
 
       <div className="grid gap-5 lg:grid-cols-[1.25fr_0.75fr]">
         <section className="card p-5">
-          <div className="mb-4 flex items-start justify-between gap-3 border-b border-[#D4CCBC] pb-3.5 dark:border-[#293961]">
+          <div className="mb-4 flex items-start justify-between gap-3 border-b border-[#D4CCBC] pb-3.5 dark:border-[#2C3038]">
             <div>
               <h3 className="font-display text-sm font-semibold text-[#14213D] dark:text-[#FAF7F2]">
                 Saved sender accounts
               </h3>
-              <p className="mt-0.5 text-xs text-[#3E4A63] dark:text-[#C7CEDE]">
+              <p className="mt-0.5 text-xs text-[#3E4A63] dark:text-[#C5C9D0]">
                 Choose your default sender address for outgoing analytical reports.
               </p>
             </div>
-            <Mail size={16} strokeWidth={1.5} className="mt-0.5 shrink-0 text-[#3E4A63] dark:text-[#C7CEDE]" />
+            <Mail size={16} strokeWidth={1.5} className="mt-0.5 shrink-0 text-[#3E4A63] dark:text-[#C5C9D0]" />
           </div>
 
           {busy ? (
@@ -134,16 +160,16 @@ export default function Email({ embedded = false }: { embedded?: boolean } = {})
               {accounts.map(a => (
                 <div
                   key={a.id}
-                  className="flex flex-wrap items-center gap-3 rounded-lg border border-[#D4CCBC] bg-[#FCF9F4] p-3.5 dark:border-[#293961] dark:bg-[#0F1833]"
+                  className="flex flex-wrap items-center gap-3 rounded-lg border border-[#D4CCBC] bg-[#FCF9F4] p-3.5 dark:border-[#2C3038] dark:bg-[#141619]"
                 >
-                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#D4CCBC] bg-white text-[#3E4A63] dark:border-[#293961] dark:bg-[#18264A] dark:text-[#C7CEDE]">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#D4CCBC] bg-white text-[#3E4A63] dark:border-[#2C3038] dark:bg-[#1C1E22] dark:text-[#C5C9D0]">
                     <Mail size={15} strokeWidth={1.5} />
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-xs font-medium text-[#14213D] dark:text-[#FAF7F2]">
                       {a.email}
                     </p>
-                    <p className="mt-0.5 truncate font-mono text-[11px] text-[#3E4A63] dark:text-[#C7CEDE]">
+                    <p className="mt-0.5 truncate font-mono text-[11px] text-[#3E4A63] dark:text-[#C5C9D0]">
                       {a.smtp_host}:{a.smtp_port}
                     </p>
                   </div>
@@ -155,7 +181,7 @@ export default function Email({ embedded = false }: { embedded?: boolean } = {})
                     <button
                       type="button"
                       onClick={() => void setDefault(a.id)}
-                      className="rounded-lg border border-[#B8AF9D] bg-white px-2.5 py-1 text-xs font-medium text-[#14213D] transition-colors hover:border-[#14213D] hover:text-[#14213D] dark:border-[#293961] dark:bg-[#18264A] dark:text-[#FAF7F2] dark:hover:border-[#EEC067] dark:hover:text-[#EEC067]"
+                      className="rounded-lg border border-[#B8AF9D] bg-white px-2.5 py-1 text-xs font-medium text-[#14213D] transition-colors hover:border-[#14213D] hover:text-[#14213D] dark:border-[#2C3038] dark:bg-[#1C1E22] dark:text-[#FAF7F2] dark:hover:border-[#EEC067] dark:hover:text-[#EEC067]"
                     >
                       Make default
                     </button>
@@ -188,10 +214,10 @@ export default function Email({ embedded = false }: { embedded?: boolean } = {})
         <aside className="space-y-4">
           <div className="card p-5">
             <div className="flex items-center gap-2 text-[#14213D] dark:text-[#FAF7F2]">
-              <Send size={16} strokeWidth={1.5} className="text-[#3E4A63] dark:text-[#C7CEDE]" />
+              <Send size={16} strokeWidth={1.5} className="text-[#3E4A63] dark:text-[#C5C9D0]" />
               <h3 className="font-display text-sm font-semibold">Report delivery</h3>
             </div>
-            <p className="mt-2 text-xs leading-5 text-[#3E4A63] dark:text-[#C7CEDE]">
+            <p className="mt-2 text-xs leading-5 text-[#3E4A63] dark:text-[#C5C9D0]">
               Click the mail icon inside any query result header to generate a report email and
               attach an Excel workbook.
             </p>
@@ -217,7 +243,7 @@ export default function Email({ embedded = false }: { embedded?: boolean } = {})
               <div className="text-xs font-semibold text-[#14213D] dark:text-[#FAF7F2]">
                 Encrypted at rest
               </div>
-              <p className="mt-1 text-xs leading-5 text-[#3E4A63] dark:text-[#C7CEDE]">
+              <p className="mt-1 text-xs leading-5 text-[#3E4A63] dark:text-[#C5C9D0]">
                 Email drafting runs locally. Saved SMTP app passwords are encrypted on your server
                 and never sent to external models.
               </p>
@@ -230,7 +256,7 @@ export default function Email({ embedded = false }: { embedded?: boolean } = {})
         <div
           className="fixed inset-0 z-[70] flex items-center justify-center bg-black/55 px-4"
           onMouseDown={e => {
-            if (e.target === e.currentTarget) setFormOpen(false);
+            if (e.target === e.currentTarget) closeFormModal();
           }}
         >
           <div
@@ -239,33 +265,39 @@ export default function Email({ embedded = false }: { embedded?: boolean } = {})
             aria-label="Add email account"
             className="card w-full max-w-lg overflow-hidden shadow-float dark:shadow-[0_16px_40px_rgba(0,0,0,0.6)]"
           >
-            <div className="flex items-center justify-between border-b border-[#D4CCBC] bg-[#FCF9F4] px-6 py-4 dark:border-[#293961] dark:bg-[#0F1833]">
+            <div className="flex items-center justify-between border-b border-[#D4CCBC] bg-[#FCF9F4] px-6 py-4 dark:border-[#2C3038] dark:bg-[#141619]">
               <div>
                 <h2 className="font-display text-base font-semibold text-[#14213D] dark:text-[#FAF7F2]">
                   Connect email account
                 </h2>
-                <p className="mt-0.5 text-xs text-[#3E4A63] dark:text-[#C7CEDE]">
+                <p className="mt-0.5 text-xs text-[#3E4A63] dark:text-[#C5C9D0]">
                   Use an SMTP app password rather than your primary account password.
                 </p>
               </div>
               <button
                 type="button"
                 className="icon-button"
-                onClick={() => setFormOpen(false)}
+                onClick={closeFormModal}
                 aria-label="Close"
               >
                 <X size={16} strokeWidth={1.5} />
               </button>
             </div>
 
-            <form className="space-y-4 p-6" onSubmit={add}>
+            <form className="space-y-4 p-6" onSubmit={add} noValidate>
               <Input
                 label="Email address"
                 type="email"
                 required
                 placeholder="you@company.com"
                 value={email}
-                onChange={e => setEmail(e.target.value)}
+                error={validation.errors.email}
+                onChange={e => {
+                  const next = e.target.value;
+                  setEmail(next);
+                  validation.onChangeField('email', { ...formValues, email: next });
+                }}
+                onBlur={() => validation.onBlurField('email', formValues)}
               />
               <Input
                 label="App password"
@@ -273,29 +305,47 @@ export default function Email({ embedded = false }: { embedded?: boolean } = {})
                 required
                 placeholder="App-specific SMTP password"
                 value={password}
-                onChange={e => setPassword(e.target.value)}
+                error={validation.errors.password}
+                onChange={e => {
+                  const next = e.target.value;
+                  setPassword(next);
+                  validation.onChangeField('password', { ...formValues, password: next });
+                }}
+                onBlur={() => validation.onBlurField('password', formValues)}
               />
               <div className="grid grid-cols-[1fr_120px] gap-3">
                 <Input
                   label="SMTP host (optional)"
                   placeholder="Auto-detect"
                   value={host}
-                  onChange={e => setHost(e.target.value)}
+                  error={validation.errors.host}
+                  onChange={e => {
+                    const next = e.target.value;
+                    setHost(next);
+                    validation.onChangeField('host', { ...formValues, host: next });
+                  }}
+                  onBlur={() => validation.onBlurField('host', formValues)}
                 />
                 <Input
                   label="SMTP port"
                   type="number"
                   placeholder="587"
                   value={port}
-                  onChange={e => setPort(e.target.value)}
+                  error={validation.errors.port}
+                  onChange={e => {
+                    const next = e.target.value;
+                    setPort(next);
+                    validation.onChangeField('port', { ...formValues, port: next });
+                  }}
+                  onBlur={() => validation.onBlurField('port', formValues)}
                 />
               </div>
-              <div className="flex items-center gap-2 rounded-lg border border-[#D4CCBC] bg-[#FCF9F4] p-3 text-xs text-[#3E4A63] dark:border-[#293961] dark:bg-[#0F1833] dark:text-[#C7CEDE]">
-                <LockKeyhole size={14} strokeWidth={1.5} className="shrink-0 text-[#3E4A63] dark:text-[#C7CEDE]" />
+              <div className="flex items-center gap-2 rounded-lg border border-[#D4CCBC] bg-[#FCF9F4] p-3 text-xs text-[#3E4A63] dark:border-[#2C3038] dark:bg-[#141619] dark:text-[#C5C9D0]">
+                <LockKeyhole size={14} strokeWidth={1.5} className="shrink-0 text-[#3E4A63] dark:text-[#C5C9D0]" />
                 Encrypted on your local application server
               </div>
-              <div className="flex justify-end gap-2 border-t border-[#D4CCBC] pt-4 dark:border-[#293961]">
-                <Button variant="ghost" type="button" onClick={() => setFormOpen(false)}>
+              <div className="flex justify-end gap-2 border-t border-[#D4CCBC] pt-4 dark:border-[#2C3038]">
+                <Button variant="ghost" type="button" onClick={closeFormModal}>
                   Cancel
                 </Button>
                 <Button busy={saving} type="submit">

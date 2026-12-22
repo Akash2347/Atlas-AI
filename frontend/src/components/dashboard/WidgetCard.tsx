@@ -196,7 +196,7 @@ function WidgetCard({
   function renderBody(chartHeightClass: string) {
     if (!specCheck.valid) {
       return (
-        <div className="flex h-24 items-center justify-center rounded-lg border border-dashed border-[#D4CCBC] text-xs text-[#3E4A63] dark:border-[#293961] dark:text-[#C7CEDE]">
+        <div className="flex h-24 items-center justify-center rounded-lg border border-dashed border-[#D4CCBC] text-xs text-[#3E4A63] dark:border-[#2C3038] dark:text-[#C5C9D0]">
           Widget configuration could not be validated.
         </div>
       );
@@ -204,7 +204,7 @@ function WidgetCard({
     const hasExistingData = rows.length > 0;
     if (refreshing && !hasExistingData) {
       return (
-        <div className="flex h-28 flex-col items-center justify-center gap-2 text-xs text-[#3E4A63] dark:text-[#C7CEDE]">
+        <div className="flex h-28 flex-col items-center justify-center gap-2 text-xs text-[#3E4A63] dark:text-[#C5C9D0]">
           <LoaderCircle size={18} className="animate-spin text-[#14213D] dark:text-[#EEC067]" />
           <span>Loading widget...</span>
         </div>
@@ -225,7 +225,7 @@ function WidgetCard({
           <button
             type="button"
             onClick={onRefresh}
-            className="inline-flex items-center gap-1 rounded-md border border-[#E8B0B0] bg-white px-2 py-1 text-[11px] font-semibold text-[#A84141] hover:bg-[#F9DFDF] dark:border-[#D97777]/40 dark:bg-[#18264A] dark:text-[#D97777]"
+            className="inline-flex items-center gap-1 rounded-md border border-[#E8B0B0] bg-white px-2 py-1 text-[11px] font-semibold text-[#A84141] hover:bg-[#F9DFDF] dark:border-[#D97777]/40 dark:bg-[#1C1E22] dark:text-[#D97777]"
           >
             <RefreshCw size={11} />
             Retry widget
@@ -235,7 +235,7 @@ function WidgetCard({
     }
     if (widget.status === 'stale' || widget.snapshot_expired) {
       return (
-        <div className="flex h-24 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-[#B8AF9D] p-3 text-center text-xs text-[#3E4A63] dark:border-[#3B4F82] dark:text-[#C7CEDE]">
+        <div className="flex h-24 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-[#B8AF9D] p-3 text-center text-xs text-[#3E4A63] dark:border-[#3C424D] dark:text-[#C5C9D0]">
           <span>Cached snapshot expired.</span>
           <button
             type="button"
@@ -250,7 +250,7 @@ function WidgetCard({
     }
     if (rows.length === 0) {
       return (
-        <div className="flex h-24 items-center justify-center rounded-lg border border-dashed border-[#D4CCBC] text-xs text-[#3E4A63] dark:border-[#293961] dark:text-[#C7CEDE]">
+        <div className="flex h-24 items-center justify-center rounded-lg border border-dashed border-[#D4CCBC] text-xs text-[#3E4A63] dark:border-[#2C3038] dark:text-[#C5C9D0]">
           No matching records for the current filters.
         </div>
       );
@@ -267,7 +267,7 @@ function WidgetCard({
           <ChartErrorBoundary key={activeChartType}>
             <Suspense
               fallback={
-                <div className="flex h-full w-full items-center justify-center gap-2 text-xs text-[#3E4A63] dark:text-[#C7CEDE]">
+                <div className="flex h-full w-full items-center justify-center gap-2 text-xs text-[#3E4A63] dark:text-[#C5C9D0]">
                   <LoaderCircle size={16} className="animate-spin text-[#14213D] dark:text-[#EEC067]" />
                   <span>Loading chart…</span>
                 </div>
@@ -284,8 +284,8 @@ function WidgetCard({
           </ChartErrorBoundary>
         </div>
         {drillDimension && drillValues.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1 border-t border-[#D4CCBC] pt-2 text-[11px] dark:border-[#293961]">
-            <span className="text-[#3E4A63] dark:text-[#C7CEDE]">Drill down ({human(drillDimension)}):</span>
+          <div className="flex flex-wrap items-center gap-1 border-t border-[#D4CCBC] pt-2 text-[11px] dark:border-[#2C3038]">
+            <span className="text-[#3E4A63] dark:text-[#C5C9D0]">Drill down ({human(drillDimension)}):</span>
             {drillValues.map(v => (
               <button
                 key={String(v)}
@@ -333,7 +333,7 @@ function WidgetCard({
           <div className="flex min-w-[120px] flex-1 items-start gap-1.5">
             {canEdit && (
               <span
-                className="mt-0.5 shrink-0 cursor-grab text-[#6E778C] hover:text-[#3E4A63] dark:hover:text-[#C7CEDE]"
+                className="mt-0.5 shrink-0 cursor-grab text-[#6E778C] hover:text-[#3E4A63] dark:hover:text-[#C5C9D0]"
                 title="Drag to reorder widget"
               >
                 <GripVertical size={14} />
@@ -343,7 +343,7 @@ function WidgetCard({
               <h4
                 className={
                   inKpiStrip
-                    ? 'truncate text-xs font-medium text-[#3E4A63] dark:text-[#C7CEDE]'
+                    ? 'truncate text-xs font-medium text-[#3E4A63] dark:text-[#C5C9D0]'
                     : 'truncate text-[13px] font-semibold text-[#14213D] dark:text-[#FAF7F2]'
                 }
                 title={displayTitle}
@@ -368,7 +368,7 @@ function WidgetCard({
                 </button>
               )}
               {widget.description && !inKpiStrip && (
-                <p className="mt-0.5 line-clamp-1 text-xs text-[#3E4A63] dark:text-[#C7CEDE]">
+                <p className="mt-0.5 line-clamp-1 text-xs text-[#3E4A63] dark:text-[#C5C9D0]">
                   {widget.description}
                 </p>
               )}
@@ -392,7 +392,7 @@ function WidgetCard({
                 onClick={() => onAskAboutWidget(widget, `Explain ${widget.title} and highlight key drivers.`)}
                 title="Ask Atlas about this widget"
                 data-testid={`widget-ask-atlas-${widget.id}`}
-                className="rounded p-1 text-[#3E4A63] transition-colors hover:bg-[#D9E2FF] hover:text-[#14213D] dark:text-[#C7CEDE] dark:hover:bg-[#1E2F5A] dark:hover:text-[#EEC067]"
+                className="rounded p-1 text-[#3E4A63] transition-colors hover:bg-[#D9E2FF] hover:text-[#14213D] dark:text-[#C5C9D0] dark:hover:bg-[#262A32] dark:hover:text-[#EEC067]"
               >
                 <MessageSquare size={12} />
               </button>
@@ -403,7 +403,7 @@ function WidgetCard({
                 title="Switch chart type"
                 value={activeChartType}
                 onChange={e => onChartTypeChange(e.target.value as ChartType)}
-                className="mr-0.5 max-w-[145px] truncate rounded-md border border-[#D4CCBC] bg-[#FCF9F4] px-1.5 py-0.5 text-[11px] text-[#3B4D48] focus:border-[#14213D] focus:outline-none dark:border-[#293961] dark:bg-[#18264A] dark:text-[#C7CEDE]"
+                className="mr-0.5 max-w-[145px] truncate rounded-md border border-[#D4CCBC] bg-[#FCF9F4] px-1.5 py-0.5 text-[11px] text-[#3B4D48] focus:border-[#14213D] focus:outline-none dark:border-[#2C3038] dark:bg-[#1C1E22] dark:text-[#C5C9D0]"
               >
                 {allowedCharts.map(c => (
                   <option key={c.type} value={c.type}>
@@ -418,7 +418,7 @@ function WidgetCard({
                 onClick={() => onMove(-1)}
                 title="Move widget left/up"
                 aria-label="Move widget left or up"
-                className="rounded p-1 text-[#3E4A63] hover:bg-[#F6F2EA] hover:text-[#14213D] dark:text-[#C7CEDE] dark:hover:bg-[#20315C] dark:hover:text-[#FAF7F2]"
+                className="rounded p-1 text-[#3E4A63] hover:bg-[#F6F2EA] hover:text-[#14213D] dark:text-[#C5C9D0] dark:hover:bg-[#24272D] dark:hover:text-[#FAF7F2]"
               >
                 <ArrowLeft size={12} />
               </button>
@@ -429,7 +429,7 @@ function WidgetCard({
                 onClick={() => onMove(1)}
                 title="Move widget right/down"
                 aria-label="Move widget right or down"
-                className="rounded p-1 text-[#3E4A63] hover:bg-[#F6F2EA] hover:text-[#14213D] dark:text-[#C7CEDE] dark:hover:bg-[#20315C] dark:hover:text-[#FAF7F2]"
+                className="rounded p-1 text-[#3E4A63] hover:bg-[#F6F2EA] hover:text-[#14213D] dark:text-[#C5C9D0] dark:hover:bg-[#24272D] dark:hover:text-[#FAF7F2]"
               >
                 <ArrowRight size={12} />
               </button>
@@ -440,7 +440,7 @@ function WidgetCard({
                 onClick={cycleWidth}
                 title={`Resize width (currently ${currentWidth}/12 columns)`}
                 aria-label="Resize widget width"
-                className="rounded p-1 text-[#3E4A63] hover:bg-[#F6F2EA] hover:text-[#14213D] dark:text-[#C7CEDE] dark:hover:bg-[#20315C] dark:hover:text-[#FAF7F2]"
+                className="rounded p-1 text-[#3E4A63] hover:bg-[#F6F2EA] hover:text-[#14213D] dark:text-[#C5C9D0] dark:hover:bg-[#24272D] dark:hover:text-[#FAF7F2]"
               >
                 <Columns3 size={12} />
               </button>
@@ -451,7 +451,7 @@ function WidgetCard({
                 onClick={() => setExpanded(true)}
                 title="Fullscreen widget view"
                 aria-label="Open widget fullscreen"
-                className="rounded p-1 text-[#3E4A63] hover:bg-[#F6F2EA] hover:text-[#14213D] dark:text-[#C7CEDE] dark:hover:bg-[#20315C] dark:hover:text-[#FAF7F2]"
+                className="rounded p-1 text-[#3E4A63] hover:bg-[#F6F2EA] hover:text-[#14213D] dark:text-[#C5C9D0] dark:hover:bg-[#24272D] dark:hover:text-[#FAF7F2]"
               >
                 <Maximize2 size={12} />
               </button>
@@ -466,7 +466,7 @@ function WidgetCard({
                 }}
                 title="Configure widget"
                 aria-label="Configure widget"
-                className="rounded p-1 text-[#3E4A63] hover:bg-[#F6F2EA] hover:text-[#14213D] dark:text-[#C7CEDE] dark:hover:bg-[#20315C] dark:hover:text-[#FAF7F2]"
+                className="rounded p-1 text-[#3E4A63] hover:bg-[#F6F2EA] hover:text-[#14213D] dark:text-[#C5C9D0] dark:hover:bg-[#24272D] dark:hover:text-[#FAF7F2]"
               >
                 <Settings2 size={12} />
               </button>
@@ -477,7 +477,7 @@ function WidgetCard({
               disabled={refreshing}
               title="Refresh widget"
               aria-label="Refresh widget"
-              className="rounded p-1 text-[#3E4A63] hover:bg-[#F6F2EA] hover:text-[#14213D] disabled:opacity-40 dark:text-[#C7CEDE] dark:hover:bg-[#20315C] dark:hover:text-[#FAF7F2]"
+              className="rounded p-1 text-[#3E4A63] hover:bg-[#F6F2EA] hover:text-[#14213D] disabled:opacity-40 dark:text-[#C5C9D0] dark:hover:bg-[#24272D] dark:hover:text-[#FAF7F2]"
             >
               <RefreshCw size={12} className={refreshing ? 'animate-spin' : ''} />
             </button>
@@ -487,7 +487,7 @@ function WidgetCard({
                 onClick={() => setShowSql(v => !v)}
                 title="View verified SQL"
                 aria-label="Toggle verified SQL"
-                className="rounded p-1 text-[#3E4A63] hover:bg-[#F6F2EA] hover:text-[#14213D] dark:text-[#C7CEDE] dark:hover:bg-[#20315C] dark:hover:text-[#FAF7F2]"
+                className="rounded p-1 text-[#3E4A63] hover:bg-[#F6F2EA] hover:text-[#14213D] dark:text-[#C5C9D0] dark:hover:bg-[#24272D] dark:hover:text-[#FAF7F2]"
               >
                 <Code2 size={12} />
               </button>
@@ -498,7 +498,7 @@ function WidgetCard({
                 onClick={handleExport}
                 title="Export widget CSV"
                 aria-label="Export widget CSV"
-                className="rounded p-1 text-[#3E4A63] hover:bg-[#F6F2EA] hover:text-[#14213D] dark:text-[#C7CEDE] dark:hover:bg-[#20315C] dark:hover:text-[#FAF7F2]"
+                className="rounded p-1 text-[#3E4A63] hover:bg-[#F6F2EA] hover:text-[#14213D] dark:text-[#C5C9D0] dark:hover:bg-[#24272D] dark:hover:text-[#FAF7F2]"
               >
                 <Download size={12} />
               </button>
@@ -519,7 +519,7 @@ function WidgetCard({
 
         {/* Inline Config Editor */}
         {showConfig && canEdit && (
-          <div className="mb-3 rounded-lg border border-[#B6C6F2] bg-[#D9E2FF]/60 p-2.5 text-xs dark:border-[#EEC067]/35 dark:bg-[#18264A]">
+          <div className="mb-3 rounded-lg border border-[#B6C6F2] bg-[#D9E2FF]/60 p-2.5 text-xs dark:border-[#EEC067]/35 dark:bg-[#1C1E22]">
             <div className="mb-2 flex items-center justify-between font-semibold text-[#1E3159] dark:text-[#EEC067]">
               <span className="inline-flex items-center gap-1">
                 <SlidersHorizontal size={12} />
@@ -535,12 +535,12 @@ function WidgetCard({
                 value={draftTitle}
                 onChange={e => setDraftTitle(e.target.value)}
                 placeholder="Widget title"
-                className="w-full min-w-0 rounded border border-[#B8AF9D] bg-white px-2 py-1 text-xs dark:border-[#3B4F82] dark:bg-[#0B132B] dark:text-[#FAF7F2]"
+                className="w-full min-w-0 rounded border border-[#B8AF9D] bg-white px-2 py-1 text-xs dark:border-[#3C424D] dark:bg-[#0E0F11] dark:text-[#FAF7F2]"
               />
               <select
                 value={draftType}
                 onChange={e => setDraftType(e.target.value as DashboardWidget['widget_type'])}
-                className="w-full min-w-0 rounded border border-[#B8AF9D] bg-white px-2 py-1 text-xs dark:border-[#3B4F82] dark:bg-[#0B132B] dark:text-[#FAF7F2]"
+                className="w-full min-w-0 rounded border border-[#B8AF9D] bg-white px-2 py-1 text-xs dark:border-[#3C424D] dark:bg-[#0E0F11] dark:text-[#FAF7F2]"
               >
                 <option value="kpi">KPI Card</option>
                 {rows.length >= 2 && <option value="chart">Chart</option>}
@@ -571,7 +571,7 @@ function WidgetCard({
         </div>
 
         {showSql && widget.executable_sql && (
-          <pre className="mt-3 max-h-40 overflow-auto rounded-lg border border-[#D4CCBC] bg-[#14213D] p-2.5 text-[11px] text-[#D4CCBC] dark:border-[#293961]">
+          <pre className="mt-3 max-h-40 overflow-auto rounded-lg border border-[#D4CCBC] bg-[#14213D] p-2.5 text-[11px] text-[#D4CCBC] dark:border-[#2C3038]">
             {widget.executable_sql}
           </pre>
         )}
@@ -580,12 +580,12 @@ function WidgetCard({
       {/* Per-Widget Fullscreen Modal */}
       {expanded && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
-          <div className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-[#D4CCBC] bg-white shadow-2xl dark:border-[#293961] dark:bg-[#0F1833]">
-            <div className="flex items-center justify-between border-b border-[#D4CCBC] px-5 py-3.5 dark:border-[#293961]">
+          <div className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-[#D4CCBC] bg-white shadow-2xl dark:border-[#2C3038] dark:bg-[#141619]">
+            <div className="flex items-center justify-between border-b border-[#D4CCBC] px-5 py-3.5 dark:border-[#2C3038]">
               <div>
                 <h3 className="text-sm font-bold text-[#14213D] dark:text-[#FAF7F2]">{displayTitle}</h3>
                 {widget.description && (
-                  <p className="text-xs text-[#3E4A63] dark:text-[#C7CEDE]">{widget.description}</p>
+                  <p className="text-xs text-[#3E4A63] dark:text-[#C5C9D0]">{widget.description}</p>
                 )}
               </div>
               <div className="flex items-center gap-2">
@@ -593,7 +593,7 @@ function WidgetCard({
                   <button
                     type="button"
                     onClick={handleExport}
-                    className="inline-flex items-center gap-1 rounded-lg border border-[#D4CCBC] px-2.5 py-1 text-xs font-medium text-[#3B4D48] hover:bg-[#FCF9F4] dark:border-[#293961] dark:text-[#C7CEDE]"
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#D4CCBC] px-2.5 py-1 text-xs font-medium text-[#3B4D48] hover:bg-[#FCF9F4] dark:border-[#2C3038] dark:text-[#C5C9D0]"
                   >
                     <Download size={12} />
                     Export CSV
@@ -604,7 +604,7 @@ function WidgetCard({
                   onClick={() => setExpanded(false)}
                   title="Exit fullscreen"
                   aria-label="Exit widget fullscreen"
-                  className="rounded-lg border border-[#D4CCBC] p-1.5 text-[#3E4A63] hover:bg-[#F6F2EA] dark:border-[#293961] dark:text-[#C7CEDE]"
+                  className="rounded-lg border border-[#D4CCBC] p-1.5 text-[#3E4A63] hover:bg-[#F6F2EA] dark:border-[#2C3038] dark:text-[#C5C9D0]"
                 >
                   <Minimize2 size={14} />
                 </button>

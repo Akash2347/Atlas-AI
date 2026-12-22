@@ -29,12 +29,12 @@ function ErdTableNodeInner({ id, data }: NodeProps<ErdTableNodeType>) {
   return (
     <div
       data-testid={`erd-table-card-${data.table}`}
-      className={`w-[276px] overflow-hidden rounded-xl border bg-white text-left transition-all duration-150 dark:bg-[#0B132B] ${
+      className={`w-[276px] overflow-hidden rounded-xl border bg-white text-left transition-all duration-150 dark:bg-[#0E0F11] ${
         data.selected
           ? 'border-[#EEC067] shadow-[0_0_0_2px_rgba(56,189,248,0.35),0_10px_28px_rgba(0,0,0,0.45)]'
           : data.highlighted
             ? 'border-[#EEC067]/80 shadow-[0_0_0_1px_rgba(96,165,250,0.4),0_8px_20px_rgba(0,0,0,0.35)]'
-            : 'border-[#B8AF9D] shadow-[0_4px_14px_rgba(16,20,19,0.12)] hover:border-[#6E778C] dark:border-[#293961] dark:shadow-[0_6px_20px_rgba(0,0,0,0.45)] dark:hover:border-[#3B4F82]'
+            : 'border-[#B8AF9D] shadow-[0_4px_14px_rgba(16,20,19,0.12)] hover:border-[#6E778C] dark:border-[#2C3038] dark:shadow-[0_6px_20px_rgba(0,0,0,0.45)] dark:hover:border-[#3C424D]'
       } ${data.dimmed ? 'opacity-20' : 'opacity-100'}`}
     >
       {/* Card Header with distinctive restrained ERD band */}
@@ -100,7 +100,7 @@ function ErdTableNodeInner({ id, data }: NodeProps<ErdTableNodeType>) {
 
       {/* Column Rows with column-level connection handles */}
       {!data.collapsed && (
-        <div className="divide-y divide-[#F6F2EA] py-0.5 dark:divide-[#20315C]">
+        <div className="divide-y divide-[#F6F2EA] py-0.5 dark:divide-[#24272D]">
           {visibleCols.map(colName => {
             const col = data.columns[colName];
             const isPk = pkSet.has(colName);
@@ -116,7 +116,7 @@ function ErdTableNodeInner({ id, data }: NodeProps<ErdTableNodeType>) {
                 className={`nodrag group relative flex h-[26px] cursor-pointer items-center gap-1.5 px-3 font-mono text-[11px] transition-colors ${
                   isColHighlighted
                     ? 'bg-[#D9E2FF] text-[#1E3159] dark:bg-[#172724]/70 dark:text-[#B6C6F2]'
-                    : 'text-[#14213D] hover:bg-[#FCF9F4] dark:text-[#C7CEDE] dark:hover:bg-[#18264A]'
+                    : 'text-[#14213D] hover:bg-[#FCF9F4] dark:text-[#C5C9D0] dark:hover:bg-[#1C1E22]'
                 }`}
               >
                 <Handle
@@ -188,7 +188,7 @@ function ErdTableNodeInner({ id, data }: NodeProps<ErdTableNodeType>) {
       )}
 
       {/* Compact Footer (displays only real discovered metadata) */}
-      <div className="flex items-center justify-between gap-2 border-t border-[#D4CCBC] bg-[#FCF9F4] px-3 py-1.5 text-[10px] font-medium text-[#3E4A63] dark:border-[#20315C] dark:bg-[#0F1833] dark:text-[#C7CEDE]">
+      <div className="flex items-center justify-between gap-2 border-t border-[#D4CCBC] bg-[#FCF9F4] px-3 py-1.5 text-[10px] font-medium text-[#3E4A63] dark:border-[#24272D] dark:bg-[#141619] dark:text-[#C5C9D0]">
         <span>
           {data.columnOrder.length} {data.columnOrder.length === 1 ? 'col' : 'cols'}
         </span>
@@ -200,12 +200,12 @@ function ErdTableNodeInner({ id, data }: NodeProps<ErdTableNodeType>) {
             </span>
           )}
           {data.uniqueConstraintCount > 0 && (
-            <span className="text-[#3E4A63] dark:text-[#C7CEDE]">
+            <span className="text-[#3E4A63] dark:text-[#C5C9D0]">
               {data.uniqueConstraintCount} UQ
             </span>
           )}
           {data.relationshipCount > 0 && (
-            <span className="text-[#3E4A63] dark:text-[#C7CEDE]">
+            <span className="text-[#3E4A63] dark:text-[#C5C9D0]">
               {data.relationshipCount} {data.relationshipCount === 1 ? 'rel' : 'rels'}
             </span>
           )}

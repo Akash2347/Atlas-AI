@@ -1,4 +1,4 @@
-import { Component, Suspense, lazy, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Component, Suspense, lazy, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   AlertCircle,
   ArrowDown,
@@ -60,7 +60,7 @@ export class ChartErrorBoundary extends Component<{ children: ReactNode }, { err
   }
 }
 
-const PAGE_SIZE_OPTIONS = [25, 50, 100, 250];
+const DEFAULT_CLIENT_PAGE_SIZE = 50;
 
 export function formatDialectLabel(dialect?: string | null): string {
   const key = String(dialect || '').trim().toLowerCase();
@@ -77,12 +77,16 @@ export function formatDialectLabel(dialect?: string | null): string {
 export default function ResultView({
   result: initialResult,
   onEmail,
+  streaming = false,
 }: {
   result: NonNullable<ResultData>;
   onEmail?: () => void;
+  streaming?: boolean;
 }) {
   const [result, setResult] = useState(initialResult);
-  const [view, setView] = useState<'table' | 'pivot' | 'chart' | 'sql'>('table');
+  const [view, setView] = useState<'table' | 'pivot' | 'chart' | 'sql'>(
+    initialResult.visualization?.recommended ? 'chart' : 'table',
+  );
   const [sort, setSort] = useState<{ key: string; desc: boolean } | null>(null);
   const [chartType, setChartType] = useState<ChartType | null>(null);
   const [pageLoading, setPageLoading] = useState(false);
@@ -90,16 +94,32 @@ export default function ResultView({
   const [fullscreen, setFullscreen] = useState(false);
   const [filterQuery, setFilterQuery] = useState('');
   const [clientPage, setClientPage] = useState(1);
-  const [clientPageSize, setClientPageSize] = useState(50);
+  const clientPageSize = DEFAULT_CLIENT_PAGE_SIZE;
   const [copiedSql, setCopiedSql] = useState(false);
+  const resultIdentityRef = useRef<string>(
+    `${initialResult.result_id ?? ''}|${initialResult.sql ?? ''}|${(initialResult.columns ?? []).join(',')}`,
+  );
+  const wasStreamingRef = useRef<boolean>(streaming);
 
   useEffect(() => {
     setResult(initialResult);
-    setChartType(null);
-    setFilterQuery('');
-    setClientPage(1);
-    setView(initialResult.visualization?.recommended ? 'chart' : 'table');
-  }, [initialResult]);
+    const nextIdentity = `${initialResult.result_id ?? ''}|${initialResult.sql ?? ''}|${(initialResult.columns ?? []).join(',')}`;
+    const justFinishedStreaming = wasStreamingRef.current && !streaming;
+    wasStreamingRef.current = streaming;
+    // Only reset table UI state when switching to a genuinely different result,
+    // NOT when progressive streaming rows append to the same table.
+    if (!streaming && (nextIdentity !== resultIdentityRef.current || justFinishedStreaming)) {
+      resultIdentityRef.current = nextIdentity;
+      if (!justFinishedStreaming) {
+        setChartType(null);
+        setFilterQuery('');
+        setClientPage(1);
+      }
+      if (initialResult.visualization?.recommended) {
+        setView('chart');
+      }
+    }
+  }, [initialResult, streaming]);
 
   useEffect(() => {
     if (!fullscreen) return;
@@ -364,11 +384,11 @@ export default function ResultView({
               <p className="truncate text-xs font-semibold text-[#14213D] dark:text-[#FAF7F2] sm:text-[13px]">
                 Query results
               </p>
-              <span className="rounded-md border border-[#D4CCBC] bg-white px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums text-[#3E4A63] dark:border-[#293961] dark:bg-[#18264A] dark:text-[#C7CEDE]">
+              <span className="rounded-md border border-[#D4CCBC] bg-white px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums text-[#3E4A63] dark:border-[#2C3038] dark:bg-[#1C1E22] dark:text-[#C5C9D0]">
                 {totalRowCount.toLocaleString('en-IN')} {totalRowCount === 1 ? 'row' : 'rows'}
               </span>
               {columns.length > 0 && (
-                <span className="hidden font-mono text-[11px] tabular-nums text-[#6E778C] dark:text-[#8C98B5] sm:inline">
+                <span className="hidden font-mono text-[11px] tabular-nums text-[#6E778C] dark:text-[#8B919E] sm:inline">
                   · {columns.length} {columns.length === 1 ? 'column' : 'columns'}
                 </span>
               )}
@@ -391,7 +411,7 @@ export default function ResultView({
             <a
               title="Export CSV"
               aria-label="Export CSV"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4CCBC] bg-white px-2.5 py-1.5 text-xs font-medium text-[#3B4D48] transition-colors hover:bg-[#F6F2EA] hover:text-[#14213D] dark:border-[#293961] dark:bg-[#18264A] dark:text-[#C7CEDE] dark:hover:bg-[#20315C] dark:hover:text-[#FAF7F2]"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4CCBC] bg-white px-2.5 py-1.5 text-xs font-medium text-[#3B4D48] transition-colors hover:bg-[#F6F2EA] hover:text-[#14213D] dark:border-[#2C3038] dark:bg-[#1C1E22] dark:text-[#C5C9D0] dark:hover:bg-[#24272D] dark:hover:text-[#FAF7F2]"
               href={`/api/results/${encodeURIComponent(result.result_id)}/export`}
             >
               <Download size={14} />
@@ -402,7 +422,7 @@ export default function ResultView({
               type="button"
               title="Export CSV"
               aria-label="Export CSV"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4CCBC] bg-white px-2.5 py-1.5 text-xs font-medium text-[#3B4D48] transition-colors hover:bg-[#F6F2EA] hover:text-[#14213D] dark:border-[#293961] dark:bg-[#18264A] dark:text-[#C7CEDE] dark:hover:bg-[#20315C] dark:hover:text-[#FAF7F2]"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4CCBC] bg-white px-2.5 py-1.5 text-xs font-medium text-[#3B4D48] transition-colors hover:bg-[#F6F2EA] hover:text-[#14213D] dark:border-[#2C3038] dark:bg-[#1C1E22] dark:text-[#C5C9D0] dark:hover:bg-[#24272D] dark:hover:text-[#FAF7F2]"
               onClick={() => downloadCsv(result)}
             >
               <Download size={14} />
@@ -415,7 +435,7 @@ export default function ResultView({
               type="button"
               title="Email results"
               aria-label="Email preview"
-              className="icon-button border border-[#D4CCBC] bg-white dark:border-[#293961] dark:bg-[#18264A]"
+              className="icon-button border border-[#D4CCBC] bg-white dark:border-[#2C3038] dark:bg-[#1C1E22]"
               onClick={onEmail}
             >
               <Mail size={15} />
@@ -426,7 +446,7 @@ export default function ResultView({
             type="button"
             title={fullscreen ? 'Exit fullscreen' : 'Expand results'}
             aria-label={fullscreen ? 'Exit fullscreen' : 'Expand results'}
-            className="icon-button border border-[#D4CCBC] bg-white dark:border-[#293961] dark:bg-[#18264A]"
+            className="icon-button border border-[#D4CCBC] bg-white dark:border-[#2C3038] dark:bg-[#1C1E22]"
             onClick={() => setFullscreen(v => !v)}
           >
             {fullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
@@ -435,7 +455,7 @@ export default function ResultView({
       </div>
 
       {/* Tabs (Tab Pill Glide) + Optional Quick Row Filter */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D4CCBC] bg-[#F6F2EA]/70 px-3 py-1.5 dark:border-[#293961] dark:bg-[#131F40]">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D4CCBC] bg-[#F6F2EA]/70 px-3 py-1.5 dark:border-[#2C3038] dark:bg-[#181A1E]">
         <SegmentedTabs
           ariaLabel="Result views"
           value={view}
@@ -463,7 +483,7 @@ export default function ResultView({
               }}
               placeholder="Filter rows…"
               aria-label="Filter result rows"
-              className="w-44 rounded-lg border border-[#D4CCBC] bg-[#FCF9F4] py-1 pl-7 pr-2.5 text-xs text-[#14213D] placeholder:text-[#6E778C] focus:border-[#14213D] focus:bg-white focus:outline-none dark:border-[#293961] dark:bg-[#0F1833] dark:text-[#FAF7F2] dark:placeholder:text-[#737B7E] dark:focus:border-[#EEC067] dark:focus:bg-[#0F1833] sm:w-52"
+              className="w-44 rounded-lg border border-[#D4CCBC] bg-[#FCF9F4] py-1 pl-7 pr-2.5 text-xs text-[#14213D] placeholder:text-[#6E778C] focus:border-[#14213D] focus:bg-white focus:outline-none dark:border-[#2C3038] dark:bg-[#141619] dark:text-[#FAF7F2] dark:placeholder:text-[#737B7E] dark:focus:border-[#EEC067] dark:focus:bg-[#141619] sm:w-52"
             />
           </div>
         )}
@@ -495,7 +515,7 @@ export default function ResultView({
                   <button
                     type="button"
                     onClick={() => void copySql()}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4CCBC] bg-white px-2.5 py-1 text-xs font-semibold text-[#3B4D48] transition-colors hover:bg-[#F6F2EA] hover:text-[#14213D] dark:border-[#293961] dark:bg-[#0F1833] dark:text-[#C7CEDE] dark:hover:bg-[#20315C] dark:hover:text-[#FAF7F2]"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4CCBC] bg-white px-2.5 py-1 text-xs font-semibold text-[#3B4D48] transition-colors hover:bg-[#F6F2EA] hover:text-[#14213D] dark:border-[#2C3038] dark:bg-[#141619] dark:text-[#C5C9D0] dark:hover:bg-[#24272D] dark:hover:text-[#FAF7F2]"
                   >
                     {copiedSql ? (
                       <>
@@ -517,20 +537,20 @@ export default function ResultView({
                   </div>
                 )}
 
-                <pre className="max-h-[420px] select-all overflow-auto whitespace-pre-wrap break-words rounded-xl border border-[#D4CCBC] bg-[#FCF9F4] p-4 font-mono text-xs leading-6 text-[#14213D] dark:border-[#293961] dark:bg-[#0F1833] dark:text-[#C7CEDE]">
+                <pre className="max-h-[420px] select-all overflow-auto whitespace-pre-wrap break-words rounded-xl border border-[#D4CCBC] bg-[#FCF9F4] p-4 font-mono text-xs leading-6 text-[#14213D] dark:border-[#2C3038] dark:bg-[#141619] dark:text-[#C5C9D0]">
                   <code>{displayedSql}</code>
                 </pre>
 
                 {isParameterizedSql && sqlParameters.length > 0 && (
-                  <div className="mt-3 rounded-lg border border-[#D4CCBC] bg-white p-3 text-xs dark:border-[#293961] dark:bg-[#18264A]">
-                    <div className="mb-1.5 font-semibold text-[#3E4A63] dark:text-[#C7CEDE]">
+                  <div className="mt-3 rounded-lg border border-[#D4CCBC] bg-white p-3 text-xs dark:border-[#2C3038] dark:bg-[#1C1E22]">
+                    <div className="mb-1.5 font-semibold text-[#3E4A63] dark:text-[#C5C9D0]">
                       Bound Parameters ({sqlParameters.length})
                     </div>
                     <div className="flex flex-wrap gap-2 font-mono text-[11px]">
                       {sqlParameters.map((param, idx) => (
                         <span
                           key={idx}
-                          className="rounded border border-[#D4CCBC] bg-[#FCF9F4] px-2 py-0.5 text-[#3B4D48] dark:border-[#293961] dark:bg-[#0F1833] dark:text-[#C7CEDE]"
+                          className="rounded border border-[#D4CCBC] bg-[#FCF9F4] px-2 py-0.5 text-[#3B4D48] dark:border-[#2C3038] dark:bg-[#141619] dark:text-[#C5C9D0]"
                         >
                           :p{idx} = {JSON.stringify(param)}
                         </span>
@@ -558,7 +578,7 @@ export default function ResultView({
         ) : view === 'table' ? (
           <div className={cn('overflow-auto', fullscreen ? 'h-full' : 'max-h-[420px]')}>
             <table className="w-full border-collapse text-left text-xs">
-              <thead className="sticky top-0 z-10 border-b border-[#D4CCBC] bg-[#FCF9F4] dark:border-[#293961] dark:bg-[#0F1833]">
+              <thead className="sticky top-0 z-10 border-b border-[#D4CCBC] bg-[#FCF9F4] dark:border-[#2C3038] dark:bg-[#141619]">
                 <tr>
                   {columns.map(col => {
                     const isNumeric = numericColumnSet.has(col);
@@ -568,7 +588,7 @@ export default function ResultView({
                         key={col}
                         scope="col"
                         className={cn(
-                          'whitespace-nowrap px-4 py-2.5 font-semibold text-[#3E4A63] dark:text-[#C7CEDE]',
+                          'whitespace-nowrap px-4 py-2.5 font-semibold text-[#3E4A63] dark:text-[#C5C9D0]',
                           isNumeric ? 'text-right' : 'text-left',
                         )}
                       >
@@ -600,21 +620,21 @@ export default function ResultView({
                   })}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E4ECE8] bg-white dark:divide-[#293961]/70 dark:bg-[#18264A]">
+              <tbody className="divide-y divide-[#E4ECE8] bg-white dark:divide-[#2C3038]/70 dark:bg-[#1C1E22]">
                 {visibleRows.length === 0 ? (
                   <tr>
                     <td
                       colSpan={Math.max(1, columns.length)}
-                      className="px-4 py-8 text-center text-xs text-[#3E4A63] dark:text-[#C7CEDE]"
+                      className="px-4 py-8 text-center text-xs text-[#3E4A63] dark:text-[#C5C9D0]"
                     >
-                      No rows match the current filter.
+                      {streaming ? 'Loading rows…' : 'No rows match the current filter.'}
                     </td>
                   </tr>
                 ) : (
                   visibleRows.map((row, i) => (
                     <tr
-                      key={i}
-                      className="transition-colors hover:bg-[#FCF9F4] dark:hover:bg-[#20315C]/70"
+                      key={`row-${(safeClientPage - 1) * clientPageSize + i}`}
+                      className="transition-colors hover:bg-[#FCF9F4] dark:hover:bg-[#24272D]/70"
                     >
                       {columns.map(col => {
                         const isNumeric = numericColumnSet.has(col);
@@ -622,7 +642,7 @@ export default function ResultView({
                           <td
                             key={col}
                             className={cn(
-                              'whitespace-nowrap px-4 py-2.5 text-[#14213D] dark:text-[#C7CEDE]',
+                              'whitespace-nowrap px-4 py-2.5 text-[#14213D] dark:text-[#C5C9D0]',
                               isNumeric ? 'text-right font-medium tabular-nums' : 'text-left',
                             )}
                           >
@@ -643,7 +663,7 @@ export default function ResultView({
                 <p className="text-sm font-semibold text-[#14213D] dark:text-[#FAF7F2]">
                   Visualization
                 </p>
-                <p className="mt-0.5 text-xs text-[#3E4A63] dark:text-[#C7CEDE]">
+                <p className="mt-0.5 text-xs text-[#3E4A63] dark:text-[#C5C9D0]">
                   {recommendation?.title || 'Interactive chart generated from query results'}
                   {selected === recommended && (
                     <span className="ml-2 font-medium text-[#14213D] dark:text-[#EEC067]">
@@ -702,7 +722,7 @@ export default function ResultView({
                   <ChartErrorBoundary key={selected}>
                     <Suspense
                       fallback={
-                        <div className="flex h-full w-full items-center justify-center gap-2 text-xs text-[#3E4A63] dark:text-[#C7CEDE]">
+                        <div className="flex h-full w-full items-center justify-center gap-2 text-xs text-[#3E4A63] dark:text-[#C5C9D0]">
                           <LoaderCircle size={16} className="animate-spin text-[#14213D] dark:text-[#EEC067]" />
                           <span>Loading chart…</span>
                         </div>
@@ -734,7 +754,7 @@ export default function ResultView({
                   </ChartErrorBoundary>
                 </div>
                 {rows.length > 2000 && (
-                  <p className="mt-2 text-center text-xs text-[#3E4A63] dark:text-[#C7CEDE]">
+                  <p className="mt-2 text-center text-xs text-[#3E4A63] dark:text-[#C5C9D0]">
                     Chart renders a 2,000-row preview; CSV export contains all rows.
                   </p>
                 )}
@@ -744,38 +764,27 @@ export default function ResultView({
         )}
       </div>
 
-      {/* Pagination Footer (Server-side or Client-side) */}
-      {view === 'table' && result.pagination && (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#D4CCBC] bg-[#FCF9F4] px-4 py-2.5 text-xs text-[#3E4A63] dark:border-[#293961] dark:bg-[#0F1833] dark:text-[#C7CEDE]">
+      {/* Pagination Footer (Server-side or Client-side) — shown ONLY when totalPages > 1 */}
+      {view === 'table' && result.pagination && result.pagination.total_pages > 1 && (
+        <div
+          data-testid="pagination-footer"
+          className="flex flex-wrap items-center justify-between gap-3 border-t border-[#D4CCBC] bg-[#FCF9F4] px-4 py-2.5 text-xs text-[#3E4A63] dark:border-[#2C3038] dark:bg-[#141619] dark:text-[#C5C9D0]"
+        >
           <div className="flex items-center gap-3">
             <span className="font-medium tabular-nums">
               Page {result.pagination.page} of {result.pagination.total_pages}
             </span>
-            <label className="inline-flex items-center gap-1.5 text-[#3E4A63] dark:text-[#C7CEDE]">
-              <span>Rows:</span>
-              <select
-                aria-label="Rows per page"
-                value={result.pagination.page_size}
-                disabled={pageLoading}
-                onChange={e => void loadServerPage(1, Number(e.target.value))}
-                className="rounded border border-[#B8AF9D] bg-white px-1.5 py-0.5 text-xs font-medium text-[#14213D] dark:border-[#3B4F82] dark:bg-[#18264A] dark:text-[#FAF7F2]"
-              >
-                {Array.from(new Set([...PAGE_SIZE_OPTIONS, result.pagination.page_size]))
-                  .sort((a, b) => a - b)
-                  .map(sz => (
-                    <option key={sz} value={sz}>
-                      {sz}
-                    </option>
-                  ))}
-              </select>
-            </label>
+            <span className="tabular-nums text-[#6E778C] dark:text-[#8B919E]">
+              · {(result.pagination.total_rows ?? result.total_row_count ?? rows.length).toLocaleString('en-IN')}{' '}
+              {(result.pagination.total_rows ?? result.total_row_count ?? rows.length) === 1 ? 'row' : 'rows'}
+            </span>
           </div>
           <div className="flex items-center gap-2">
             <button
               type="button"
               disabled={pageLoading || result.pagination.page <= 1}
               onClick={() => void loadServerPage(result.pagination!.page - 1)}
-              className="rounded-lg border border-[#D4CCBC] bg-white px-2.5 py-1 font-medium text-[#3B4D48] transition-colors hover:bg-[#F6F2EA] disabled:opacity-45 dark:border-[#293961] dark:bg-[#18264A] dark:text-[#C7CEDE] dark:hover:bg-[#20315C]"
+              className="rounded-lg border border-[#D4CCBC] bg-white px-2.5 py-1 font-medium text-[#3B4D48] transition-colors hover:bg-[#F6F2EA] disabled:opacity-45 dark:border-[#2C3038] dark:bg-[#1C1E22] dark:text-[#C5C9D0] dark:hover:bg-[#24272D]"
             >
               Previous
             </button>
@@ -783,7 +792,7 @@ export default function ResultView({
               type="button"
               disabled={pageLoading || !result.pagination.has_next}
               onClick={() => void loadServerPage(result.pagination!.page + 1)}
-              className="rounded-lg border border-[#D4CCBC] bg-white px-2.5 py-1 font-medium text-[#3B4D48] transition-colors hover:bg-[#F6F2EA] disabled:opacity-45 dark:border-[#293961] dark:bg-[#18264A] dark:text-[#C7CEDE] dark:hover:bg-[#20315C]"
+              className="rounded-lg border border-[#D4CCBC] bg-white px-2.5 py-1 font-medium text-[#3B4D48] transition-colors hover:bg-[#F6F2EA] disabled:opacity-45 dark:border-[#2C3038] dark:bg-[#1C1E22] dark:text-[#C5C9D0] dark:hover:bg-[#24272D]"
             >
               Next
             </button>
@@ -791,62 +800,44 @@ export default function ResultView({
         </div>
       )}
 
-      {view === 'table' && !result.pagination && sortedRows.length > 25 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#D4CCBC] bg-[#FCF9F4] px-4 py-2.5 text-xs text-[#3E4A63] dark:border-[#293961] dark:bg-[#0F1833] dark:text-[#C7CEDE]">
+      {view === 'table' && !result.pagination && totalClientPages > 1 && (
+        <div
+          data-testid="pagination-footer"
+          className="flex flex-wrap items-center justify-between gap-3 border-t border-[#D4CCBC] bg-[#FCF9F4] px-4 py-2.5 text-xs text-[#3E4A63] dark:border-[#2C3038] dark:bg-[#141619] dark:text-[#C5C9D0]"
+        >
           <div className="flex items-center gap-3">
             <span className="tabular-nums">
-              Showing{' '}
-              {useClientPagination
-                ? `${(safeClientPage - 1) * clientPageSize + 1}–${Math.min(
-                    safeClientPage * clientPageSize,
-                    sortedRows.length,
-                  )}`
-                : `1–${sortedRows.length}`}{' '}
-              of {sortedRows.length.toLocaleString('en-IN')} rows
+              Showing {(safeClientPage - 1) * clientPageSize + 1}–
+              {Math.min(safeClientPage * clientPageSize, sortedRows.length)} of{' '}
+              {(filterQuery.trim()
+                ? sortedRows.length
+                : Math.max(sortedRows.length, result.total_row_count ?? 0)
+              ).toLocaleString('en-IN')}{' '}
+              rows
             </span>
-            <label className="inline-flex items-center gap-1.5 text-[#3E4A63] dark:text-[#C7CEDE]">
-              <span>Rows:</span>
-              <select
-                aria-label="Rows per page"
-                value={clientPageSize}
-                onChange={e => {
-                  setClientPageSize(Number(e.target.value));
-                  setClientPage(1);
-                }}
-                className="rounded border border-[#B8AF9D] bg-white px-1.5 py-0.5 text-xs font-medium text-[#14213D] dark:border-[#3B4F82] dark:bg-[#18264A] dark:text-[#FAF7F2]"
-              >
-                {PAGE_SIZE_OPTIONS.map(sz => (
-                  <option key={sz} value={sz}>
-                    {sz}
-                  </option>
-                ))}
-              </select>
-            </label>
           </div>
 
-          {useClientPagination && (
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                disabled={safeClientPage <= 1}
-                onClick={() => setClientPage(p => Math.max(1, p - 1))}
-                className="rounded-lg border border-[#D4CCBC] bg-white px-2.5 py-1 font-medium text-[#3B4D48] transition-colors hover:bg-[#F6F2EA] disabled:opacity-45 dark:border-[#293961] dark:bg-[#18264A] dark:text-[#C7CEDE] dark:hover:bg-[#20315C]"
-              >
-                Previous
-              </button>
-              <span className="px-1 font-medium tabular-nums">
-                {safeClientPage} / {totalClientPages}
-              </span>
-              <button
-                type="button"
-                disabled={safeClientPage >= totalClientPages}
-                onClick={() => setClientPage(p => Math.min(totalClientPages, p + 1))}
-                className="rounded-lg border border-[#D4CCBC] bg-white px-2.5 py-1 font-medium text-[#3B4D48] transition-colors hover:bg-[#F6F2EA] disabled:opacity-45 dark:border-[#293961] dark:bg-[#18264A] dark:text-[#C7CEDE] dark:hover:bg-[#20315C]"
-              >
-                Next
-              </button>
-            </div>
-          )}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={safeClientPage <= 1}
+              onClick={() => setClientPage(p => Math.max(1, p - 1))}
+              className="rounded-lg border border-[#D4CCBC] bg-white px-2.5 py-1 font-medium text-[#3B4D48] transition-colors hover:bg-[#F6F2EA] disabled:opacity-45 dark:border-[#2C3038] dark:bg-[#1C1E22] dark:text-[#C5C9D0] dark:hover:bg-[#24272D]"
+            >
+              Previous
+            </button>
+            <span className="px-1 font-medium tabular-nums">
+              {safeClientPage} / {totalClientPages}
+            </span>
+            <button
+              type="button"
+              disabled={safeClientPage >= totalClientPages}
+              onClick={() => setClientPage(p => Math.min(totalClientPages, p + 1))}
+              className="rounded-lg border border-[#D4CCBC] bg-white px-2.5 py-1 font-medium text-[#3B4D48] transition-colors hover:bg-[#F6F2EA] disabled:opacity-45 dark:border-[#2C3038] dark:bg-[#1C1E22] dark:text-[#C5C9D0] dark:hover:bg-[#24272D]"
+            >
+              Next
+            </button>
+          </div>
         </div>
       )}
 

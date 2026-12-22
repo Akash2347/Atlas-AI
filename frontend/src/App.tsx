@@ -19,9 +19,20 @@ const Email = lazy(() => import('./pages/Email'));
 const History = lazy(() => import('./pages/History'));
 const Settings = lazy(() => import('./pages/Settings'));
 
+export const TOAST_AUTO_DISMISS_MS = 1500;
+
 function ThemedToaster() {
   const { theme } = useTheme();
-  return <Toaster richColors position="top-right" theme={theme} closeButton />;
+  return (
+    <Toaster
+      richColors
+      position="top-right"
+      theme={theme}
+      closeButton
+      duration={TOAST_AUTO_DISMISS_MS}
+      toastOptions={{ duration: TOAST_AUTO_DISMISS_MS }}
+    />
+  );
 }
 
 class AppErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean }> {
@@ -48,7 +59,7 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, { hasError: bo
               onClick={() => window.location.reload()}
               className="btn-primary mt-4"
             >
-              Reload Atlas AI
+              Reload Atlas
             </button>
           </div>
         </div>

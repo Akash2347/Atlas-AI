@@ -125,7 +125,7 @@ export default function History({ chats, openChat, deleteChat, newChat }: Props)
           { label: 'Verified answers', value: verifiedCount },
         ].map(stat => (
           <div key={stat.label} className="card px-5 py-4">
-            <div className="text-xs font-medium text-[#3E4A63] dark:text-[#C7CEDE]">
+            <div className="text-xs font-medium text-[#3E4A63] dark:text-[#C5C9D0]">
               {stat.label}
             </div>
             <div className="mt-2 font-display text-2xl font-semibold leading-none tracking-[-0.02em] tabular-nums text-[#14213D] dark:text-[#FAF7F2]">
@@ -140,7 +140,7 @@ export default function History({ chats, openChat, deleteChat, newChat }: Props)
         <Search
           size={15}
           strokeWidth={1.5}
-          className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6E778C] dark:text-[#8C98B5]"
+          className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6E778C] dark:text-[#8B919E]"
         />
         <input
           type="text"
@@ -156,7 +156,7 @@ export default function History({ chats, openChat, deleteChat, newChat }: Props)
       ) : !chats.length ? (
         <Empty
           title="No query history yet"
-          description="Questions you ask in Atlas AI are automatically saved with their verified results."
+          description="Questions you ask in Atlas are automatically saved with their verified results."
           icon={<Clock size={18} strokeWidth={1.5} />}
           action={<Button onClick={newChat}>Start new analysis</Button>}
         />
@@ -167,7 +167,7 @@ export default function History({ chats, openChat, deleteChat, newChat }: Props)
           icon={<Search size={18} strokeWidth={1.5} />}
         />
       ) : (
-        <div className="card divide-y divide-[#D4CCBC] overflow-hidden dark:divide-[#293961]">
+        <div className="card divide-y divide-[#D4CCBC] overflow-hidden dark:divide-[#2C3038]">
           {filtered.map((item, idx) => (
             <article
               key={`${item.chatId}-${idx}`}
@@ -181,11 +181,11 @@ export default function History({ chats, openChat, deleteChat, newChat }: Props)
                 }
               }}
               aria-label={`Open conversation: ${item.question}`}
-              className="group cursor-pointer px-4 py-4 transition-colors duration-150 hover:bg-[#FCF9F4] focus-visible:bg-[#FCF9F4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#14213D]/35 dark:hover:bg-[#20315C]/70 dark:focus-visible:bg-[#20315C]/70 dark:focus-visible:ring-[#EEC067]/35 sm:px-5"
+              className="group cursor-pointer px-4 py-4 transition-colors duration-150 hover:bg-[#FCF9F4] focus-visible:bg-[#FCF9F4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#14213D]/35 dark:hover:bg-[#24272D]/70 dark:focus-visible:bg-[#24272D]/70 dark:focus-visible:ring-[#EEC067]/35 sm:px-5"
             >
               <div className="flex items-start justify-between gap-4">
                 <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-[#3E4A63] dark:text-[#C7CEDE]">
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-[#3E4A63] dark:text-[#C5C9D0]">
                     <span className="font-medium text-[#14213D] dark:text-[#EEC067]">
                       {item.chatTitle}
                     </span>
@@ -209,7 +209,7 @@ export default function History({ chats, openChat, deleteChat, newChat }: Props)
                     {item.question}
                   </h3>
                   {item.answer && (
-                    <p className="mt-1 line-clamp-2 text-xs leading-5 text-[#3E4A63] dark:text-[#C7CEDE]">
+                    <p className="mt-1 line-clamp-2 text-xs leading-5 text-[#3E4A63] dark:text-[#C5C9D0]">
                       {item.answer.replace(/\*\*/g, '')}
                     </p>
                   )}
@@ -231,7 +231,7 @@ export default function History({ chats, openChat, deleteChat, newChat }: Props)
                   <ChevronRight
                     size={16}
                     strokeWidth={1.5}
-                    className="text-[#6E778C] transition-colors group-hover:text-[#14213D] dark:text-[#8C98B5] dark:group-hover:text-[#EEC067]"
+                    className="text-[#6E778C] transition-colors group-hover:text-[#14213D] dark:text-[#8B919E] dark:group-hover:text-[#EEC067]"
                   />
                 </div>
               </div>

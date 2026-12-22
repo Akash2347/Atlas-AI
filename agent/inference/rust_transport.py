@@ -435,13 +435,23 @@ class RustInferenceTransport:
             keep_alive=keep_alive,
         )
 
-    def stream(self, request: InferenceRequest) -> Iterator[InferenceChunk]:
+    def stream(
+        self,
+        request: InferenceRequest,
+        *,
+        user_id: str | None = None,
+        chat_id: str | None = None,
+        num_ctx: int | None = None,
+        keep_alive: str | None = None,
+    ) -> Iterator[InferenceChunk]:
         from agent.gemini_qwen_pipeline import ModelGatewayError
 
         check_cancelled()
         budget = active_budget.get()
         parent_id = getattr(budget, "request_id", "") if budget else ""
-        payload = _request_to_wire(request)
+        payload = _request_to_wire(
+            request, user_id=user_id, chat_id=chat_id, num_ctx=num_ctx, keep_alive=keep_alive
+        )
         payload["stream"] = True
         payload["operation"] = "stream"
         timeout = httpx.Timeout(max(1.0, float(request.read_timeout_s) + 5.0), connect=self.connect_timeout_s)

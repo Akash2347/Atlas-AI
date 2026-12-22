@@ -46,8 +46,8 @@ const LIGHT_TOOLTIP_STYLE = {
 };
 
 const DARK_TOOLTIP_STYLE = {
-  backgroundColor: '#18264A',
-  borderColor: '#293961',
+  backgroundColor: '#1C1E22',
+  borderColor: '#2C3038',
   borderRadius: '10px',
   color: '#FAF7F2',
   boxShadow: '0 8px 24px rgba(8, 14, 33, 0.55)',
@@ -94,10 +94,10 @@ export function ChartRenderer({
   const themeMode: 'light' | 'dark' = isDark ? 'dark' : 'light';
   const tooltipStyle = isDark ? DARK_TOOLTIP_STYLE : LIGHT_TOOLTIP_STYLE;
   const tooltipTextStyle = { color: isDark ? '#FAF7F2' : '#14213D' };
-  const tickStyle = { fill: isDark ? '#C7CEDE' : '#3E4A63', fontSize: 11 };
-  const gridStroke = isDark ? '#293961' : '#D4CCBC';
-  const axisStroke = isDark ? '#3B4F82' : '#B8AF9D';
-  const legendStyle = { fontSize: '12px', color: isDark ? '#C7CEDE' : '#14213D', paddingTop: '8px' };
+  const tickStyle = { fill: isDark ? '#C5C9D0' : '#3E4A63', fontSize: 11 };
+  const gridStroke = isDark ? '#2C3038' : '#D4CCBC';
+  const axisStroke = isDark ? '#3C424D' : '#B8AF9D';
+  const legendStyle = { fontSize: '12px', color: isDark ? '#C5C9D0' : '#14213D', paddingTop: '8px' };
   const hoverCursorStyle = { fill: isDark ? 'rgba(238, 192, 103, 0.08)' : 'rgba(20, 33, 61, 0.06)' };
 
   const data = rows.slice(0, 2000);

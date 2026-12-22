@@ -39,22 +39,10 @@ test('ProcessingIndicator renders clean user-friendly messages without internal 
       onStop: () => {},
     }),
   );
-  assert.match(initialHtml, /Atlas AI is analyzing your request/);
-  assert.match(initialHtml, /Understanding your question and preparing your results\.\.\./);
-  assert.match(initialHtml, /Stop/);
+  assert.equal((initialHtml.match(/neural-wave-dot/g) || []).length, 3);
+  assert.match(initialHtml, />thinking\.\.\.</);
   assert.doesNotMatch(initialHtml, /attempt|Qwen|Gemini|NVIDIA|Ollama|SQL|%/i);
   assert.doesNotMatch(initialHtml, /aria-valuenow/);
-
-  const longRunningHtml = renderToStaticMarkup(
-    React.createElement(ProcessingIndicator, {
-      mode: 'chat',
-      elapsedSeconds: 12,
-      onStop: () => {},
-    }),
-  );
-  assert.match(longRunningHtml, /Atlas AI is working/);
-  assert.match(longRunningHtml, /Processing your data\. This may take a moment\.\.\./);
-  assert.doesNotMatch(longRunningHtml, /attempt|Qwen|Gemini|NVIDIA|Ollama|SQL|%/i);
 
   const schemaCopy = getFriendlyProcessingCopy('schema', 5);
   assert.equal(schemaCopy.title, 'Atlas AI is working');
@@ -65,9 +53,9 @@ test('ThemeToggle renders accessible Sun and Moon controls and respects ThemePro
   const lightHtml = renderToStaticMarkup(
     React.createElement(ThemeProvider, { userId: null }, React.createElement(ThemeToggle)),
   );
-  assert.match(lightHtml, /Switch to light mode/);
-  assert.match(lightHtml, /Switch to dark mode/);
-  assert.match(lightHtml, /aria-pressed="true"/);
+  assert.match(lightHtml, /role="switch"/);
+  assert.match(lightHtml, /aria-checked="false"/);
+  assert.match(lightHtml, /aria-label="Switch to dark mode"/);
 });
 
 test('Unified theme system follows browser prefers-color-scheme by default and persists manual override across login/app', () => {

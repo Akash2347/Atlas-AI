@@ -45,25 +45,25 @@ html.dark {
   /* Reference Midnight Navy & Warm Gold Dark Theme */
   --color-primary: #FAF7F2;
   --color-primary-hover: #EDE7DC;
-  --color-on-primary: #0B132B;
-  --color-primary-light: #1E2F5A;
-  --color-primary-border: #2E457D;
+  --color-on-primary: #0E0F11;
+  --color-primary-light: #262A32;
+  --color-primary-border: #454C59;
   --color-secondary: #EEC067;
   --color-secondary-container: #3B2B08;
   --color-on-secondary-container: #FFDEA4;
 
-  --color-bg-main: #18264A;
-  --color-bg-secondary: #0B132B;
-  --color-bg-sidebar: #0F1833;
-  --color-bg-tertiary: #131F40;
-  --color-bg-elevated: #20315C;
+  --color-bg-main: #1C1E22;
+  --color-bg-secondary: #0E0F11;
+  --color-bg-sidebar: #141619;
+  --color-bg-tertiary: #181A1E;
+  --color-bg-elevated: #24272D;
   --color-bg-high: #293D70;
 
   --color-text-primary: #FAF7F2;
-  --color-text-secondary: #C7CEDE;
-  --color-text-muted: #8C98B5;
-  --color-border: #293961;
-  --color-border-strong: #3B4F82;
+  --color-text-secondary: #C5C9D0;
+  --color-text-muted: #8B919E;
+  --color-border: #2C3038;
+  --color-border-strong: #3C424D;
 
   --color-success: #4ADE80;
   --color-success-light: #102B22;
@@ -336,39 +336,126 @@ html.dark select:focus-visible {
   animation: atlas-indeterminate 1.65s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
+/* Three-Dot Neural Wave Intelligence Indicator */
+@keyframes atlasNeuralWave {
+  0%, 60%, 100% {
+    transform: translateY(0) scale(0.92);
+    opacity: 0.45;
+    box-shadow: 0 0 0 0 rgba(123, 89, 2, 0);
+  }
+  30% {
+    transform: translateY(-4px) scale(1.12);
+    opacity: 1;
+    box-shadow: 0 0 8px 1px rgba(123, 89, 2, 0.35);
+  }
+}
+
+@keyframes atlasNeuralWaveDark {
+  0%, 60%, 100% {
+    transform: translateY(0) scale(0.92);
+    opacity: 0.45;
+    box-shadow: 0 0 0 0 rgba(238, 192, 103, 0);
+  }
+  30% {
+    transform: translateY(-4px) scale(1.12);
+    opacity: 1;
+    box-shadow: 0 0 9px 1.5px rgba(238, 192, 103, 0.45);
+  }
+}
+
+.neural-wave-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background-color: #14213D;
+  animation: atlasNeuralWave 1.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: transform, opacity;
+}
+
+html.dark .neural-wave-dot {
+  background-color: #EEC067;
+  animation-name: atlasNeuralWaveDark;
+}
+
+.neural-wave-dot:nth-child(2) {
+  animation-delay: 160ms;
+}
+
+.neural-wave-dot:nth-child(3) {
+  animation-delay: 320ms;
+}
+
+@keyframes atlasStreamPulse {
+  0%, 100% {
+    opacity: 0.35;
+    transform: scale(0.9);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.1);
+  }
+}
+
+.streaming-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background-color: #7B5902;
+  animation: atlasStreamPulse 1s ease-in-out infinite;
+}
+
+html.dark .streaming-dot {
+  background-color: #EEC067;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .neural-wave-dot {
+    animation: none !important;
+    transform: none !important;
+    opacity: 0.8;
+    box-shadow: none !important;
+  }
+  .streaming-dot {
+    animation: none !important;
+    opacity: 0.7;
+  }
+}
+
 @layer components {
   /* Core Surfaces: Navy-and-Cream light / Midnight-Navy dark */
   .card {
-    @apply rounded-md border border-[#D4CCBC] bg-white shadow-card dark:border-[#293961] dark:bg-[#18264A] dark:shadow-none;
+    @apply rounded-md border border-[#D4CCBC] bg-white shadow-card dark:border-[#2C3038] dark:bg-[#1C1E22] dark:shadow-none;
   }
 
   .card-hover {
-    @apply rounded-md border border-[#D4CCBC] bg-white shadow-card transition-colors duration-state-change ease-state-change hover:border-[#B8AF9D] dark:border-[#293961] dark:bg-[#18264A] dark:shadow-none dark:hover:border-[#3B4F82] dark:hover:bg-[#20315C]/80;
+    @apply rounded-md border border-[#D4CCBC] bg-white shadow-card transition-colors duration-state-change ease-state-change hover:border-[#B8AF9D] dark:border-[#2C3038] dark:bg-[#1C1E22] dark:shadow-none dark:hover:border-[#3C424D] dark:hover:bg-[#24272D]/80;
   }
 
   .panel-elevated {
-    @apply rounded border border-[#D4CCBC] bg-[#F6F2EA] dark:border-[#293961] dark:bg-[#131F40];
+    @apply rounded border border-[#D4CCBC] bg-[#F6F2EA] dark:border-[#2C3038] dark:bg-[#181A1E];
   }
 
   .glass {
-    @apply rounded-md border border-[#D4CCBC] bg-[#F6F2EA] dark:border-[#293961] dark:bg-[#131F40];
+    @apply rounded-md border border-[#D4CCBC] bg-[#F6F2EA] dark:border-[#2C3038] dark:bg-[#181A1E];
   }
 
   /* Controls: Restrained navy primary CTA + cream/navy ghost buttons + subtle press feedback */
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-full bg-[#14213D] px-4 py-2 text-[13px] font-semibold text-[#FAF7F2] shadow-xs transition-all duration-state-change ease-state-change hover:bg-[#1E3159] active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7B5902]/45 disabled:opacity-50 dark:bg-[#FAF7F2] dark:text-[#0B132B] dark:shadow-none dark:hover:bg-[#EDE7DC] dark:focus-visible:ring-[#EEC067]/50;
+    @apply inline-flex items-center justify-center gap-2 rounded-full bg-[#14213D] px-4 py-2 text-[13px] font-semibold text-[#FAF7F2] shadow-xs transition-all duration-state-change ease-state-change hover:bg-[#1E3159] active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7B5902]/45 disabled:opacity-50 dark:bg-[#FAF7F2] dark:text-[#0E0F11] dark:shadow-none dark:hover:bg-[#EDE7DC] dark:focus-visible:ring-[#EEC067]/50;
   }
 
   .btn-ghost {
-    @apply inline-flex items-center justify-center gap-2 rounded-full border border-[#D4CCBC] bg-white px-3.5 py-1.5 text-[13px] font-semibold text-[#14213D] transition-all duration-state-change ease-state-change hover:border-[#B8AF9D] hover:bg-[#F6F2EA] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7B5902]/35 dark:border-[#293961] dark:bg-[#18264A] dark:text-[#FAF7F2] dark:hover:border-[#3B4F82] dark:hover:bg-[#20315C] dark:focus-visible:ring-[#EEC067]/40;
+    @apply inline-flex items-center justify-center gap-2 rounded-full border border-[#D4CCBC] bg-white px-3.5 py-1.5 text-[13px] font-semibold text-[#14213D] transition-all duration-state-change ease-state-change hover:border-[#B8AF9D] hover:bg-[#F6F2EA] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7B5902]/35 dark:border-[#2C3038] dark:bg-[#1C1E22] dark:text-[#FAF7F2] dark:hover:border-[#3C424D] dark:hover:bg-[#24272D] dark:focus-visible:ring-[#EEC067]/40;
   }
 
   .btn-subtle {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-[#3E4A63] transition-colors duration-state-change hover:bg-[#EFE9DD] hover:text-[#14213D] dark:text-[#C7CEDE] dark:hover:bg-[#20315C] dark:hover:text-[#FAF7F2];
+    @apply inline-flex items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-[#3E4A63] transition-colors duration-state-change hover:bg-[#EFE9DD] hover:text-[#14213D] dark:text-[#C5C9D0] dark:hover:bg-[#24272D] dark:hover:text-[#FAF7F2];
   }
 
   .field {
-    @apply w-full rounded border border-[#D4CCBC] bg-white px-3 py-2 text-[13px] text-[#14213D] placeholder:text-[#6E778C] transition-colors duration-state-change hover:border-[#B8AF9D] focus:border-[#7B5902] dark:border-[#293961] dark:bg-[#131F40] dark:text-[#FAF7F2] dark:placeholder:text-[#8C98B5] dark:hover:border-[#3B4F82] dark:focus:border-[#EEC067];
+    @apply w-full rounded border border-[#D4CCBC] bg-white px-3 py-2 text-[13px] text-[#14213D] placeholder:text-[#6E778C] transition-colors duration-state-change hover:border-[#B8AF9D] focus:border-[#7B5902] dark:border-[#2C3038] dark:bg-[#181A1E] dark:text-[#FAF7F2] dark:placeholder:text-[#8B919E] dark:hover:border-[#3C424D] dark:focus:border-[#EEC067];
   }
 
   /* Typography: Afacad Flux display headings, Instrument Sans body/labels, Source Code Pro mono */
@@ -381,69 +468,69 @@ html.dark select:focus-visible {
   }
 
   .page-subtitle {
-    @apply mt-1 text-[13px] leading-5 text-[#3E4A63] dark:text-[#C7CEDE];
+    @apply mt-1 text-[13px] leading-5 text-[#3E4A63] dark:text-[#C5C9D0];
   }
 
   .pill {
-    @apply inline-flex items-center gap-1.5 rounded-sm border border-[#D4CCBC] bg-[#F6F2EA] px-2 py-0.5 text-xs font-semibold text-[#3E4A63] dark:border-[#293961] dark:bg-[#131F40] dark:text-[#C7CEDE];
+    @apply inline-flex items-center gap-1.5 rounded-sm border border-[#D4CCBC] bg-[#F6F2EA] px-2 py-0.5 text-xs font-semibold text-[#3E4A63] dark:border-[#2C3038] dark:bg-[#181A1E] dark:text-[#C5C9D0];
   }
 
   .icon-button {
-    @apply inline-flex h-8 w-8 items-center justify-center rounded-full text-[#3E4A63] transition-colors duration-state-change hover:bg-[#EFE9DD] hover:text-[#14213D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7B5902]/35 dark:text-[#C7CEDE] dark:hover:bg-[#20315C] dark:hover:text-[#FAF7F2] dark:focus-visible:ring-[#EEC067]/40;
+    @apply inline-flex h-8 w-8 items-center justify-center rounded-full text-[#3E4A63] transition-colors duration-state-change hover:bg-[#EFE9DD] hover:text-[#14213D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7B5902]/35 dark:text-[#C5C9D0] dark:hover:bg-[#24272D] dark:hover:text-[#FAF7F2] dark:focus-visible:ring-[#EEC067]/40;
   }
 
   .kbd-cap {
-    @apply inline-flex items-center rounded-sm border border-[#D4CCBC] bg-[#F6F2EA] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#3E4A63] dark:border-[#293961] dark:bg-[#131F40] dark:text-[#C7CEDE];
+    @apply inline-flex items-center rounded-sm border border-[#D4CCBC] bg-[#F6F2EA] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#3E4A63] dark:border-[#2C3038] dark:bg-[#181A1E] dark:text-[#C5C9D0];
   }
 
   /* Analytical Result Shell */
   .result-shell {
-    @apply mt-4 overflow-hidden rounded-md border border-[#D4CCBC] bg-white shadow-xs dark:border-[#293961] dark:bg-[#18264A] dark:shadow-none;
+    @apply mt-4 overflow-hidden rounded-md border border-[#D4CCBC] bg-white shadow-xs dark:border-[#2C3038] dark:bg-[#1C1E22] dark:shadow-none;
   }
 
   .result-header {
-    @apply flex min-h-[52px] flex-wrap items-center justify-between gap-3 border-b border-[#D4CCBC] bg-[#F6F2EA] px-4 py-2.5 sm:px-5 dark:border-[#293961] dark:bg-[#131F40];
+    @apply flex min-h-[52px] flex-wrap items-center justify-between gap-3 border-b border-[#D4CCBC] bg-[#F6F2EA] px-4 py-2.5 sm:px-5 dark:border-[#2C3038] dark:bg-[#181A1E];
   }
 
   .result-icon {
-    @apply flex h-8 w-8 shrink-0 items-center justify-center rounded border border-[#D4CCBC] bg-white text-[#14213D] dark:border-[#293961] dark:bg-[#18264A] dark:text-[#EEC067];
+    @apply flex h-8 w-8 shrink-0 items-center justify-center rounded border border-[#D4CCBC] bg-white text-[#14213D] dark:border-[#2C3038] dark:bg-[#1C1E22] dark:text-[#EEC067];
   }
 
   .result-tabs {
-    @apply relative flex items-center gap-1 overflow-x-auto border-b border-[#D4CCBC] bg-[#F6F2EA]/70 px-3 py-1.5 sm:px-4 dark:border-[#293961] dark:bg-[#131F40];
+    @apply relative flex items-center gap-1 overflow-x-auto border-b border-[#D4CCBC] bg-[#F6F2EA]/70 px-3 py-1.5 sm:px-4 dark:border-[#2C3038] dark:bg-[#181A1E];
   }
 
   .result-tab {
-    @apply relative z-10 inline-flex shrink-0 items-center gap-1.5 rounded-sm px-3 py-1.5 text-xs font-semibold text-[#3E4A63] transition-colors duration-state-change hover:text-[#14213D] disabled:pointer-events-none disabled:opacity-40 dark:text-[#C7CEDE] dark:hover:text-[#FAF7F2];
+    @apply relative z-10 inline-flex shrink-0 items-center gap-1.5 rounded-sm px-3 py-1.5 text-xs font-semibold text-[#3E4A63] transition-colors duration-state-change hover:text-[#14213D] disabled:pointer-events-none disabled:opacity-40 dark:text-[#C5C9D0] dark:hover:text-[#FAF7F2];
   }
 
   .result-tab.active {
-    @apply bg-[#14213D] text-[#FAF7F2] dark:bg-[#FAF7F2] dark:text-[#0B132B];
+    @apply bg-[#14213D] text-[#FAF7F2] dark:bg-[#FAF7F2] dark:text-[#0E0F11];
   }
 
   .chart-workspace {
-    @apply min-w-0 max-w-full bg-white p-4 sm:p-5 dark:bg-[#18264A];
+    @apply min-w-0 max-w-full bg-white p-4 sm:p-5 dark:bg-[#1C1E22];
   }
 
   .chart-toolbar {
-    @apply flex min-w-0 flex-wrap items-center justify-between gap-3 rounded border border-[#D4CCBC] bg-[#F6F2EA] px-4 py-3 dark:border-[#293961] dark:bg-[#131F40];
+    @apply flex min-w-0 flex-wrap items-center justify-between gap-3 rounded border border-[#D4CCBC] bg-[#F6F2EA] px-4 py-3 dark:border-[#2C3038] dark:bg-[#181A1E];
   }
 
   .chart-select {
-    @apply flex min-w-0 max-w-full flex-col gap-1 text-xs font-semibold text-[#3E4A63] sm:min-w-[168px] dark:text-[#C7CEDE];
+    @apply flex min-w-0 max-w-full flex-col gap-1 text-xs font-semibold text-[#3E4A63] sm:min-w-[168px] dark:text-[#C5C9D0];
   }
 
   .chart-select select {
-    @apply max-w-full truncate rounded border border-[#D4CCBC] bg-white px-2.5 py-1.5 text-xs font-medium text-[#14213D] dark:border-[#293961] dark:bg-[#18264A] dark:text-[#FAF7F2];
+    @apply max-w-full truncate rounded border border-[#D4CCBC] bg-white px-2.5 py-1.5 text-xs font-medium text-[#14213D] dark:border-[#2C3038] dark:bg-[#1C1E22] dark:text-[#FAF7F2];
   }
 
   .chart-canvas {
-    @apply mt-4 min-h-[280px] w-full min-w-0 overflow-hidden rounded border border-[#D4CCBC] bg-white p-3 sm:p-4 dark:border-[#293961] dark:bg-[#0F1833];
+    @apply mt-4 min-h-[280px] w-full min-w-0 overflow-hidden rounded border border-[#D4CCBC] bg-white p-3 sm:p-4 dark:border-[#2C3038] dark:bg-[#141619];
     height: min(52vw, 380px);
   }
 
   .chart-empty {
-    @apply mt-4 flex min-h-[220px] flex-col items-center justify-center gap-2 rounded border border-dashed border-[#D4CCBC] bg-[#F6F2EA] px-5 text-center text-[#3E4A63] dark:border-[#293961] dark:bg-[#131F40] dark:text-[#C7CEDE];
+    @apply mt-4 flex min-h-[220px] flex-col items-center justify-center gap-2 rounded border border-dashed border-[#D4CCBC] bg-[#F6F2EA] px-5 text-center text-[#3E4A63] dark:border-[#2C3038] dark:bg-[#181A1E] dark:text-[#C5C9D0];
   }
 
   .chart-empty svg {
@@ -455,12 +542,12 @@ html.dark select:focus-visible {
   }
 
   .chart-empty span {
-    @apply max-w-sm text-xs leading-5 text-[#3E4A63] dark:text-[#C7CEDE];
+    @apply max-w-sm text-xs leading-5 text-[#3E4A63] dark:text-[#C5C9D0];
   }
 
   /* Navigation: pill-glide compatible items */
   .nav-item {
-    @apply relative z-10 flex h-9 w-full items-center gap-2.5 rounded px-2.5 text-left text-[13px] font-semibold text-[#3E4A63] transition-colors duration-state-change hover:text-[#14213D] dark:text-[#C7CEDE] dark:hover:text-[#FAF7F2];
+    @apply relative z-10 flex h-9 w-full items-center gap-2.5 rounded px-2.5 text-left text-[13px] font-semibold text-[#3E4A63] transition-colors duration-state-change hover:text-[#14213D] dark:text-[#C5C9D0] dark:hover:text-[#FAF7F2];
   }
 
   .nav-active {
@@ -534,7 +621,7 @@ html.dark select:focus-visible {
 }
 
 html.dark .react-flow__edge-textbg {
-  fill: #18264A;
+  fill: #1C1E22;
 }
 
 html.dark .react-flow__edge-text {
