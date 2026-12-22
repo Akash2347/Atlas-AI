@@ -1102,8 +1102,9 @@ def build_sql_generation_schema(
 class DynamicSchemaBuilder:
     """Pass verified metadata through Qwen without allowing new schema facts."""
 
-    def __init__(self, qwen: QwenClient | None = None):
+    def __init__(self, qwen: QwenClient | None = None, *, authorization_context: str = "local"):
         self.qwen = qwen or QwenClient()
+        self.authorization_context = str(authorization_context or "local")
         self._cache: dict[str, dict] = {}
         self.last_status: dict[str, str] = {}
         self.last_errors: dict[str, str] = {}
@@ -1111,14 +1112,18 @@ class DynamicSchemaBuilder:
         self.force_rebuild = False
 
     @staticmethod
-    def _source_key(source: dict) -> str:
-        # Connection IDs are session/application data; these fields identify the source itself.
+    def _source_key(source: dict, *, authorization_context: str = "local") -> str:
+        # Composite user + source identity so independent datasources or users never overwrite each other.
         identity = {
-            "kind": source.get("kind"), "dialect": source.get("dialect"),
+            "authorization_context": str(authorization_context or "local"),
+            "source_id": str(source.get("source_id") or ""),
+            "kind": source.get("kind"),
+            "dialect": source.get("dialect"),
             "host": source.get("host") or source.get("server"),
-            "port": source.get("port"), "database": source.get("database_name"),
-            "namespace": source.get("namespace"), "path": source.get("path"),
-            "source_id": source.get("source_id") if not (source.get("database_name") or source.get("host") or source.get("path")) else None,
+            "port": source.get("port"),
+            "database": source.get("database_name"),
+            "namespace": source.get("namespace"),
+            "path": source.get("path"),
         }
         return hashlib.sha256(json.dumps(identity, sort_keys=True, default=str).encode()).hexdigest()
 
@@ -1145,7 +1150,9 @@ class DynamicSchemaBuilder:
             _write_cache(path, cache_map)
 
     @staticmethod
-    def _persisted_table_hints_from_sql_gen_schema(source: dict, fingerprint: str) -> dict:
+    def _persisted_table_hints_from_sql_gen_schema(
+        source: dict, fingerprint: str, *, authorization_context: str = "local"
+    ) -> dict:
         """Recover table descriptions from data/sql_generation_schema.json when structural fingerprint matches."""
         from agent.schema_understanding import _SQL_GEN_SCHEMA_LOCK, _read_sql_generation_schema_file
         import config
@@ -1154,10 +1161,15 @@ class DynamicSchemaBuilder:
             doc = _read_sql_generation_schema_file(path)
         sources = doc.get("sources") if isinstance(doc.get("sources"), dict) else {}
         source_id = str(source.get("source_id") or "")
+        auth_scope = str(authorization_context or "local")
         for entry in sources.values():
             if not isinstance(entry, dict):
                 continue
-            if str(entry.get("source_id") or "") == source_id and entry.get("structural_fingerprint") == fingerprint:
+            if (
+                str(entry.get("authorization_scope") or "local") == auth_scope
+                and str(entry.get("source_id") or "") == source_id
+                and entry.get("structural_fingerprint") == fingerprint
+            ):
                 persisted_schema = entry.get("schema")
                 if isinstance(persisted_schema, dict):
                     table_hints = {}
@@ -1168,10 +1180,13 @@ class DynamicSchemaBuilder:
                         return {"tables": table_hints}
         return {}
 
-    def build(self, physical_schema: dict) -> dict:
+    def build(self, physical_schema: dict, *, authorization_context: str | None = None) -> dict:
         from agent.schema_understanding import compute_structural_fingerprint
         physical_schema = validate_analytical_schema(physical_schema)
-        key = hashlib.sha256(json.dumps(physical_schema, sort_keys=True, default=str).encode()).hexdigest()
+        auth_scope = str(authorization_context or self.authorization_context or "local")
+        key = hashlib.sha256(
+            json.dumps({"auth": auth_scope, "schema": physical_schema}, sort_keys=True, default=str).encode()
+        ).hexdigest()
         if not self.force_refresh and not self.force_rebuild and key in self._cache:
             return copy.deepcopy(self._cache[key])
         context = copy.deepcopy(physical_schema)
@@ -1192,7 +1207,7 @@ class DynamicSchemaBuilder:
         entries_dirty = False
         for source in sources:
             source_id = str(source["source_id"])
-            source_key = self._source_key(source)
+            source_key = self._source_key(source, authorization_context=auth_scope)
             fingerprint = compute_structural_fingerprint(source)
             entry = entries.get(source_key) if isinstance(entries, dict) else None
             # Also check if physical tables already carry descriptions or if data/sql_generation_schema.json has matching fingerprint
@@ -1216,7 +1231,11 @@ class DynamicSchemaBuilder:
                 hints[source_id] = entry.get("hints", {})
                 continue
             persisted_sql_gen_hints = (
-                {} if self.force_rebuild else self._persisted_table_hints_from_sql_gen_schema(source, fingerprint)
+                {}
+                if self.force_rebuild
+                else self._persisted_table_hints_from_sql_gen_schema(
+                    source, fingerprint, authorization_context=auth_scope
+                )
             )
             if not self.force_rebuild and persisted_sql_gen_hints and self._description_status(source, persisted_sql_gen_hints) == "ready":
                 LOG.info("schema_fingerprint_match component=dynamic_schema_builder source=%s fingerprint=%s",
@@ -1534,7 +1553,8 @@ class GeminiSQLGenerator:
             "Use the source dialect. Return JSON: {source_id, sql, parameters}. Parameters are an array and SQL placeholders "
             "must be :p0, :p1, ... in occurrence order. Return no markdown."
         )
-        active = _active_analysis_context(question, conversation or [])
+        allowed_sources = {str(item["source_id"]) for item in source_context}
+        active = _active_analysis_context(question, conversation or [], allowed_source_ids=allowed_sources)
         if active:
             system += " The request is a follow-up. Preserve the prior analytical intent unless the new request explicitly changes it; regenerate and validate fresh SQL against the live schema."
         if extra_context:
@@ -1656,7 +1676,12 @@ def _classify_sql_failure(exc: Exception, raw_sql: str | None, source_schema: di
     }
 
 
-def _active_analysis_context(question: str, history: list[dict]) -> dict:
+def _active_analysis_context(
+    question: str,
+    history: list[dict],
+    *,
+    allowed_source_ids: set[str] | None = None,
+) -> dict:
     """Bounded persisted evidence for terse or contextual analytical follow-ups; never includes result rows."""
     if not history:
         return {}
@@ -1676,6 +1701,14 @@ def _active_analysis_context(question: str, history: list[dict]) -> dict:
         if result.get("error") or not result.get("sql"):
             continue
         stored = result.get("analysis_context")
+        if allowed_source_ids is not None:
+            prior_sid = (
+                (stored.get("source_id") if isinstance(stored, dict) else None)
+                or result.get("source_id")
+                or ((result.get("provenance") or [{}])[0].get("source_id") if isinstance(result.get("provenance"), list) and result.get("provenance") else None)
+            )
+            if prior_sid is not None and str(prior_sid) not in allowed_source_ids:
+                continue
         prev_q = ""
         if isinstance(stored, dict) and stored.get("question"):
             prev_q = str(stored.get("question"))
@@ -2730,13 +2763,17 @@ class AtlasPipeline:
                 sql_gen_snapshot = copy.deepcopy(sql_generation_schema)
                 resolved_mode = schema_resolution_mode or "in_memory_snapshot"
             else:
-                context = copy.deepcopy(self.schema_builder.build(schema))
+                context = copy.deepcopy(self.schema_builder.build(schema, authorization_context=str(owner or "local")))
                 sql_gen_snapshot = copy.deepcopy(
                     self.build_sql_generation_schema(context, authorization_context=str(owner or "local"))
                 )
                 resolved_mode = schema_resolution_mode or getattr(
                     self.schema_understanding, "last_resolution_mode", "persistent_cache_hit"
                 )
+        authorized_source_ids = (
+            set(((context.get("sql") or {}).get("databases") or {}).keys())
+            | set((context.get("excel") or {}).keys())
+        )
         PERF_LOG.info("schema_snapshot_resolved request_id=%s mode=%s", request_id, resolved_mode)
         LOG.info("schema_snapshot_resolved request_id=%s mode=%s", request_id, resolved_mode)
         activity("schema_ready", "Qwen schema context is ready")
@@ -2907,12 +2944,15 @@ class AtlasPipeline:
                     continue
                 activity("sql_verified", "SQL passed deterministic safety and schema verification")
                 with measure_stage("database_connection_wait"):
-                    connector = self.sql_connectors.get(str(query.database_id))
+                    target_source_id = str(verification.source_id)
+                    if target_source_id != str(query.database_id) or target_source_id not in authorized_source_ids:
+                        raise ValueError("Selected source is not authorized for this query")
+                    connector = self.sql_connectors.get(target_source_id)
                     if connector is None:
-                        frame = self.excel_sources.get(str(query.database_id))
+                        frame = self.excel_sources.get(target_source_id)
                         if frame is None:
                             raise ValueError("Selected source is no longer connected")
-                        connector = _DataFrameSQLiteConnector(str(query.database_id), frame)
+                        connector = _DataFrameSQLiteConnector(target_source_id, frame)
                 try:
                     sink = lambda batches: __import__("agent.runtime.result_store", fromlist=["ResultStore"]).ResultStore().materialize(
                         batches, owner=owner, scope=scope, stable_order=False)
@@ -2921,9 +2961,10 @@ class AtlasPipeline:
                         executed_query = SQLQuery(
                             sql=verification.sql,
                             parameters=list(query.parameters or []),
-                            database_id=query.database_id,
+                            database_id=target_source_id,
                         )
                         result = SQLExecutor(connector).execute(executed_query, schema=verification.schema, result_sink=sink)
+                    result["source_id"] = target_source_id
                     if isinstance(connector, _DataFrameSQLiteConnector):
                         # Spreadsheet sources execute against an ephemeral in-memory dataframe table;
                         # never fabricate or expose internal SQLite adapter queries as database SQL.
@@ -3086,7 +3127,7 @@ class AtlasPipeline:
                 "verification": {"status": "INVALID", "diagnostics": feedback},
                 "performance": fail_timing}, fail_timing
         activity("result_interpretation", "Qwen is interpreting executed rows and selecting a chart")
-        previous_analysis = _active_analysis_context(question, conversation or [])
+        previous_analysis = _active_analysis_context(question, conversation or [], allowed_source_ids=authorized_source_ids)
         result["source_schema"] = verification.schema
         result["dialect"] = verification.dialect
         if previous_analysis:

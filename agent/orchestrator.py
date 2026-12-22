@@ -67,6 +67,7 @@ class DataAgent:
         self.pipeline = AtlasPipeline(self.sql_connectors, self.excel_sources,
                                       provider=self.llm_provider, model=self.sql_model,
                                       knowledge_store=self.knowledge_store)
+        self.pipeline.schema_builder.authorization_context = self.authorization_context
 
     def _activity(self, component: str, phase: str, detail: str):
         if self.activity_callback:
@@ -74,7 +75,9 @@ class DataAgent:
 
     def _enrich_cached_schema(self) -> None:
         self._activity("schema", "running", "Qwen is preparing verified schema context")
-        self._schema = self.pipeline.schema_builder.build(self._schema)
+        self._schema = self.pipeline.schema_builder.build(
+            self._schema, authorization_context=self.authorization_context
+        )
         self._sql_generation_schema = self.pipeline.build_sql_generation_schema(
             self._schema, authorization_context=self.authorization_context
         )

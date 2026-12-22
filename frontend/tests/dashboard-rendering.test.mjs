@@ -437,10 +437,15 @@ test('centralized Indian financial formatting matches across KPI, axis, tooltip,
     }),
   );
   assert.match(usdDashHtml, /data-testid="dashboard-currency-select"/);
-  assert.match(usdDashHtml, /data-testid="dashboard-currency-rate-badge"/);
+  assert.doesNotMatch(usdDashHtml, /data-testid="dashboard-currency-rate-badge"/);
   assert.match(usdDashHtml, /\$6\.11 billion/);
   assert.match(usdDashHtml, /Original \(INR\): ₹50,909\.34 crore/);
-  assert.match(usdDashHtml, /Export \(USD\)/);
+  assert.doesNotMatch(usdDashHtml, />Export \(USD\)</);
+  assert.match(usdDashHtml, /data-testid="dashboard-export-csv-action"/);
+  assert.match(usdDashHtml, /Export as CSV/);
+  assert.match(usdDashHtml, /currency=USD/);
+  assert.match(usdDashHtml, /data-testid="dashboard-email-action"/);
+  assert.match(usdDashHtml, /Email dashboard/);
 
   // Exact acceptance criteria rendering tests (Test A: €5.09 billion, Test B: £4.07 billion, stale INR label stripped)
   assert.equal(formatValue(5_090_934_000, { type: 'currency', currency: 'EUR' }, { surface: 'answer' }), '€5.09 billion');
@@ -507,4 +512,40 @@ test('instant filter bar has no Apply button, validates date ranges, and scopes 
     ['f_proj'],
   );
   assert.deepEqual(affected, ['w_sales']);
+});
+
+test('DashboardEmailModal renders email composition form with PDF attachment preview and handles missing SMTP', () => {
+  const DashboardEmailModal = require('../src/components/dashboard/DashboardEmailModal.tsx').default;
+
+  const missingSmtpHtml = renderToStaticMarkup(
+    React.createElement(DashboardEmailModal, {
+      dashboardId: 'dash-1',
+      dashboardTitle: 'Executive Sales',
+      displayCurrency: 'USD',
+      isConverted: true,
+      filters: [{ id: 'f1', label: 'Region', table: 'sales', column: 'region', filter_type: 'category', value: 'West' }],
+      initialAccounts: [],
+      onClose: () => {},
+    }),
+  );
+  assert.match(missingSmtpHtml, /data-testid="dashboard-email-no-smtp"/);
+  assert.match(missingSmtpHtml, /No email account configured/);
+
+  const formHtml = renderToStaticMarkup(
+    React.createElement(DashboardEmailModal, {
+      dashboardId: 'dash-1',
+      dashboardTitle: 'Executive Sales',
+      displayCurrency: 'USD',
+      isConverted: true,
+      filters: [{ id: 'f1', label: 'Region', table: 'sales', column: 'region', filter_type: 'category', value: 'West' }],
+      initialAccounts: [{ id: 7, email: 'reports@atlas.ai', smtp_host: 'smtp.atlas.ai', smtp_port: 587, is_default: true }],
+      onClose: () => {},
+    }),
+  );
+  assert.match(formHtml, /data-testid="dashboard-email-modal"/);
+  assert.match(formHtml, /reports@atlas\.ai/);
+  assert.match(formHtml, /Atlas Dashboard: Executive Sales \(USD\)/);
+  assert.match(formHtml, /atlas-Executive_Sales-usd\.pdf/);
+  assert.match(formHtml, /1 active filter/);
+  assert.match(formHtml, /data-testid="dashboard-email-submit"/);
 });

@@ -58,7 +58,15 @@ export default function ChatComposer({
   const modelMenuRef = useRef<HTMLDivElement>(null);
 
   const connectedSources = overview?.sources ?? [];
-  const activeSource = connectedSources.find(s => s.id === activeSourceId);
+  const activeSource =
+    connectedSources.find(s => s.id === activeSourceId) ??
+    connectedSources[0] ??
+    null;
+  const activeSourceIsFile =
+    activeSource?.category === 'file' ||
+    activeSource?.kind === 'file' ||
+    activeSource?.kind === 'excel' ||
+    activeSource?.kind === 'csv';
   const selectedProvider: ModelSelection['provider'] = overview?.provider ?? 'amd';
   const selectedModel =
     overview?.model ?? model ?? overview?.available_models?.amd ?? 'DeepSeek-V4.1-Flash';
@@ -67,11 +75,7 @@ export default function ChatComposer({
       ? selectedModel || 'AMD Token Lab'
       : selectedModel || 'Google Gemini';
 
-  const sourceLabel = activeSource
-    ? activeSource.label
-    : connectedSources.length > 0
-      ? `Sources (${connectedSources.length})`
-      : 'Sources';
+  const sourceLabel = activeSource ? activeSource.label : 'No sources';
 
   const modelOptions: Array<{
     provider: ModelSelection['provider'];
@@ -237,16 +241,24 @@ export default function ChatComposer({
                     : 'border-[#D4CCBC] bg-[#F6F2EA] text-[#14213D] hover:border-[#B8AF9D] hover:bg-[#EFE9DD] dark:border-[#2C3038] dark:bg-[#1C1E22] dark:text-[#FAF7F2] dark:hover:border-[#3C424D]',
                 )}
               >
-                <Database
-                  size={13}
-                  strokeWidth={1.6}
-                  className={cn(
-                    'shrink-0',
-                    connectedSources.length > 0
-                      ? 'text-[#7B5902] dark:text-[#EEC067]'
-                      : 'text-[#6E778C] dark:text-[#8B919E]',
-                  )}
-                />
+                {activeSourceIsFile ? (
+                  <FileSpreadsheet
+                    size={13}
+                    strokeWidth={1.6}
+                    className="shrink-0 text-[#7B5902] dark:text-[#EEC067]"
+                  />
+                ) : (
+                  <Database
+                    size={13}
+                    strokeWidth={1.6}
+                    className={cn(
+                      'shrink-0',
+                      connectedSources.length > 0
+                        ? 'text-[#7B5902] dark:text-[#EEC067]'
+                        : 'text-[#6E778C] dark:text-[#8B919E]',
+                    )}
+                  />
+                )}
                 <span className="truncate">{sourceLabel}</span>
                 <ChevronDown size={12} strokeWidth={1.6} className="shrink-0 opacity-75" />
               </button>
@@ -259,53 +271,62 @@ export default function ChatComposer({
                 className="origin-menu absolute bottom-[calc(100%+8px)] left-0 z-50 w-64 rounded-md border border-[#D4CCBC] bg-white p-1.5 shadow-float dark:border-[#2C3038] dark:bg-[#1C1E22] dark:shadow-[0_12px_28px_rgba(8,14,33,0.65)]"
               >
                 <div className="px-3 py-1.5 text-[11px] font-semibold text-[#3E4A63] dark:text-[#C5C9D0]">
-                  Active source scope
+                  Active data source
                 </div>
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={activeSourceId === 'all'}
-                  onClick={() => {
-                    onSelectSource?.('all');
-                    setSourceMenuOpen(false);
-                  }}
-                  className="flex w-full items-center justify-between rounded px-3 py-2 text-left text-xs transition-colors hover:bg-[#F6F2EA] dark:hover:bg-[#24272D]"
-                >
-                  <span className="font-semibold text-[#14213D] dark:text-[#FAF7F2]">
-                    All connected sources ({connectedSources.length})
-                  </span>
-                  {activeSourceId === 'all' && (
-                    <Check size={14} strokeWidth={1.75} className="text-[#7B5902] dark:text-[#EEC067]" />
-                  )}
-                </button>
-                {connectedSources.map(src => {
-                  const isFile = src.kind === 'file' || src.kind === 'excel';
-                  return (
-                    <button
-                      key={src.id}
-                      type="button"
-                      role="option"
-                      aria-selected={activeSourceId === src.id}
-                      onClick={() => {
-                        onSelectSource?.(src.id);
-                        setSourceMenuOpen(false);
-                      }}
-                      className="flex w-full items-center gap-2 rounded px-3 py-2 text-left text-xs transition-colors hover:bg-[#F6F2EA] dark:hover:bg-[#24272D]"
-                    >
-                      {isFile ? (
-                        <FileSpreadsheet size={14} strokeWidth={1.5} className="shrink-0 text-[#3E4A63] dark:text-[#C5C9D0]" />
-                      ) : (
-                        <Database size={14} strokeWidth={1.5} className="shrink-0 text-[#3E4A63] dark:text-[#C5C9D0]" />
-                      )}
-                      <span className="min-w-0 flex-1 truncate text-[#14213D] dark:text-[#FAF7F2]">
-                        {src.label}
-                      </span>
-                      {activeSourceId === src.id && (
-                        <Check size={14} strokeWidth={1.75} className="shrink-0 text-[#7B5902] dark:text-[#EEC067]" />
-                      )}
-                    </button>
-                  );
-                })}
+                {connectedSources.length === 0 ? (
+                  <div className="px-3 py-2 text-xs text-[#6E778C] dark:text-[#8B919E]">
+                    No connected data sources
+                  </div>
+                ) : (
+                  connectedSources.map(src => {
+                    const isFile =
+                      src.category === 'file' ||
+                      src.kind === 'file' ||
+                      src.kind === 'excel' ||
+                      src.kind === 'csv';
+                    const isSelected = activeSource?.id === src.id;
+                    return (
+                      <button
+                        key={src.id}
+                        type="button"
+                        role="option"
+                        aria-selected={isSelected}
+                        onClick={() => {
+                          onSelectSource?.(src.id);
+                          setSourceMenuOpen(false);
+                        }}
+                        className="flex w-full items-center gap-2 rounded px-3 py-2 text-left text-xs transition-colors hover:bg-[#F6F2EA] dark:hover:bg-[#24272D]"
+                      >
+                        {isFile ? (
+                          <FileSpreadsheet size={14} strokeWidth={1.5} className="shrink-0 text-[#3E4A63] dark:text-[#C5C9D0]" />
+                        ) : (
+                          <Database size={14} strokeWidth={1.5} className="shrink-0 text-[#3E4A63] dark:text-[#C5C9D0]" />
+                        )}
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate font-medium text-[#14213D] dark:text-[#FAF7F2]">
+                            {src.label}
+                          </span>
+                          <span className="block truncate text-[10px] uppercase tracking-wider text-[#6E778C] dark:text-[#8B919E]">
+                            {src.kind === 'mssql'
+                              ? 'SQL Server'
+                              : src.kind === 'mysql'
+                                ? 'MySQL'
+                                : src.kind === 'postgresql'
+                                  ? 'PostgreSQL'
+                                  : src.kind === 'excel'
+                                    ? 'Excel'
+                                    : src.kind === 'csv'
+                                      ? 'CSV'
+                                      : src.kind}
+                          </span>
+                        </span>
+                        {isSelected && (
+                          <Check size={14} strokeWidth={1.75} className="shrink-0 text-[#7B5902] dark:text-[#EEC067]" />
+                        )}
+                      </button>
+                    );
+                  })
+                )}
                 {onNavigateSources && (
                   <div className="mt-1 border-t border-[#D4CCBC] pt-1 dark:border-[#2C3038]">
                     <button

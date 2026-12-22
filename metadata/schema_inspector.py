@@ -1,12 +1,14 @@
 from datetime import date, datetime
 from decimal import Decimal
 import math
+import threading
 import time
 
 import pandas as pd
 
 
 _SCHEMA_CACHE = {}
+_SCHEMA_CACHE_LOCK = threading.Lock()
 
 _SCHEMA_CACHE_TTL = 600
 
@@ -170,28 +172,41 @@ def inspect_sql_database(connector, sample_size=0, max_tables=None):
 
 
 def _schema_key(connector):
-    return (id(connector), connector.connection_id, connector.database_name,
-            connector.host, connector.port, getattr(connector, "username", ""),
-            getattr(connector, "dialect", "mysql"))
+    return (
+        str(getattr(connector, "authorization_context", "local") or "local"),
+        id(connector),
+        int(getattr(connector, "_config_generation", 0) or 0),
+        connector.connection_id,
+        connector.database_name,
+        connector.host,
+        connector.port,
+        getattr(connector, "username", ""),
+        getattr(connector, "dialect", "mysql"),
+    )
 
 
 def invalidate_cached_sql_schema(connector=None):
     """Force refresh including the underlying 10-minute metadata cache."""
     from metadata.schema_metadata_cache import invalidate_schema_metadata
     invalidate_schema_metadata(connector)
-    if connector is None:
-        _SCHEMA_CACHE.clear()
-    else:
-        _SCHEMA_CACHE.pop(_schema_key(connector), None)
+    with _SCHEMA_CACHE_LOCK:
+        if connector is None:
+            _SCHEMA_CACHE.clear()
+        else:
+            conn_id = id(connector)
+            for k in [key for key in _SCHEMA_CACHE if key[1] == conn_id]:
+                _SCHEMA_CACHE.pop(k, None)
 
 
 def inspect_sql_database_cached(connector, sample_size=0):
     key = _schema_key(connector)
-    cached = _SCHEMA_CACHE.get(key)
-    if cached and time.time() - cached[0] < _SCHEMA_CACHE_TTL:
-        return cached[1]
+    with _SCHEMA_CACHE_LOCK:
+        cached = _SCHEMA_CACHE.get(key)
+        if cached and time.time() - cached[0] < _SCHEMA_CACHE_TTL:
+            return cached[1]
     schema = inspect_sql_database(connector, sample_size=sample_size)
-    _SCHEMA_CACHE[key] = (time.time(), schema)
+    with _SCHEMA_CACHE_LOCK:
+        _SCHEMA_CACHE[key] = (time.time(), schema)
     return schema
 
 

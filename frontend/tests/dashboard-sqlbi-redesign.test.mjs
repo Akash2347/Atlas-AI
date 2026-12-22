@@ -254,5 +254,9 @@ test('DeleteDashboardModal shows dashboard title, warning copy, and hides owner 
       }),
     ),
   );
-  assert.doesNotMatch(viewerHtml, /data-testid="dashboard-actions-menu-btn"/);
+  // Viewer role sees overflow menu (Export as CSV + Email dashboard) but NOT Delete dashboard
+  assert.match(viewerHtml, /data-testid="dashboard-actions-menu-btn"/);
+  assert.match(viewerHtml, /data-testid="dashboard-export-csv-action"/);
+  assert.match(viewerHtml, /data-testid="dashboard-email-action"/);
+  assert.doesNotMatch(viewerHtml, /data-testid="dashboard-delete-action"/);
 });

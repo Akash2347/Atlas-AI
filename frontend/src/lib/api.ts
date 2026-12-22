@@ -239,7 +239,7 @@ export type ResultData = {
   answer?: string | null; description?: string | null;
   dashboard?: DashboardData | null;
   result_id?: string; total_row_count?: number; sql?: string | null; executable_sql?: string | null;
-  sql_parameters?: Array<string | number | boolean | null>; dialect?: string | null; source_kind?: 'sql' | 'spreadsheet' | string | null;
+  sql_parameters?: Array<string | number | boolean | null>; dialect?: string | null; source_id?: string | null; source_label?: string | null; source_kind?: 'sql' | 'spreadsheet' | string | null;
   sql_is_parameterized?: boolean; sql_standalone_executable?: boolean; sql_conversion_note?: string | null;
   columns?: string[];
   column_semantics?: Record<string, { type: import('../utils/format_number').SemanticType; confidence?: 'explicit' | 'schema' | 'alias' | 'fallback'; currency?: string }>;
@@ -258,7 +258,14 @@ export type ResultData = {
   performance?: { request_id?: string; model_calls?: number; total_seconds?: number; total_ms?: number; response_time_ms?: number; cache_hits?: number; tot_branches?: number; execution_seconds?: number; sql_generation_strategy?: string; stages?: Record<string, number> } | null;
 } | null;
 export type Message = { id: number | string; clientKey?: string; role: 'user' | 'assistant'; content: string; result?: ResultData; created_at?: string };
-export type Source = { id: string; label: string; kind: string };
+export type Source = {
+  id: string;
+  label: string;
+  kind: string;
+  category?: 'sql' | 'file';
+  filename?: string;
+  sheets?: string[];
+};
 export type ModelSelection = { provider: 'amd' | 'gemini'; model: string };
 export type Overview = {
   connected_databases: number; table_count: number; loaded_sheets: number; saved_chats: number;
@@ -432,7 +439,17 @@ export type DbSchema = {
   tables: Record<string, { description?: string; columns: Record<string, Column>; unique_constraints?: string[][] }>;
   relationships: SchemaRelationship[];
 };
-export type SchemaResponse = { schema: { sql: Record<string, DbSchema>; excel: Record<string, { columns: Record<string, Column> }> }; status: Record<string, string>; errors?: Record<string, string> };
+export type SchemaResponse = {
+  source_id?: string;
+  source_label?: string;
+  source_kind?: string;
+  schema: {
+    sql: Record<string, DbSchema>;
+    excel: Record<string, { columns: Record<string, Column>; source_file?: string; sheet?: string }>;
+  };
+  status: Record<string, string>;
+  errors?: Record<string, string>;
+};
 export type SchemaWorkspaceLayout = {
   scope_key: string;
   layout_version?: number;
@@ -510,7 +527,7 @@ export const api = {
   setModel: (selection: ModelSelection) => request<ModelSelection>('/model', { method: 'PUT', body: JSON.stringify(selection) }),
   modelHealth: (provider: ModelSelection['provider']) => request<{ provider: string; configured: boolean; reachable: boolean | null; model_available?: boolean | null; models?: string[]; error?: string }>(`/model/health?provider=${encodeURIComponent(provider)}`),
   chats: () => request<Chat[]>('/chats'),
-  chat: (id: number) => request<{ id: number; messages: Message[] }>(`/chats/${id}`),
+  chat: (id: number) => request<{ id: number; messages: Message[]; active_source_id?: string | null }>(`/chats/${id}`),
   deleteChat: (id: number) => request(`/chats/${id}`, { method: 'DELETE' }),
   renameChat: (id: number, title: string) => request(`/chats/${id}`, { method: 'PATCH', body: JSON.stringify({ title }) }),
   databases: () => request<Database[]>('/databases'),
@@ -631,7 +648,13 @@ export const api = {
     }>(`/chat/status${suffix}`);
   },
   resultPage: (id: string, page: number, pageSize: number) => request<NonNullable<ResultData>>(`/results/${encodeURIComponent(id)}?page=${page}&page_size=${pageSize}`),
-  schema: (refresh = false) => request<SchemaResponse>(`/schema${refresh ? '?refresh=true' : ''}`),
+  schema: (refresh = false, sourceId?: string | null) => {
+    const qs = new URLSearchParams();
+    if (refresh) qs.set('refresh', 'true');
+    if (sourceId && sourceId !== 'all') qs.set('source_id', sourceId);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request<SchemaResponse>(`/schema${suffix}`);
+  },
   schemaLayout: (scopeKey: string) => request<SchemaWorkspaceLayout>(`/schema/layout?scope_key=${encodeURIComponent(scopeKey)}`),
   saveSchemaLayout: (payload: SchemaWorkspaceLayout) => request<SchemaWorkspaceLayout>('/schema/layout', { method: 'PUT', body: JSON.stringify(payload) }),
   schemaProgress: () =>
@@ -687,6 +710,22 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  emailDashboard: (
+    id: string,
+    payload: {
+      sender_id: number;
+      recipients: string;
+      subject: string;
+      body?: string;
+      converted?: boolean;
+      currency?: string;
+      filters?: DashboardFilter[];
+    },
+  ) =>
+    request<{ ok: boolean; recipients: string[]; filename: string }>(
+      `/dashboards/${encodeURIComponent(id)}/email`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    ),
 };
 
 export type TableStreamEventData =
@@ -725,13 +764,21 @@ export async function streamQuestion(
   requestId?: string,
   resumeId?: string,
   _legacyAnalysisMode?: 'strict' | 'exploratory',
+  sourceId?: string,
 ): Promise<void> {
   let response: Response;
+  const cleanSourceId = sourceId && sourceId !== 'all' ? sourceId : undefined;
   try {
     response = await fetch('/api/chat/ask', {
       method: 'POST', credentials: 'include', signal,
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ question, chat_id: chatId, request_id: requestId, resume_id: resumeId }),
+      body: JSON.stringify({
+        question,
+        chat_id: chatId,
+        request_id: requestId,
+        resume_id: resumeId,
+        ...(cleanSourceId ? { source_id: cleanSourceId } : {}),
+      }),
     });
   } catch (err) {
     if (err instanceof Error && err.name === 'AbortError') throw err;

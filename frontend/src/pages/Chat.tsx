@@ -83,7 +83,31 @@ export default function Chat({
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [composeId, setComposeId] = useState<number | null>(null);
   const [accounts, setAccounts] = useState<EmailAccount[]>([]);
+  const [chatSources, setChatSources] = useState<Record<number, string>>({});
   const bottom = useRef<HTMLDivElement>(null);
+
+  const connectedSources = overview?.sources ?? [];
+  const effectiveSourceId = useMemo(() => {
+    const chatScoped = chatId !== null ? chatSources[chatId] : undefined;
+    if (chatScoped && connectedSources.some(s => s.id === chatScoped)) {
+      return chatScoped;
+    }
+    if (activeSourceId && activeSourceId !== 'all' && connectedSources.some(s => s.id === activeSourceId)) {
+      return activeSourceId;
+    }
+    return connectedSources[0]?.id ?? '';
+  }, [chatId, chatSources, activeSourceId, connectedSources]);
+
+  const handleSelectSource = useCallback(
+    (nextSourceId: string) => {
+      if (!nextSourceId || nextSourceId === 'all') return;
+      if (chatId !== null) {
+        setChatSources(prev => ({ ...prev, [chatId]: nextSourceId }));
+      }
+      setActiveSourceId?.(nextSourceId);
+    },
+    [chatId, setActiveSourceId],
+  );
 
   // Subscribe to the decoupled multi-chat query runtime so tab/chat switches
   // never cancel or lose in-flight queries, and independent chats run concurrently.
@@ -100,7 +124,12 @@ export default function Chat({
 
   useEffect(() => {
     chatRuntime.setCallbacks({
-      onChatCreated,
+      onChatCreated: (newChatId: number, createdSourceId?: string) => {
+        if (createdSourceId) {
+          setChatSources(prev => ({ ...prev, [newChatId]: createdSourceId }));
+        }
+        onChatCreated(newChatId);
+      },
       onRefreshChats: refreshChats,
       onGenerationStateChange,
     });
@@ -134,7 +163,13 @@ export default function Chat({
     api
       .chat(chatId)
       .then(data => {
-        if (active) setMessages(data.messages);
+        if (!active) return;
+        setMessages(data.messages);
+        if (data.active_source_id) {
+          setChatSources(prev =>
+            prev[chatId] ? prev : { ...prev, [chatId]: data.active_source_id! },
+          );
+        }
       })
       .catch(err => {
         if (active) setLoadError(sanitizeErrorMessage(err, 'chat'));
@@ -241,11 +276,14 @@ export default function Chat({
       toast.info('An analysis is already running in this chat. Please wait or click Stop first.');
       return;
     }
-    if (!hasSources) {
-      toast.error('Connect a database or upload a file first.');
+    if (!hasSources || !effectiveSourceId) {
+      toast.error('Connect and select a data source first.');
       return;
     }
-    chatRuntime.startQuery(trimmed, chatId);
+    if (chatId !== null) {
+      setChatSources(prev => ({ ...prev, [chatId]: effectiveSourceId }));
+    }
+    chatRuntime.startQuery(trimmed, chatId, effectiveSourceId);
   }
 
   const openEmail = useCallback(async (messageId: number) => {
@@ -400,8 +438,8 @@ export default function Chat({
             hasSources={hasSources}
             model={overview?.model ?? 'DeepSeek-V4.1-Flash'}
             overview={overview}
-            activeSourceId={activeSourceId}
-            onSelectSource={setActiveSourceId}
+            activeSourceId={effectiveSourceId}
+            onSelectSource={handleSelectSource}
             onModelChange={onModelChange}
             initialPrompt={initialPrompt}
             clearPrompt={clearPrompt}

@@ -1657,6 +1657,11 @@ def public_result(result: dict | None) -> dict | None:
         "executable_sql": executable_sql,
         "sql_parameters": sql_params,
         "dialect": dialect,
+        "source_id": result.get("source_id") or (
+            result.get("analysis_context", {}).get("source_id")
+            if isinstance(result.get("analysis_context"), dict) else None
+        ),
+        "source_label": result.get("source_label"),
         "source_kind": result.get("source_kind"),
         "sql_is_parameterized": bool(is_parameterized),
         "sql_standalone_executable": bool(standalone_executable),
@@ -1750,5 +1755,16 @@ def public_schema(context: dict) -> dict:
             if isinstance(description, str) and description.strip():
                 column["hint"] = description[:180]
             columns[name] = column
-        excel[source] = {"columns": columns}
+        source_file = None
+        if isinstance(metadata.get("path"), str) and metadata["path"].strip():
+            from pathlib import Path as _Path
+            source_file = _Path(metadata["path"]).name
+        elif "::" in str(source):
+            source_file = str(source).split("::", 1)[0]
+        sheet_name = metadata.get("sheet") or (str(source).split("::", 1)[1] if "::" in str(source) else str(source))
+        excel[source] = {
+            "columns": columns,
+            **({"source_file": source_file} if source_file else {}),
+            "sheet": str(sheet_name),
+        }
     return {"sql": sql, "excel": excel}

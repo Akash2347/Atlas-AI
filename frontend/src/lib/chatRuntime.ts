@@ -20,6 +20,7 @@ export type ActiveChatJob = {
   requestId: string;
   chatId: number | null;
   initialChatId: number | null;
+  sourceId?: string;
   question: string;
   optimisticUserMessage: Message;
   assistantMessage: Message | null;
@@ -37,7 +38,7 @@ export type ActiveChatJob = {
 };
 
 type RuntimeCallbacks = {
-  onChatCreated?: (chatId: number) => void;
+  onChatCreated?: (chatId: number, sourceId?: string) => void;
   onRefreshChats?: () => void;
   onGenerationStateChange?: (running: boolean) => void;
 };
@@ -290,12 +291,13 @@ export class ChatRuntimeManager {
    * - Allows multiple DIFFERENT chats to run concurrently.
    * - Rejects duplicate concurrent submissions targeting the SAME chat.
    */
-  startQuery(rawQuestion: string, targetChatId: number | null): boolean {
+  startQuery(rawQuestion: string, targetChatId: number | null, sourceId?: string): boolean {
     let question = rawQuestion.trim();
     if (!question) return false;
     if (this.isRunning(targetChatId)) {
       return false;
     }
+    const cleanSourceId = sourceId && sourceId !== 'all' ? sourceId : undefined;
     const chatKey = String(targetChatId);
     const priorQuestion = this.lastQuestionByChat.get(chatKey) ?? this.lastUserQuestion;
     if (/^should i retry this analysis\??$/i.test(question) && priorQuestion) {
@@ -322,6 +324,7 @@ export class ChatRuntimeManager {
       requestId,
       chatId: targetChatId,
       initialChatId: targetChatId,
+      sourceId: cleanSourceId,
       question,
       optimisticUserMessage,
       assistantMessage: null,
@@ -341,7 +344,7 @@ export class ChatRuntimeManager {
     this.callbacks.onGenerationStateChange?.(true);
     this.emit();
 
-    void this.runStream(requestId, question, targetChatId, controller);
+    void this.runStream(requestId, question, targetChatId, controller, cleanSourceId);
     return true;
   }
 
@@ -350,6 +353,7 @@ export class ChatRuntimeManager {
     question: string,
     initialChatId: number | null,
     controller: AbortController,
+    sourceId?: string,
   ): Promise<void> {
     let answered = false;
 
@@ -405,7 +409,7 @@ export class ChatRuntimeManager {
               reconnecting: false,
             });
             if (initialChatId === null) {
-              this.callbacks.onChatCreated?.(resolvedChatId);
+              this.callbacks.onChatCreated?.(resolvedChatId, sourceId);
             }
             this.callbacks.onRefreshChats?.();
           } else if (event.kind === 'error') {
@@ -436,7 +440,7 @@ export class ChatRuntimeManager {
               reconnecting: false,
             });
             if (initialChatId === null && event.data.chat_id) {
-              this.callbacks.onChatCreated?.(event.data.chat_id);
+              this.callbacks.onChatCreated?.(event.data.chat_id, sourceId);
             }
             this.callbacks.onRefreshChats?.();
           } else if (event.kind === 'cancelled') {
@@ -456,6 +460,9 @@ export class ChatRuntimeManager {
         },
         controller.signal,
         requestId,
+        undefined,
+        undefined,
+        sourceId,
       );
 
       const postJob = this.jobs.get(requestId);

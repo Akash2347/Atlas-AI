@@ -113,9 +113,11 @@ function AutoFit({
 
 export default function PlainView({
   sources,
+  sourceScopeKey,
   onClose,
 }: {
   sources: ErdSources;
+  sourceScopeKey?: string;
   onClose: () => void;
 }) {
   const { theme } = useTheme();
@@ -127,7 +129,16 @@ export default function PlainView({
   const saveTimerRef = useRef<number | null>(null);
   const layoutLoadedRef = useRef(false);
 
-  const [sourceMode, setSourceMode] = useState<string>('all');
+  const initialSourceScope = useMemo(() => {
+    if (sourceScopeKey && sourceScopeKey !== 'all') return sourceScopeKey;
+    const keys = Object.keys(sources || {});
+    return keys.length === 1 ? keys[0] : 'all';
+  }, [sourceScopeKey, sources]);
+
+  const [sourceMode, setSourceMode] = useState<string>(initialSourceScope);
+  useEffect(() => {
+    setSourceMode(initialSourceScope);
+  }, [initialSourceScope]);
   const [viewMode, setViewMode] = useState<ErdViewMode>('relationships');
   const [nodes, setNodes] = useState<ErdTableNode[]>([]);
   const nodesRef = useRef<ErdTableNode[]>([]);

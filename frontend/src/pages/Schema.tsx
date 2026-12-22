@@ -25,7 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import type { SchemaResponse } from '../lib/api';
+import type { Overview, SchemaResponse, Source } from '../lib/api';
 import { api } from '../lib/api';
 import { sanitizeErrorMessage } from '../lib/errorSanitizer';
 import {
@@ -88,6 +88,29 @@ export function AdvisoryDescription({
   );
 }
 
+function formatSourceKind(kind: string): string {
+  const k = (kind || '').toLowerCase();
+  if (k === 'mssql') return 'SQL Server';
+  if (k === 'mysql') return 'MySQL';
+  if (k === 'mariadb') return 'MariaDB';
+  if (k === 'postgresql' || k === 'postgres') return 'PostgreSQL';
+  if (k === 'sqlite') return 'SQLite';
+  if (k === 'excel') return 'Excel';
+  if (k === 'csv') return 'CSV';
+  if (k === 'file') return 'Spreadsheet';
+  return kind || 'Data source';
+}
+
+function isFileSource(src: Source | null | undefined): boolean {
+  if (!src) return false;
+  return (
+    src.category === 'file' ||
+    src.kind === 'file' ||
+    src.kind === 'excel' ||
+    src.kind === 'csv'
+  );
+}
+
 export function schemaTableItems(schema: SchemaResponse | null): SchemaTableEntry[] {
   const items: SchemaTableEntry[] = [];
   for (const [db, meta] of Object.entries(schema?.schema.sql || {})) {
@@ -109,11 +132,14 @@ export function schemaTableItems(schema: SchemaResponse | null): SchemaTableEntr
     }
   }
   for (const [name, meta] of Object.entries(schema?.schema.excel || {})) {
+    const displaySheet = meta.sheet || (name.includes('::') ? name.split('::').slice(1).join('::') : name);
+    const workbookLabel = schema?.source_label || meta.source_file || 'Spreadsheet';
+    const workbookSourceId = schema?.source_id || (meta.source_file ? `file:${meta.source_file}` : `file:${name}`);
     items.push({
       key: name,
-      name,
-      db: 'Spreadsheet',
-      sourceId: `file:${name}`,
+      name: displaySheet,
+      db: workbookLabel,
+      sourceId: workbookSourceId,
       source: 'file',
       columns: meta.columns,
       columnCount: Object.keys(meta.columns || {}).length,
@@ -169,11 +195,67 @@ function HighlightText({ text, query }: { text: string; query: string }) {
 
 type SchemaProps = {
   sourceRevision?: number;
+  overview?: Overview | null;
+  activeSourceId?: string;
   onPlainViewChange?: (active: boolean) => void;
 };
 
-export default function Schema({ sourceRevision = 0, onPlainViewChange }: SchemaProps = {}) {
-  const cachedSchemaEntry = getCachedSchemaEntry();
+export default function Schema({
+  sourceRevision = 0,
+  overview,
+  activeSourceId,
+  onPlainViewChange,
+}: SchemaProps = {}) {
+  const [fetchedSources, setFetchedSources] = useState<Source[] | null>(null);
+  const connectedSources = useMemo(
+    () => overview?.sources ?? fetchedSources ?? [],
+    [overview?.sources, fetchedSources],
+  );
+
+  const [selectedSourceId, setSelectedSourceId] = useState<string>(() => {
+    if (activeSourceId && activeSourceId !== 'all') return activeSourceId;
+    return overview?.sources?.[0]?.id ?? '';
+  });
+
+  // Fallback fetch of connected sources if Schema is rendered standalone without overview prop
+  useEffect(() => {
+    if (overview?.sources) return;
+    let active = true;
+    api
+      .overview()
+      .then(data => {
+        if (active) setFetchedSources(data.sources ?? []);
+      })
+      .catch(() => {
+        if (active) setFetchedSources([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [overview?.sources, sourceRevision]);
+
+  // Keep selectedSourceId strictly bound to an actually connected datasource (never 'all')
+  useEffect(() => {
+    if (connectedSources.length === 0) {
+      if (selectedSourceId !== '') setSelectedSourceId('');
+      return;
+    }
+    const stillValid = connectedSources.some(s => s.id === selectedSourceId);
+    if (!stillValid) {
+      const preferred =
+        activeSourceId && activeSourceId !== 'all' && connectedSources.some(s => s.id === activeSourceId)
+          ? activeSourceId
+          : connectedSources[0].id;
+      setSelectedSourceId(preferred);
+    }
+  }, [connectedSources, selectedSourceId, activeSourceId]);
+
+  const selectedSource = useMemo(
+    () => connectedSources.find(s => s.id === selectedSourceId) ?? null,
+    [connectedSources, selectedSourceId],
+  );
+
+  const cachedSchemaEntry = selectedSourceId ? getCachedSchemaEntry(selectedSourceId) : null;
   const initialCached =
     cachedSchemaEntry && cachedSchemaEntry.revision === sourceRevision
       ? cachedSchemaEntry.data
@@ -185,12 +267,20 @@ export default function Schema({ sourceRevision = 0, onPlainViewChange }: Schema
   );
   const [query, setQuery] = useState('');
   const [selectedGroupFilter, setSelectedGroupFilter] = useState<string>('all');
-  const [selectedSourceFilter, setSelectedSourceFilter] = useState<string>('all');
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const [selectedTableKey, setSelectedTableKey] = useState<string | null>(null);
   const [plainView, setPlainView] = useState(false);
 
-  const plainViewActive = Boolean(plainView && schema);
+  const selectedSqlSources = useMemo(() => {
+    const sqlMap = schema?.schema.sql ?? {};
+    if (!selectedSourceId || !sqlMap[selectedSourceId]) {
+      return {};
+    }
+    return { [selectedSourceId]: sqlMap[selectedSourceId] };
+  }, [schema, selectedSourceId]);
+
+  const hasSqlSources = Object.keys(selectedSqlSources).length > 0;
+  const plainViewActive = Boolean(plainView && schema && hasSqlSources);
 
   useEffect(() => {
     onPlainViewChange?.(plainViewActive);
@@ -203,50 +293,59 @@ export default function Schema({ sourceRevision = 0, onPlainViewChange }: Schema
   }, [onPlainViewChange]);
 
   const mountedRef = useRef(true);
-  const loadingRef = useRef(false);
-  const initializedGroupsRef = useRef(false);
+  const activeLoadKeyRef = useRef<string>('');
+  const initializedGroupsForSourceRef = useRef<string>('');
 
-  async function load(refresh = false) {
-    if (loadingRef.current) return;
-    const cachedSchemaEntry = getCachedSchemaEntry();
-    if (!refresh && cachedSchemaEntry && cachedSchemaEntry.revision === sourceRevision) {
-      setSchema(cachedSchemaEntry.data);
+  async function load(targetSourceId: string, refresh = false) {
+    if (!targetSourceId) {
+      setSchema(null);
+      setStatusState('idle');
+      setBusy(false);
+      return;
+    }
+    const cachedEntry = getCachedSchemaEntry(targetSourceId);
+    if (!refresh && cachedEntry && cachedEntry.revision === sourceRevision) {
+      setSchema(cachedEntry.data);
       setStatusState('completed');
       setBusy(false);
       return;
     }
 
-    loadingRef.current = true;
+    const loadKey = `${targetSourceId}:${sourceRevision}:${refresh ? 'refresh' : 'load'}:${Date.now()}`;
+    activeLoadKeyRef.current = loadKey;
     setBusy(true);
     setStatusState('running');
 
     try {
-      const inFlightSchemaPromise = getInFlightSchemaPromise();
+      const inFlightSchemaPromise = getInFlightSchemaPromise(targetSourceId);
       const promise =
         !refresh && inFlightSchemaPromise
           ? inFlightSchemaPromise
           : (() => {
-              const next = api.schema(refresh).finally(() => {
-                setInFlightSchemaPromise(null);
+              if (refresh) {
+                clearSchemaClientCache(targetSourceId);
+              }
+              const next = api.schema(refresh, targetSourceId).finally(() => {
+                setInFlightSchemaPromise(null, targetSourceId);
               });
-              setInFlightSchemaPromise(next);
+              setInFlightSchemaPromise(next, targetSourceId);
               return next;
             })();
       const data = await promise;
-      setCachedSchemaEntry({ revision: sourceRevision, data });
-      if (!mountedRef.current) return;
+      setCachedSchemaEntry({ revision: sourceRevision, data }, targetSourceId);
+      if (!mountedRef.current || activeLoadKeyRef.current !== loadKey) return;
       setSchema(data);
       setStatusState('completed');
       if (refresh) {
-        toast.success('Database schema refreshed');
+        toast.success(`Schema refreshed for ${selectedSource?.label ?? 'selected source'}`);
       }
     } catch (err) {
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || activeLoadKeyRef.current !== loadKey) return;
+      setSchema(null);
       setStatusState('error');
       toast.error(sanitizeErrorMessage(err, 'schema'));
     } finally {
-      loadingRef.current = false;
-      if (mountedRef.current) {
+      if (mountedRef.current && activeLoadKeyRef.current === loadKey) {
         setBusy(false);
       }
     }
@@ -254,19 +353,38 @@ export default function Schema({ sourceRevision = 0, onPlainViewChange }: Schema
 
   useEffect(() => {
     mountedRef.current = true;
-    void load(false);
+    setQuery('');
+    setSelectedGroupFilter('all');
+    setSelectedTableKey(null);
+    setPlainView(false);
+    if (!selectedSourceId) {
+      setSchema(null);
+      setStatusState('idle');
+      setBusy(false);
+    } else {
+      const cached = getCachedSchemaEntry(selectedSourceId);
+      if (cached && cached.revision === sourceRevision) {
+        setSchema(cached.data);
+        setStatusState('completed');
+        setBusy(false);
+      } else {
+        setSchema(null);
+        void load(selectedSourceId, false);
+      }
+    }
     return () => {
       mountedRef.current = false;
     };
-  }, [sourceRevision]);
+  }, [selectedSourceId, sourceRevision]);
 
   const tables = useMemo(() => schemaTableItems(schema), [schema]);
   const groups = useMemo(() => groupSchemaTables(tables), [tables]);
 
-  // Restore persisted expanded groups once groups are discovered; default to first 2 groups (or all if <= 3)
+  // Restore persisted expanded groups per datasource; default to first 2 groups (or all if <= 3)
   useEffect(() => {
-    if (!groups.length || initializedGroupsRef.current) return;
-    initializedGroupsRef.current = true;
+    if (!groups.length || !selectedSourceId) return;
+    if (initializedGroupsForSourceRef.current === selectedSourceId) return;
+    initializedGroupsForSourceRef.current = selectedSourceId;
     const saved = readPersistedGroups();
     if (saved !== null) {
       const savedSet = new Set(saved);
@@ -282,21 +400,11 @@ export default function Schema({ sourceRevision = 0, onPlainViewChange }: Schema
       initial[g.id] = groups.length <= 3 || idx < 2;
     });
     setExpandedGroups(initial);
-  }, [groups]);
-
-  const sourcesList = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const t of tables) {
-      if (!map.has(t.sourceId)) {
-        map.set(t.sourceId, t.db);
-      }
-    }
-    return Array.from(map.entries()).map(([id, label]) => ({ id, label }));
-  }, [tables]);
+  }, [groups, selectedSourceId]);
 
   const filteredGroups = useMemo(
-    () => filterSchemaGroups(groups, query, selectedGroupFilter, selectedSourceFilter),
-    [groups, query, selectedGroupFilter, selectedSourceFilter],
+    () => filterSchemaGroups(groups, query, selectedGroupFilter, 'all'),
+    [groups, query, selectedGroupFilter],
   );
 
   const visibleTableCount = useMemo(
@@ -314,7 +422,6 @@ export default function Schema({ sourceRevision = 0, onPlainViewChange }: Schema
     [tables],
   );
 
-  const hasSqlSources = Boolean(schema?.schema.sql && Object.keys(schema.schema.sql).length);
   const isSearching = query.trim().length > 0;
 
   function toggleGroup(groupId: string) {
@@ -346,7 +453,11 @@ export default function Schema({ sourceRevision = 0, onPlainViewChange }: Schema
   if (plainViewActive && schema) {
     return (
       <Suspense fallback={<Loading label="Loading ERD workspace..." />}>
-        <PlainView sources={schema.schema.sql} onClose={() => setPlainView(false)} />
+        <PlainView
+          sources={selectedSqlSources}
+          sourceScopeKey={selectedSourceId}
+          onClose={() => setPlainView(false)}
+        />
       </Suspense>
     );
   }
@@ -360,7 +471,9 @@ export default function Schema({ sourceRevision = 0, onPlainViewChange }: Schema
             Schema Explorer
           </h1>
           <p className="mt-1 text-sm text-[#52645F] dark:text-[#A1A1A6]">
-            Browse discovered tables, columns, keys, and verified relationships across connected sources
+            {selectedSource
+              ? `Inspecting isolated schema for ${selectedSource.label} (${formatSourceKind(selectedSource.kind)})`
+              : 'Select a connected data source to browse its tables, columns, keys, and verified relationships'}
           </p>
         </div>
 
@@ -387,6 +500,11 @@ export default function Schema({ sourceRevision = 0, onPlainViewChange }: Schema
             variant="ghost"
             onClick={() => setPlainView(v => !v)}
             disabled={!hasSqlSources}
+            title={
+              hasSqlSources
+                ? `Open ERD relationship view for ${selectedSource?.label ?? 'selected database'}`
+                : 'ERD relationship view is available for SQL databases'
+            }
             className="!h-8 !px-3 !text-xs"
           >
             <GitBranch size={14} strokeWidth={1.5} />
@@ -395,12 +513,58 @@ export default function Schema({ sourceRevision = 0, onPlainViewChange }: Schema
           <Button
             variant="primary"
             busy={busy}
-            onClick={() => void load(true)}
+            disabled={!selectedSourceId}
+            onClick={() => void load(selectedSourceId, true)}
             className="!h-8 !px-3 !text-xs"
           >
             <RefreshCw size={14} strokeWidth={1.5} />
             Refresh schema
           </Button>
+        </div>
+      </div>
+
+      {/* Prominent Data Source Selector Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#D4CCBC] bg-white px-4 py-3 dark:border-[#2C3038] dark:bg-[#19191B]">
+        <div className="flex min-w-0 items-center gap-2.5">
+          {isFileSource(selectedSource) ? (
+            <FileSpreadsheet size={16} strokeWidth={1.6} className="shrink-0 text-[#7B5902] dark:text-[#EEC067]" />
+          ) : (
+            <Database size={16} strokeWidth={1.6} className="shrink-0 text-[#7B5902] dark:text-[#EEC067]" />
+          )}
+          <label
+            htmlFor="schema-datasource-select"
+            className="text-xs font-semibold text-[#14213D] dark:text-[#EDEDED]"
+          >
+            Data source
+          </label>
+          {selectedSource && (
+            <span className="rounded-full border border-[#D4CCBC] bg-[#F6F2EA] px-2 py-0.5 text-[11px] font-medium text-[#3E4A63] dark:border-[#2C3038] dark:bg-[#232325] dark:text-[#C5C9D0]">
+              {formatSourceKind(selectedSource.kind)}
+            </span>
+          )}
+        </div>
+
+        <div className="flex min-w-[220px] flex-1 items-center justify-end gap-2 sm:flex-initial">
+          {connectedSources.length > 0 ? (
+            <select
+              id="schema-datasource-select"
+              data-testid="schema-datasource-selector"
+              aria-label="Select data source"
+              value={selectedSourceId}
+              onChange={e => setSelectedSourceId(e.target.value)}
+              className="h-9 min-w-[240px] max-w-full rounded-lg border border-[#D4CCBC] bg-[#FCF9F4] px-3 text-xs font-semibold text-[#14213D] transition-colors duration-150 focus:border-[#14213D] focus:outline-none dark:border-[#2C3038] dark:bg-[#141415] dark:text-[#EDEDED] dark:focus:border-[#EEC067]"
+            >
+              {connectedSources.map(src => (
+                <option key={src.id} value={src.id}>
+                  {src.label} — {formatSourceKind(src.kind)}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <span className="text-xs text-[#52645F] dark:text-[#A1A1A6]">
+              No connected sources
+            </span>
+          )}
         </div>
       </div>
 
@@ -491,26 +655,10 @@ export default function Schema({ sourceRevision = 0, onPlainViewChange }: Schema
             ))}
           </select>
         )}
-
-        {sourcesList.length > 1 && (
-          <select
-            aria-label="Filter by data source"
-            value={selectedSourceFilter}
-            onChange={e => setSelectedSourceFilter(e.target.value)}
-            className="h-9 rounded-lg border border-[#D8E0DD] bg-white px-3 text-xs font-medium text-[#3B4D48] transition-colors duration-150 focus:border-[#14213D] focus:outline-none dark:border-[#2C3038] dark:bg-[#19191B] dark:text-[#D4D4D8] dark:focus:border-[#EEC067]"
-          >
-            <option value="all">All sources ({sourcesList.length})</option>
-            {sourcesList.map(src => (
-              <option key={src.id} value={src.id}>
-                {src.label}
-              </option>
-            ))}
-          </select>
-        )}
       </div>
 
       {/* Active filter summary */}
-      {(isSearching || selectedGroupFilter !== 'all' || selectedSourceFilter !== 'all') && (
+      {(isSearching || selectedGroupFilter !== 'all') && (
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#52645F] dark:text-[#A1A1A6]">
           <span className="tabular-nums">
             Showing {visibleTableCount} of {tables.length} tables across {filteredGroups.length}{' '}
@@ -521,7 +669,6 @@ export default function Schema({ sourceRevision = 0, onPlainViewChange }: Schema
             onClick={() => {
               setQuery('');
               setSelectedGroupFilter('all');
-              setSelectedSourceFilter('all');
             }}
             className="font-medium text-[#14213D] hover:underline dark:text-[#EEC067]"
           >
@@ -532,22 +679,38 @@ export default function Schema({ sourceRevision = 0, onPlainViewChange }: Schema
 
       {/* Grouped Expandable Sections */}
       {busy && !schema ? (
-        <Loading label="Preparing table and column metadata" />
+        <Loading label={`Preparing schema metadata for ${selectedSource?.label ?? 'selected source'}`} />
+      ) : !connectedSources.length ? (
+        <Empty
+          title="No data sources connected"
+          description="Connect a SQL database or upload an Excel or CSV file in Data Sources to inspect its schema."
+          icon={<BookOpenText size={20} strokeWidth={1.5} />}
+        />
       ) : !filteredGroups.length ? (
         <Empty
-          title={isSearching ? 'No matching tables or columns' : 'No schema available'}
+          title={
+            isSearching
+              ? 'No matching tables or columns'
+              : `No schema available for ${selectedSource?.label ?? 'this source'}`
+          }
           description={
             isSearching
-              ? `No tables, columns, or descriptions matched "${query.trim()}". Try a shorter keyword or reset filters.`
-              : 'Connect a SQL database or upload a spreadsheet in Data Sources to inspect its structure.'
+              ? `No tables, columns, or descriptions matched "${query.trim()}" in ${selectedSource?.label ?? 'this source'}. Try a shorter keyword or reset filters.`
+              : 'No tables or columns were discovered for the selected data source. Verify the connection or click Refresh schema.'
           }
           icon={<BookOpenText size={20} strokeWidth={1.5} />}
         />
       ) : (
         <div className="space-y-3" data-testid="schema-groups-container">
-          {filteredGroups.map(group => {
+          {filteredGroups.map((group, groupIdx) => {
             // Auto-reveal matching groups during active search without mutating saved manual state
-            const isOpen = isSearching || selectedGroupFilter !== 'all' ? true : Boolean(expandedGroups[group.id]);
+            const defaultOpen = groups.length <= 3 || groupIdx < 2;
+            const isOpen =
+              isSearching || selectedGroupFilter !== 'all'
+                ? true
+                : group.id in expandedGroups
+                  ? Boolean(expandedGroups[group.id])
+                  : defaultOpen;
             const selectedInGroup = group.tables.find(t => t.key === selectedTableKey) ?? null;
 
             return (

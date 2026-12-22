@@ -67,8 +67,14 @@ from connectors.excel_connector import ExcelConnector
 from connectors.sqlalchemy_connector import database_type_options
 from db.engine import check_database_connectivity, dispose_all_engines
 from email_service.account_store import EmailAccountStore
+from email_service.dashboard_pdf import _format_active_filters, build_dashboard_pdf
 from email_service.drafter import generate_draft
-from email_service.mailer import build_message, parse_recipients, send_message
+from email_service.mailer import (
+    build_dashboard_email_message,
+    build_message,
+    parse_recipients,
+    send_message,
+)
 from knowledge.processor import (
     DocumentValidationError,
     MAX_DOCUMENT_BYTES,
@@ -446,6 +452,7 @@ class ChatInput(BaseModel):
     chat_id: int | None = None
     request_id: UUID | None = None
     resume_id: str | None = Field(default=None, max_length=64)
+    source_id: str | None = Field(default=None, max_length=256)
     analysis_mode: str = Field(default="exploratory", pattern="^exploratory$")
 
     @field_validator("analysis_mode", mode="before")
@@ -519,6 +526,16 @@ class DashboardPermissionInput(BaseModel):
     role: Literal["viewer", "editor"] = "viewer"
 
 
+class DashboardEmailInput(BaseModel):
+    sender_id: int
+    recipients: str = Field(min_length=1, max_length=2000)
+    subject: str = Field(min_length=1, max_length=200)
+    body: str = Field(default="", max_length=5000)
+    converted: bool = False
+    currency: str | None = Field(default=None, max_length=16)
+    filters: list[dict[str, Any]] | None = None
+
+
 class SchemaLayoutInput(BaseModel):
     scope_key: str = Field(default="all", min_length=1, max_length=180)
     layout_version: int = Field(default=1, ge=1, le=100)
@@ -553,6 +570,11 @@ class Workspace:
     chat_locks: dict[int, threading.RLock] = field(default_factory=dict)
     cached_schema: dict | None = None
     schema_dirty: bool = True
+    # Strict per-datasource schema caches: invalidating or refreshing one datasource
+    # never clears or contaminates unrelated connected datasources.
+    cached_schemas: dict[str, dict] = field(default_factory=dict)
+    dirty_sources: set[str] = field(default_factory=set)
+    source_agent_schemas: dict[str, dict[str, Any]] = field(default_factory=dict)
     # Separate lock: stopping and status checks must never wait for the running SQL/model worker.
     active_lock: threading.Lock = field(default_factory=threading.Lock)
     active_requests: dict[str, threading.Event] = field(default_factory=dict)
@@ -574,11 +596,165 @@ class Workspace:
             return lk
 
 
-def _invalidate_schema_cache(ws: Workspace) -> None:
+def _sheet_file_name(sheet_key: str, frame: Any = None) -> str:
+    attrs = getattr(frame, "attrs", None)
+    if isinstance(attrs, dict) and isinstance(attrs.get("source_path"), str) and attrs["source_path"].strip():
+        return Path(attrs["source_path"]).name
+    if "::" in str(sheet_key):
+        return str(sheet_key).split("::", 1)[0]
+    return str(sheet_key)
+
+
+def _file_source_id(filename: str) -> str:
+    return f"file:{filename}"
+
+
+def _file_source_kind(filename: str) -> str:
+    ext = Path(filename).suffix.lower()
+    if ext == ".csv":
+        return "csv"
+    if ext in {".xlsx", ".xls"}:
+        return "excel"
+    return "file"
+
+
+def _file_display_label(filename: str) -> str:
+    stem = Path(filename).stem
+    ext = Path(filename).suffix
+    cleaned = re.sub(r"_[0-9a-f]{8}$", "", stem, flags=re.IGNORECASE)
+    return f"{cleaned or stem}{ext}"
+
+
+def _workspace_sources_unlocked(ws: Workspace) -> list[dict[str, Any]]:
+    sources: list[dict[str, Any]] = []
+    for conn_key, c in ws.connectors.items():
+        cid = str(getattr(c, "connection_id", None) or conn_key)
+        sources.append({
+            "id": cid,
+            "label": str(getattr(c, "label", None) or getattr(c, "database_name", None) or cid),
+            "kind": str(getattr(c, "dialect", "sql") or "sql"),
+            "category": "sql",
+        })
+    grouped_files: dict[str, list[str]] = {}
+    for sheet_key, frame in ws.sheets.items():
+        fname = _sheet_file_name(sheet_key, frame)
+        grouped_files.setdefault(fname, []).append(sheet_key)
+    for fname, sheet_keys in grouped_files.items():
+        sources.append({
+            "id": _file_source_id(fname),
+            "label": _file_display_label(fname),
+            "filename": fname,
+            "kind": _file_source_kind(fname),
+            "category": "file",
+            "sheets": sheet_keys,
+        })
+    return sources
+
+
+def _resolve_source_scope_unlocked(
+    ws: Workspace, requested_source_id: str | None
+) -> tuple[str, str, str, str, dict[str, Any], dict[str, Any]]:
+    """Resolve a single strictly isolated datasource scope from workspace state.
+
+    Returns (canonical_id, label, kind, category, scoped_connectors, scoped_sheets).
+    Never merges multiple datasources. Raises KeyError if requested_source_id is not connected.
+    """
+    req = str(requested_source_id or "").strip()
+    if not req or req == "all":
+        raise KeyError("No specific data source selected.")
+
+    # 1. Exact SQL connection_id match
+    if req in ws.connectors:
+        conn = ws.connectors[req]
+        cid = str(getattr(conn, "connection_id", None) or req)
+        return (
+            cid,
+            str(getattr(conn, "label", None) or getattr(conn, "database_name", None) or cid),
+            str(getattr(conn, "dialect", "sql") or "sql"),
+            "sql",
+            {req: conn},
+            {},
+        )
+
+    # 2. Canonical file:<filename> workbook/CSV match
+    if req.startswith("file:"):
+        target_name = req[len("file:"):]
+        matched_sheets = {
+            k: df for k, df in ws.sheets.items()
+            if _sheet_file_name(k, df) == target_name or k == target_name
+        }
+        if matched_sheets:
+            fname = _sheet_file_name(next(iter(matched_sheets)), next(iter(matched_sheets.values())))
+            return (
+                _file_source_id(fname),
+                _file_display_label(fname),
+                _file_source_kind(fname),
+                "file",
+                {},
+                matched_sheets,
+            )
+
+    # 3. Direct sheet key match (backward compatibility with sheet-level IDs)
+    if req in ws.sheets:
+        frame = ws.sheets[req]
+        fname = _sheet_file_name(req, frame)
+        # Keep only sheets belonging to this workbook (or just this sheet if single-sheet key)
+        matched_sheets = {
+            k: df for k, df in ws.sheets.items()
+            if _sheet_file_name(k, df) == fname
+        }
+        return (
+            _file_source_id(fname),
+            _file_display_label(fname),
+            _file_source_kind(fname),
+            "file",
+            {},
+            matched_sheets or {req: frame},
+        )
+
+    raise KeyError("The selected data source is no longer connected.")
+
+
+def _canonicalize_source_id_unlocked(ws: Workspace, raw_source_id: str | None) -> str | None:
+    if not raw_source_id or str(raw_source_id).strip() in {"", "all"}:
+        return None
+    try:
+        canonical_id, _, _, _, _, _ = _resolve_source_scope_unlocked(ws, str(raw_source_id))
+        return canonical_id
+    except KeyError:
+        return None
+
+
+def _extract_message_source_id(msg: dict[str, Any]) -> str | None:
+    res = msg.get("result")
+    if not isinstance(res, dict):
+        return None
+    sid = res.get("source_id")
+    if isinstance(sid, str) and sid.strip():
+        return sid.strip()
+    ctx = res.get("analysis_context")
+    if isinstance(ctx, dict) and isinstance(ctx.get("source_id"), str) and ctx["source_id"].strip():
+        return ctx["source_id"].strip()
+    prov = res.get("provenance")
+    if isinstance(prov, list) and prov and isinstance(prov[0], dict) and prov[0].get("source_id"):
+        return str(prov[0]["source_id"]).strip()
+    return None
+
+
+def _invalidate_schema_cache(ws: Workspace, *, source_id: str | None = None) -> None:
     """Mark cached schema snapshot dirty when datasources genuinely change."""
     with ws.state_lock:
         ws.cached_schema = None
         ws.schema_dirty = True
+        if source_id is None:
+            ws.cached_schemas.clear()
+            ws.dirty_sources.clear()
+            ws.source_agent_schemas.clear()
+        else:
+            sid = str(source_id)
+            ws.cached_schemas.pop(sid, None)
+            ws.source_agent_schemas.pop(sid, None)
+            ws.dirty_sources.add(sid)
 
 
 # Supported deployment topology: single FastAPI worker + multi-threaded SQL/SSE +
@@ -603,6 +779,9 @@ def _dispose_workspace(ws: Workspace) -> None:
         ws.sheets.clear()
         ws.cached_schema = None
         ws.schema_dirty = True
+        ws.cached_schemas.clear()
+        ws.dirty_sources.clear()
+        ws.source_agent_schemas.clear()
         ws.agent = None
     for conn in connectors:
         close_fn = getattr(conn, "close", None)
@@ -710,10 +889,12 @@ def agent_for(ws: Workspace) -> DataAgent:
 _DEFAULT_AGENT_FOR = agent_for
 
 
-def isolated_agent_for_request(ws: Workspace) -> DataAgent:
+def isolated_agent_for_request(ws: Workspace, *, source_id: str | None = None) -> DataAgent:
     """Create a request-scoped DataAgent so concurrent chats from the same user
     never share mutable callbacks, pipeline instances, or error state.
 
+    When ``source_id`` is provided, the agent is strictly scoped to that single
+    datasource (never mixing SQL databases and spreadsheets or unrelated sources).
     Respects test monkeypatches applied to ``server.agent_for``.
     """
     if agent_for is not _DEFAULT_AGENT_FOR:
@@ -721,19 +902,40 @@ def isolated_agent_for_request(ws: Workspace) -> DataAgent:
     import copy as _copy
     selection = _sync_workspace_provider(ws)
     with ws.state_lock:
-        connectors_snap = dict(ws.connectors)
-        sheets_snap = dict(ws.sheets)
         auth_ctx = ws.authorization_context
         base = ws.agent
-        schema_snap = _copy.deepcopy(base._schema) if (base is not None and base._schema is not None) else None
-        sql_gen_snap = (
-            _copy.deepcopy(base._sql_generation_schema)
-            if (base is not None and base._sql_generation_schema is not None)
-            else None
-        )
-        schema_updated_at = base._schema_updated_at if base is not None else 0.0
-        schema_enriched = base._schema_enriched if base is not None else False
-        schema_res_mode = base.schema_resolution_mode if base is not None else "uninitialized"
+        canonical_scope_id: str | None = None
+        if source_id is not None and str(source_id).strip() not in {"", "all"}:
+            canonical_scope_id, _, _, _, connectors_snap, sheets_snap = _resolve_source_scope_unlocked(ws, source_id)
+            scoped_cache = ws.source_agent_schemas.get(canonical_scope_id)
+            if isinstance(scoped_cache, dict) and scoped_cache.get("_schema") is not None:
+                schema_snap = _copy.deepcopy(scoped_cache["_schema"])
+                sql_gen_snap = (
+                    _copy.deepcopy(scoped_cache["_sql_generation_schema"])
+                    if scoped_cache.get("_sql_generation_schema") is not None
+                    else None
+                )
+                schema_updated_at = float(scoped_cache.get("_schema_updated_at") or 0.0)
+                schema_enriched = bool(scoped_cache.get("_schema_enriched", False))
+                schema_res_mode = str(scoped_cache.get("schema_resolution_mode") or "in_memory_snapshot")
+            else:
+                schema_snap = None
+                sql_gen_snap = None
+                schema_updated_at = 0.0
+                schema_enriched = False
+                schema_res_mode = "uninitialized"
+        else:
+            connectors_snap = dict(ws.connectors)
+            sheets_snap = dict(ws.sheets)
+            schema_snap = _copy.deepcopy(base._schema) if (base is not None and base._schema is not None) else None
+            sql_gen_snap = (
+                _copy.deepcopy(base._sql_generation_schema)
+                if (base is not None and base._sql_generation_schema is not None)
+                else None
+            )
+            schema_updated_at = base._schema_updated_at if base is not None else 0.0
+            schema_enriched = base._schema_enriched if base is not None else False
+            schema_res_mode = base.schema_resolution_mode if base is not None else "uninitialized"
         custom_reasoning = getattr(base, "reasoning_engine", None) if base is not None else None
 
     req_agent = DataAgent(
@@ -857,6 +1059,7 @@ def overview(user: dict = Depends(_current_user)):
         _restore_sheets(ws, user["id"])
         connections = list(ws.connectors.values())
         sheets = list(ws.sheets)
+        sources_list = _workspace_sources_unlocked(ws)
         agent = ws.agent
     try:
         stats = dict(agent.schema_understanding_status) if agent else {}
@@ -880,8 +1083,7 @@ def overview(user: dict = Depends(_current_user)):
             "gemini": bool((GEMINI_API_KEY or os.getenv("GEMINI_API_KEY", "").strip()) and SQL_PROVIDER_MODELS.get("gemini")),
         },
         "schema_status": stats,
-        "sources": [{"id": c.connection_id, "label": c.label, "kind": c.dialect} for c in connections]
-                    + [{"id": k, "label": k, "kind": "file"} for k in sheets],
+        "sources": sources_list,
     }
 
 
@@ -1240,8 +1442,7 @@ def database_add(payload: DatabaseInput, user: dict = Depends(_current_user)):
     with ws.state_lock:
         ws.connectors[row["id"]] = connector
         ws.agent = None
-        ws.cached_schema = None
-        ws.schema_dirty = True
+    _invalidate_schema_cache(ws, source_id=row["id"])
     KNOWLEDGE.record_audit(
         user["id"], "connection_created", "connected",
         datasource_id=row["id"], details={"dialect": payload.dialect, "label": payload.label},
@@ -1321,16 +1522,18 @@ def database_update(connection_id: str, payload: DatabaseUpdateInput, user: dict
     ws = workspace(user["id"])
     with ws.state_lock:
         old_connector = ws.connectors.pop(connection_id, None)
-        if old_connector and hasattr(old_connector, "close"):
-            try:
-                old_connector.close()
-            except Exception:
-                pass
+        if old_connector:
+            from metadata.schema_inspector import invalidate_cached_sql_schema
+            invalidate_cached_sql_schema(old_connector)
+            if hasattr(old_connector, "close"):
+                try:
+                    old_connector.close()
+                except Exception:
+                    pass
         if connected_ok and tested_connector is not None:
             ws.connectors[connection_id] = tested_connector
         ws.agent = None
-        ws.cached_schema = None
-        ws.schema_dirty = True
+    _invalidate_schema_cache(ws, source_id=connection_id)
 
     KNOWLEDGE.record_audit(
         user["id"], "connection_edited", "connected" if connected_ok else "saved_disconnected",
@@ -1360,8 +1563,7 @@ def database_connect(connection_id: str, user: dict = Depends(_current_user)):
     with ws.state_lock:
         ws.connectors[connection_id] = connector
         ws.agent = None
-        ws.cached_schema = None
-        ws.schema_dirty = True
+    _invalidate_schema_cache(ws, source_id=connection_id)
     KNOWLEDGE.record_audit(user["id"], "datasource_connected", "success", datasource_id=connection_id)
     return {"ok": True}
 
@@ -1373,11 +1575,13 @@ def database_disconnect(connection_id: str, user: dict = Depends(_current_user))
     ws = workspace(user["id"])
     with ws.state_lock:
         old_connector = ws.connectors.pop(connection_id, None)
-        if old_connector and hasattr(old_connector, "close"):
-            old_connector.close()
+        if old_connector:
+            from metadata.schema_inspector import invalidate_cached_sql_schema
+            invalidate_cached_sql_schema(old_connector)
+            if hasattr(old_connector, "close"):
+                old_connector.close()
         ws.agent = None
-        ws.cached_schema = None
-        ws.schema_dirty = True
+    _invalidate_schema_cache(ws, source_id=connection_id)
     KNOWLEDGE.record_audit(user["id"], "datasource_disconnected", "success", datasource_id=connection_id)
     return {"ok": True}
 
@@ -1392,11 +1596,13 @@ def database_delete(connection_id: str, user: dict = Depends(_current_user)):
     ws = workspace(user["id"])
     with ws.state_lock:
         old_connector = ws.connectors.pop(connection_id, None)
-        if old_connector and hasattr(old_connector, "close"):
-            old_connector.close()
+        if old_connector:
+            from metadata.schema_inspector import invalidate_cached_sql_schema
+            invalidate_cached_sql_schema(old_connector)
+            if hasattr(old_connector, "close"):
+                old_connector.close()
         ws.agent = None
-        ws.cached_schema = None
-        ws.schema_dirty = True
+    _invalidate_schema_cache(ws, source_id=connection_id)
     KNOWLEDGE.record_audit(user["id"], "connection_deleted", "success", datasource_id=connection_id)
     return {"ok": True}
 
@@ -1806,9 +2012,8 @@ async def file_upload(file: UploadFile = File(...), user: dict = Depends(_curren
         _restore_sheets(ws, user["id"])
         ws.sheets.update(sheets)
         ws.agent = None
-        ws.cached_schema = None
-        ws.schema_dirty = True
-    return {"filename": path.name, "sheets": list(sheets)}
+    _invalidate_schema_cache(ws, source_id=_file_source_id(path.name))
+    return {"filename": path.name, "source_id": _file_source_id(path.name), "sheets": list(sheets)}
 
 
 @app.delete("/api/files/{filename}")
@@ -1825,8 +2030,7 @@ def file_delete(filename: str, user: dict = Depends(_current_user)):
         ws.sheets = {}
         _restore_sheets(ws, user["id"])
         ws.agent = None
-        ws.cached_schema = None
-        ws.schema_dirty = True
+    _invalidate_schema_cache(ws, source_id=_file_source_id(filename))
     return {"ok": True}
 
 
@@ -1900,7 +2104,17 @@ def chat_get(chat_id: int, user: dict = Depends(_current_user)):
             "result": pub_res,
             "created_at": msg["created_at"],
         })
-    return {"id": chat_id, "messages": serialized}
+    active_source_id: str | None = None
+    with ws.state_lock:
+        _restore_sheets(ws, user["id"])
+        for msg in reversed(messages):
+            raw_sid = _extract_message_source_id(msg)
+            if raw_sid:
+                canonical = _canonicalize_source_id_unlocked(ws, raw_sid)
+                if canonical:
+                    active_source_id = canonical
+                    break
+    return {"id": chat_id, "messages": serialized, "active_source_id": active_source_id}
 
 
 @app.patch("/api/chats/{chat_id}")
@@ -1920,10 +2134,107 @@ def chat_delete(chat_id: int, user: dict = Depends(_current_user)):
 @app.get("/api/schema")
 async def schema_get(
     refresh: bool = False,
+    source_id: str | None = Query(default=None, max_length=256),
     user: dict = Depends(_current_user),
 ):
     ws = workspace(user["id"])
+    requested_source = str(source_id or "").strip() or None
 
+    # Scoped single-datasource path: strictly isolates discovery, caching, and refresh
+    # to the selected datasource without ever merging schemas from other sources.
+    if requested_source and requested_source != "all":
+        _restore_sheets(ws, user["id"])
+        with ws.state_lock:
+            try:
+                canonical_id, label, kind, _, _, _ = _resolve_source_scope_unlocked(ws, requested_source)
+            except KeyError as exc:
+                raise HTTPException(404, str(exc)) from exc
+            if not refresh and canonical_id in ws.cached_schemas and canonical_id not in ws.dirty_sources:
+                return ws.cached_schemas[canonical_id]
+
+        def run_scoped():
+            with ws.schema_lock:
+                _restore_sheets(ws, user["id"])
+                with ws.state_lock:
+                    try:
+                        c_id, c_label, c_kind, _, scoped_conns, scoped_sheets = _resolve_source_scope_unlocked(ws, requested_source)
+                    except KeyError as exc:
+                        raise HTTPException(404, str(exc)) from exc
+                    if not refresh and c_id in ws.cached_schemas and c_id not in ws.dirty_sources:
+                        return ws.cached_schemas[c_id]
+
+                ws.schema_progress = {
+                    "status": "running",
+                    "component": "schema",
+                    "detail": f"Inspecting schema for {c_label}...",
+                }
+                selection = _sync_workspace_provider(ws)
+                schema_agent = DataAgent(
+                    sql_connectors=dict(scoped_conns),
+                    excel_sources=dict(scoped_sheets),
+                    llm_provider=selection["provider"],
+                    sql_model=selection["model"],
+                    authorization_context=ws.authorization_context,
+                    knowledge_store=KNOWLEDGE,
+                )
+
+                def on_progress(component, phase, detail):
+                    ws.schema_progress = {
+                        "status": "running",
+                        "component": component,
+                        "phase": phase,
+                        "detail": detail,
+                    }
+
+                schema_agent.activity_callback = on_progress
+                try:
+                    schema = (
+                        schema_agent.refresh_schema()
+                        if refresh
+                        else schema_agent.build_schema_context()
+                    )
+                    safe_schema_errors = {
+                        str(sid): sanitize_user_message(err_msg, SAFE_MESSAGES["SCHEMA_ERROR"])
+                        for sid, err_msg in (schema_agent.schema_errors or {}).items()
+                    }
+                    result = {
+                        "source_id": c_id,
+                        "source_label": c_label,
+                        "source_kind": c_kind,
+                        "schema": public_schema(schema),
+                        "status": dict(schema_agent.schema_understanding_status or {}),
+                        "errors": safe_schema_errors,
+                    }
+                    import copy as _copy
+                    with ws.state_lock:
+                        ws.cached_schemas[c_id] = result
+                        ws.dirty_sources.discard(c_id)
+                        ws.source_agent_schemas[c_id] = {
+                            "_schema": _copy.deepcopy(schema_agent._schema),
+                            "_sql_generation_schema": _copy.deepcopy(schema_agent._sql_generation_schema),
+                            "_schema_updated_at": schema_agent._schema_updated_at,
+                            "_schema_enriched": schema_agent._schema_enriched,
+                            "schema_resolution_mode": schema_agent.schema_resolution_mode,
+                        }
+                    ws.schema_progress = {
+                        "status": "completed",
+                        "component": "schema",
+                        "detail": "Schema is ready",
+                    }
+                    return result
+                except Exception:
+                    ws.schema_progress = {
+                        "status": "error",
+                        "component": "schema",
+                        "detail": "Schema building failed",
+                    }
+                    raise
+                finally:
+                    schema_agent.activity_callback = None
+
+        return await asyncio.to_thread(run_scoped)
+
+    # Legacy unscoped path (backward compatibility for callers omitting source_id).
     # Fast path: serve cached schema snapshot without acquiring ws.lock or
     # resetting schema_progress, so Schema Explorer never blocks or reloads
     # while a chat query is executing.
@@ -2237,20 +2548,126 @@ async def chat_ask(payload: ChatInput, request: Request, user: dict = Depends(_c
                         len(history),
                     )
                     check_cancelled()
+                    # Resolve a single authoritative datasource for this request so schemas
+                    # are never merged across independent databases or spreadsheets.
+                    explicit_source = str(payload.source_id or "").strip()
+                    if explicit_source == "all":
+                        explicit_source = ""
+                    active_chat_dash = DASHBOARDS.get_latest_for_chat(chat_id, user_id)
+                    available_dashes = DASHBOARDS.list_dashboards(user_id)
+
+                    resolved_source_id: str | None = None
+                    resolved_source_label: str | None = None
+                    resolved_source_kind: str | None = None
+                    resolved_source_category: str | None = None
+                    with ws.state_lock:
+                        if explicit_source:
+                            try:
+                                (
+                                    resolved_source_id,
+                                    resolved_source_label,
+                                    resolved_source_kind,
+                                    resolved_source_category,
+                                    _,
+                                    _,
+                                ) = _resolve_source_scope_unlocked(ws, explicit_source)
+                            except KeyError:
+                                send("error", {
+                                    "chat_id": chat_id,
+                                    "message": "The selected data source is no longer connected. Please choose an active data source.",
+                                    "code": "SOURCE_NOT_CONNECTED",
+                                    "correlation_id": correlation_id,
+                                })
+                                return
+                        else:
+                            # 1. Preserve this conversation's prior datasource across follow-up turns
+                            for prior_msg in reversed(history):
+                                prior_sid = _extract_message_source_id(prior_msg)
+                                if prior_sid:
+                                    canonical_prior = _canonicalize_source_id_unlocked(ws, prior_sid)
+                                    if canonical_prior:
+                                        (
+                                            resolved_source_id,
+                                            resolved_source_label,
+                                            resolved_source_kind,
+                                            resolved_source_category,
+                                            _,
+                                            _,
+                                        ) = _resolve_source_scope_unlocked(ws, canonical_prior)
+                                        break
+                            # 2. If asking about a dashboard, use its connected datasource
+                            if resolved_source_id is None and isinstance(active_chat_dash, dict):
+                                for dash_sid in _dashboard_referenced_source_ids(active_chat_dash):
+                                    canonical_dash = _canonicalize_source_id_unlocked(ws, dash_sid)
+                                    if canonical_dash:
+                                        (
+                                            resolved_source_id,
+                                            resolved_source_label,
+                                            resolved_source_kind,
+                                            resolved_source_category,
+                                            _,
+                                            _,
+                                        ) = _resolve_source_scope_unlocked(ws, canonical_dash)
+                                        break
+                            # 3. Deterministically select a single active datasource (never merge multiple)
+                            if resolved_source_id is None:
+                                all_sources = _workspace_sources_unlocked(ws)
+                                if all_sources:
+                                    first_sid = all_sources[0]["id"]
+                                    (
+                                        resolved_source_id,
+                                        resolved_source_label,
+                                        resolved_source_kind,
+                                        resolved_source_category,
+                                        _,
+                                        _,
+                                    ) = _resolve_source_scope_unlocked(ws, first_sid)
+
+                    # When the user switches datasources inside a conversation, exclude prior
+                    # turns tied to a different datasource so stale SQL/schema context never leaks.
+                    scoped_history = []
+                    if resolved_source_id:
+                        with ws.state_lock:
+                            for idx_h, msg_h in enumerate(history):
+                                msg_sid = _extract_message_source_id(msg_h)
+                                if msg_sid:
+                                    canon_msg_sid = _canonicalize_source_id_unlocked(ws, msg_sid) or msg_sid
+                                    if canon_msg_sid != resolved_source_id:
+                                        continue
+                                scoped_history.append(msg_h)
+                    else:
+                        scoped_history = history
+
                     CHATS.add_message(chat_id, "user", payload.question)
-                    agent = isolated_agent_for_request(ws)
+                    agent = isolated_agent_for_request(ws, source_id=resolved_source_id)
                     agent.activity_callback = lambda component, phase, detail: send("progress", {
                         "component": component, "phase": phase, "detail": detail,
                     })
                     try:
-                        active_chat_dash = DASHBOARDS.get_latest_for_chat(chat_id, user_id)
-                        available_dashes = DASHBOARDS.list_dashboards(user_id)
                         plan, result, timing = agent.ask(
-                            payload.question, history, analysis_scope=str(chat_id), authorization=str(user_id),
+                            payload.question, scoped_history, analysis_scope=str(chat_id), authorization=str(user_id),
                             resume_id=payload.resume_id, mode=payload.analysis_mode,
                             chat_id=chat_id, request_id=request_id, correlation_id=correlation_id,
                             dashboard_store=DASHBOARDS, active_dashboard=active_chat_dash,
                             available_dashboards=available_dashes)
+                        if isinstance(result, dict) and resolved_source_id:
+                            result["source_id"] = resolved_source_id
+                            if resolved_source_label:
+                                result["source_label"] = resolved_source_label
+                            if resolved_source_category == "file":
+                                result.setdefault("source_kind", "spreadsheet")
+                            elif resolved_source_category == "sql":
+                                result.setdefault("source_kind", "sql")
+                        if resolved_source_id and getattr(agent, "_schema", None) is not None and agent_for is _DEFAULT_AGENT_FOR:
+                            import copy as _copy
+                            with ws.state_lock:
+                                ws.source_agent_schemas[resolved_source_id] = {
+                                    "_schema": _copy.deepcopy(agent._schema),
+                                    "_sql_generation_schema": _copy.deepcopy(agent._sql_generation_schema),
+                                    "_schema_updated_at": agent._schema_updated_at,
+                                    "_schema_enriched": agent._schema_enriched,
+                                    "schema_resolution_mode": agent.schema_resolution_mode,
+                                }
                         check_cancelled()
                         if result.get("error"):
                             err_obj = result.get("error") if isinstance(result.get("error"), dict) else {"message": str(result.get("error"))}
@@ -2882,6 +3299,7 @@ def dashboard_grant_permission(dashboard_id: str, payload: DashboardPermissionIn
 def dashboard_export(
     dashboard_id: str,
     converted: bool = Query(default=False),
+    currency: str | None = Query(default=None, max_length=16),
     user: dict = Depends(_current_user),
 ):
     try:
@@ -2892,12 +3310,19 @@ def dashboard_export(
         raise HTTPException(404, str(exc)) from exc
     import csv as _csv
     import io as _io
-    from web_api.currency import converted_rows as _conv_rows, presentation_context as _pres_ctx
+    from web_api.currency import (
+        converted_rows as _conv_rows,
+        currency_code as _currency_code,
+        presentation_context as _pres_ctx,
+    )
 
     from config import ATLAS_DEFAULT_CURRENCY
     pref = DASHBOARDS.get_user_currency_preference(dashboard_id, user["id"])
-    target_curr = (pref.get("display_currency") or ATLAS_DEFAULT_CURRENCY) if converted else None
-    rate_date = pref.get("rate_date") if converted else None
+    explicit_curr = _currency_code(currency) if currency else None
+    pref_curr = pref.get("display_currency") or ATLAS_DEFAULT_CURRENCY
+    target_curr = explicit_curr or (pref_curr if converted else None)
+    rate_date = pref.get("rate_date") if (converted or explicit_curr) else None
+    active_filter_notes = _format_active_filters(record.get("filters") or [])
 
     buf = _io.StringIO(newline="")
     writer = _csv.writer(buf)
@@ -2907,6 +3332,8 @@ def dashboard_export(
         if rate_date:
             header_meta.extend(["Rate Date", rate_date])
     writer.writerow(header_meta)
+    if active_filter_notes:
+        writer.writerow(["Active Filters", "; ".join(active_filter_notes)])
     writer.writerow([])
     for w in record.get("widgets") or []:
         writer.writerow(["Widget", w["title"], "Type", w["widget_type"]])
@@ -2948,6 +3375,115 @@ def dashboard_export(
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="atlas-{safe_name}{suffix}.csv"'},
     )
+
+
+def _hydrate_dashboard_for_pdf(
+    dashboard_id: str,
+    user_id: int,
+    *,
+    requested_currency: str | None = None,
+    filters_override: list[dict[str, Any]] | None = None,
+) -> tuple[dict[str, Any], str, list[str]]:
+    from agent.dashboard.orchestrator import DashboardOrchestrator
+    from config import ATLAS_DEFAULT_CURRENCY
+    from web_api.currency import currency_code as _currency_code
+
+    record = DASHBOARDS.get_dashboard(dashboard_id, user_id)
+    if requested_currency:
+        norm = _currency_code(requested_currency)
+        if norm:
+            DASHBOARDS.set_user_currency_preference(dashboard_id, user_id, norm)
+    ws = workspace(user_id)
+    cached_schema = getattr(ws.agent, "_schema", None) if ws.agent else None
+    hydrated = DashboardOrchestrator(None, store=DASHBOARDS, result_store=RESULTS).hydrate_dashboard(
+        record, user_id, schema=cached_schema
+    )
+    if filters_override is not None:
+        hydrated["filters"] = filters_override
+    effective_currency = (
+        _currency_code(requested_currency)
+        or hydrated.get("display_currency")
+        or ATLAS_DEFAULT_CURRENCY
+    )
+    active_filter_notes = _format_active_filters(hydrated.get("filters") or [])
+    return hydrated, effective_currency, active_filter_notes
+
+
+@app.get("/api/dashboards/{dashboard_id}/export/pdf")
+def dashboard_export_pdf(
+    dashboard_id: str,
+    currency: str | None = Query(default=None, max_length=16),
+    user: dict = Depends(_current_user),
+):
+    try:
+        hydrated, effective_currency, _ = _hydrate_dashboard_for_pdf(
+            dashboard_id, user["id"], requested_currency=currency
+        )
+    except DashboardAccessError as exc:
+        raise HTTPException(403, str(exc)) from exc
+    except DashboardNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    pdf_bytes = build_dashboard_pdf(
+        hydrated,
+        display_currency=effective_currency,
+        active_filters=hydrated.get("filters") or [],
+    )
+    safe_name = re.sub(r"[^a-zA-Z0-9_\-]", "_", str(hydrated.get("title") or "dashboard"))[:40] or "dashboard"
+    suffix = f"-{effective_currency.lower()}" if effective_currency else ""
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="atlas-{safe_name}{suffix}.pdf"'},
+    )
+
+
+@app.post("/api/dashboards/{dashboard_id}/email")
+async def dashboard_email(
+    dashboard_id: str,
+    payload: DashboardEmailInput,
+    user: dict = Depends(_current_user),
+):
+    _enforce_rate_limit("email_send", str(user["id"]), limit=15, window_seconds=300)
+    recipients, invalid = parse_recipients(payload.recipients)
+    if invalid or not recipients:
+        raise HTTPException(400, "Please check the recipient email addresses.")
+    try:
+        credentials = EMAILS.get_credentials(user["id"], payload.sender_id)
+        hydrated, effective_currency, active_filter_notes = _hydrate_dashboard_for_pdf(
+            dashboard_id,
+            user["id"],
+            requested_currency=payload.currency if (payload.currency or payload.converted) else None,
+            filters_override=payload.filters,
+        )
+        pdf_bytes = await asyncio.to_thread(
+            build_dashboard_pdf,
+            hydrated,
+            display_currency=effective_currency,
+            active_filters=hydrated.get("filters") or [],
+        )
+        safe_name = re.sub(r"[^a-zA-Z0-9_\-]", "_", str(hydrated.get("title") or "dashboard"))[:40] or "dashboard"
+        pdf_filename = f"atlas-{safe_name}-{effective_currency.lower()}.pdf"
+        message = build_dashboard_email_message(
+            sender_email=credentials["email"],
+            sender_name=user["name"],
+            recipients=recipients,
+            subject=payload.subject,
+            body=payload.body,
+            dashboard_title=str(hydrated.get("title") or "Atlas Dashboard"),
+            pdf_bytes=pdf_bytes,
+            pdf_filename=pdf_filename,
+            display_currency=effective_currency,
+            active_filters=active_filter_notes,
+            widget_count=len(hydrated.get("widgets") or []),
+        )
+        await asyncio.to_thread(send_message, message, credentials, SMTP_TIMEOUT_SECONDS, request_id=str(uuid4()))
+    except DashboardAccessError as exc:
+        raise HTTPException(403, str(exc)) from exc
+    except DashboardNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except AuthError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"ok": True, "recipients": recipients, "filename": pdf_filename}
 
 
 @app.delete("/api/dashboards/{dashboard_id}")
@@ -3167,7 +3703,11 @@ def _resolve_dashboard_ask_agent_and_schema(
         )
         raise HTTPException(403, "You do not have permission to access one or more datasources referenced by this dashboard.")
 
-    agent_instance = isolated_agent_for_request(ws)
+    scoped_dash_source = required_sources[0] if len(required_sources) == 1 else None
+    try:
+        agent_instance = isolated_agent_for_request(ws, source_id=scoped_dash_source)
+    except KeyError:
+        agent_instance = isolated_agent_for_request(ws)
     # Use cached schema only when present, valid, and covering the dashboard's sources.
     schema = getattr(agent_instance, "_schema", None)
     if not _schema_covers_sources(schema, required_sources):

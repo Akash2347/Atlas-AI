@@ -3,8 +3,10 @@ import {
   AlertTriangle,
   CheckCircle2,
   Download,
+  FileSpreadsheet,
   LayoutDashboard,
   LoaderCircle,
+  Mail,
   Maximize2,
   Minimize2,
   MoreVertical,
@@ -33,6 +35,7 @@ import { formatExactValue, formatValue, inferSemantic } from '../../utils/format
 import { AnimatedCheckmark, SegmentedTabs } from '../UI';
 import { useDeleteCollapse } from '../../lib/useDeleteCollapse';
 import AddWidgetModal from './AddWidgetModal';
+import DashboardEmailModal from './DashboardEmailModal';
 import DashboardFilterBar from './DashboardFilterBar';
 import DashboardIntelligencePanel from './DashboardIntelligencePanel';
 import DeleteDashboardModal from './DeleteDashboardModal';
@@ -79,7 +82,9 @@ export default function DashboardCanvas({ initialDashboard, onDeleted }: Props) 
   const [addingWidget, setAddingWidget] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
   const [showActionsMenu, setShowActionsMenu] = useState(false);
+  const [showEmailModal, setShowEmailModal] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const actionsMenuRef = useRef<HTMLDivElement>(null);
   const [deletingDashboard, setDeletingDashboard] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deletedSelf, setDeletedSelf] = useState(false);
@@ -543,6 +548,24 @@ export default function DashboardCanvas({ initialDashboard, onDeleted }: Props) 
     }
   }
 
+  useEffect(() => {
+    if (!showActionsMenu) return;
+    const onOutsideClick = (event: MouseEvent) => {
+      if (!actionsMenuRef.current?.contains(event.target as Node)) {
+        setShowActionsMenu(false);
+      }
+    };
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setShowActionsMenu(false);
+    };
+    document.addEventListener('mousedown', onOutsideClick);
+    document.addEventListener('keydown', onEscape);
+    return () => {
+      document.removeEventListener('mousedown', onOutsideClick);
+      document.removeEventListener('keydown', onEscape);
+    };
+  }, [showActionsMenu]);
+
   const containerCls = fullscreen
     ? DASHBOARD_TOKENS.shellFullscreen
     : `mt-4 ${DASHBOARD_TOKENS.shell}`;
@@ -614,16 +637,6 @@ export default function DashboardCanvas({ initialDashboard, onDeleted }: Props) 
                 {savedNotice}
               </span>
             )}
-            {isConverted && activeRateMeta?.rate && (
-              <span
-                data-testid="dashboard-currency-rate-badge"
-                title={`Exchange rate source: ${activeRateMeta.provider ?? 'FX service'}${activeRateMeta.effective_date ? ` (${activeRateMeta.effective_date})` : ''}. Original database values remain unchanged.`}
-                className="rounded-sm border border-[#B7DFC2] bg-[#E6F4EA] px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-[#166534] dark:border-[#1F5C44] dark:bg-[#102B22] dark:text-[#4ADE80]"
-              >
-                {activeCurrency} · 1 {activeRateMeta.source_currency ?? 'INR'} = {Number(activeRateMeta.rate).toFixed(4)} {activeCurrency}
-                {activeRateMeta.effective_date ? ` (${activeRateMeta.effective_date})` : ''}
-              </span>
-            )}
           </div>
           {dashboard.description && (
             <p className="mt-1 text-xs text-[#3E4A63] dark:text-[#C5C9D0]">{dashboard.description}</p>
@@ -670,15 +683,6 @@ export default function DashboardCanvas({ initialDashboard, onDeleted }: Props) 
             <RefreshCw size={12} strokeWidth={1.5} className={refreshingAll ? 'animate-spin' : ''} />
             {refreshingAll ? 'Refreshing...' : 'Refresh'}
           </button>
-          <a
-            href={`/api/dashboards/${encodeURIComponent(dashboard.dashboard_id)}/export${isConverted ? '?converted=true' : ''}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 rounded-lg border border-[#D4CCBC] bg-white px-2.5 py-1.5 text-xs font-medium text-[#14213D] transition-colors hover:bg-[#F6F2EA] dark:border-[#2C3038] dark:bg-[#1C1E22] dark:text-[#FAF7F2] dark:hover:bg-[#24272D]"
-          >
-            <Download size={12} strokeWidth={1.5} />
-            {isConverted ? `Export (${activeCurrency})` : 'Export'}
-          </a>
           <button
             type="button"
             onClick={() => setFullscreen(f => !f)}
@@ -687,43 +691,71 @@ export default function DashboardCanvas({ initialDashboard, onDeleted }: Props) 
           >
             {fullscreen ? <Minimize2 size={13} strokeWidth={1.5} /> : <Maximize2 size={13} strokeWidth={1.5} />}
           </button>
-          {canDelete && (
-            <div className="relative">
+          <div className="relative" ref={actionsMenuRef}>
+            <button
+              type="button"
+              aria-label="Dashboard actions"
+              aria-haspopup="menu"
+              aria-expanded={showActionsMenu}
+              data-testid="dashboard-actions-menu-btn"
+              onClick={() => setShowActionsMenu(m => !m)}
+              className="rounded-lg border border-[#D4CCBC] bg-white p-1.5 text-[#3E4A63] transition-colors hover:bg-[#F6F2EA] hover:text-[#14213D] dark:border-[#2C3038] dark:bg-[#1C1E22] dark:text-[#C5C9D0] dark:hover:bg-[#24272D] dark:hover:text-[#FAF7F2]"
+            >
+              <MoreVertical size={13} strokeWidth={1.5} />
+            </button>
+            <div
+              role="menu"
+              data-open={showActionsMenu ? 'true' : 'false'}
+              data-testid="dashboard-actions-menu"
+              style={{ transformOrigin: 'top right' }}
+              className="origin-menu absolute right-0 top-full z-40 mt-1 w-48 rounded-md border border-[#D4CCBC] bg-white p-1 shadow-float dark:border-[#2C3038] dark:bg-[#1C1E22]"
+            >
+              <a
+                role="menuitem"
+                data-testid="dashboard-export-csv-action"
+                href={`/api/dashboards/${encodeURIComponent(dashboard.dashboard_id)}/export?converted=${isConverted ? 'true' : 'false'}&currency=${encodeURIComponent(activeCurrency)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setShowActionsMenu(false)}
+                className="flex w-full items-center gap-2 rounded px-2.5 py-1.5 text-left text-xs font-medium text-[#14213D] transition-colors hover:bg-[#F6F2EA] dark:text-[#FAF7F2] dark:hover:bg-[#24272D]"
+              >
+                <FileSpreadsheet size={13} strokeWidth={1.6} className="shrink-0 text-[#7B5902] dark:text-[#EEC067]" />
+                Export as CSV
+              </a>
               <button
                 type="button"
-                aria-label="Dashboard actions"
-                aria-haspopup="menu"
-                aria-expanded={showActionsMenu}
-                data-testid="dashboard-actions-menu-btn"
-                onClick={() => setShowActionsMenu(m => !m)}
-                className="rounded-lg border border-[#D4CCBC] bg-white p-1.5 text-[#3E4A63] transition-colors hover:bg-[#F6F2EA] hover:text-[#14213D] dark:border-[#2C3038] dark:bg-[#1C1E22] dark:text-[#C5C9D0] dark:hover:bg-[#24272D] dark:hover:text-[#FAF7F2]"
+                role="menuitem"
+                data-testid="dashboard-email-action"
+                onClick={() => {
+                  setShowActionsMenu(false);
+                  setShowEmailModal(true);
+                }}
+                className="flex w-full items-center gap-2 rounded px-2.5 py-1.5 text-left text-xs font-medium text-[#14213D] transition-colors hover:bg-[#F6F2EA] dark:text-[#FAF7F2] dark:hover:bg-[#24272D]"
               >
-                <MoreVertical size={13} strokeWidth={1.5} />
+                <Mail size={13} strokeWidth={1.6} className="shrink-0 text-[#7B5902] dark:text-[#EEC067]" />
+                Email dashboard
               </button>
-              <div
-                role="menu"
-                data-open={showActionsMenu ? 'true' : 'false'}
-                data-testid="dashboard-actions-menu"
-                style={{ transformOrigin: 'top right' }}
-                className="origin-menu absolute right-0 top-full z-40 mt-1 w-44 rounded border border-[#D4CCBC] bg-white py-1 shadow-float dark:border-[#2C3038] dark:bg-[#1C1E22]"
-              >
-                <button
-                  type="button"
-                  role="menuitem"
-                  data-testid="dashboard-delete-action"
-                  onClick={() => {
-                    setShowActionsMenu(false);
-                    setDeleteError(null);
-                    setShowDeleteModal(true);
-                  }}
-                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs font-semibold text-[#BA1A1A] transition-colors hover:bg-[#FFDAD6] dark:text-[#FFB4AB] dark:hover:bg-[#4A1519]"
-                >
-                  <Trash2 size={13} />
-                  Delete dashboard
-                </button>
-              </div>
+              {canDelete && (
+                <>
+                  <div className="my-1 border-t border-[#D4CCBC] dark:border-[#2C3038]" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="dashboard-delete-action"
+                    onClick={() => {
+                      setShowActionsMenu(false);
+                      setDeleteError(null);
+                      setShowDeleteModal(true);
+                    }}
+                    className="flex w-full items-center gap-2 rounded px-2.5 py-1.5 text-left text-xs font-semibold text-[#BA1A1A] transition-colors hover:bg-[#FFDAD6] dark:text-[#FFB4AB] dark:hover:bg-[#4A1519]"
+                  >
+                    <Trash2 size={13} strokeWidth={1.6} className="shrink-0" />
+                    Delete dashboard
+                  </button>
+                </>
+              )}
             </div>
-          )}
+          </div>
         </div>
       </div>
 
@@ -1009,6 +1041,17 @@ export default function DashboardCanvas({ initialDashboard, onDeleted }: Props) 
           busy={addingWidget}
           onClose={() => setShowAddModal(false)}
           onSubmit={handleAddWidget}
+        />
+      )}
+
+      {showEmailModal && (
+        <DashboardEmailModal
+          dashboardId={dashboard.dashboard_id}
+          dashboardTitle={dashboard.title}
+          displayCurrency={activeCurrency}
+          isConverted={isConverted}
+          filters={filters}
+          onClose={() => setShowEmailModal(false)}
         />
       )}
 

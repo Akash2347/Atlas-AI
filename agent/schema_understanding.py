@@ -349,6 +349,8 @@ def _source_storage_key(authorization_scope: str, source_type: str, source_id: s
         "source_id": str(source_id),
         "dialect": source_meta.get("dialect"),
         "database_name": source_meta.get("database_name"),
+        "path": source_meta.get("path"),
+        "sheet": source_meta.get("sheet"),
     }
     digest = hashlib.sha256(json.dumps(identity, sort_keys=True, default=str).encode("utf-8")).hexdigest()[:16]
     safe_scope = re.sub(r"[^a-zA-Z0-9_-]", "_", str(authorization_scope or "local"))[:24]
@@ -576,7 +578,7 @@ class SchemaUnderstanding:
         if self.activity_callback:
             self.activity_callback("schema_understanding", phase, detail)
 
-    def understand(self, database_schema: dict) -> dict:
+    def understand(self, database_schema: dict, *, source_id: str | None = None) -> dict:
         self.last_error = None
         spreadsheet = _is_spreadsheet_schema(database_schema)
         empty_result = {"columns": {}} if spreadsheet else {"tables": {}}
@@ -589,8 +591,15 @@ class SchemaUnderstanding:
             if not safe["tables"] or not any(t["columns"] for t in safe["tables"].values()):
                 self.last_status = "empty"
                 return empty_result
+            resolved_src = str(
+                source_id
+                or database_schema.get("database_id")
+                or database_schema.get("source")
+                or ""
+            )
             key_content = json.dumps({"v": _CACHE_VERSION, "model": self.model,
                                       "authorization": getattr(self, "authorization_context", "local"),
+                                      "source_id": resolved_src,
                                       "schema": safe}, sort_keys=True, ensure_ascii=False)
             key = hashlib.sha256(key_content.encode("utf-8")).hexdigest()
             with _CACHE_LOCK:
@@ -846,7 +855,7 @@ class SchemaUnderstanding:
 
             col_hints = {}
             if delta_cols:
-                delta_hints = self.understand({"columns": delta_cols})
+                delta_hints = self.understand({"columns": delta_cols}, source_id=resolved_id)
                 if isinstance(delta_hints, dict) and isinstance(delta_hints.get("columns"), dict):
                     col_hints.update(delta_hints["columns"])
                 self.last_resolution_mode = (

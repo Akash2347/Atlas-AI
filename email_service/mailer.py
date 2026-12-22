@@ -161,6 +161,90 @@ def build_message(
     return message
 
 
+def build_dashboard_email_message(
+    *,
+    sender_email: str,
+    sender_name: str,
+    recipients: list[str],
+    subject: str,
+    body: str,
+    dashboard_title: str,
+    pdf_bytes: bytes,
+    pdf_filename: str,
+    display_currency: str | None = None,
+    active_filters: list[str] | None = None,
+    widget_count: int = 0,
+) -> EmailMessage:
+    """Build a professionally formatted dashboard email with a complete PDF report attachment."""
+    if not recipients:
+        raise AuthError("Please enter at least one recipient email address.")
+    if len(recipients) > MAX_RECIPIENTS:
+        raise AuthError(f"You can send to at most {MAX_RECIPIENTS} people at once.")
+    if not pdf_bytes or not pdf_bytes.startswith(b"%PDF"):
+        raise AuthError("Unable to generate a valid dashboard PDF attachment.")
+    if len(pdf_bytes) > EMAIL_MAX_ATTACHMENT_BYTES:
+        raise AuthError("The generated dashboard PDF exceeds the configured email attachment size limit.")
+
+    clean_subject = re.sub(r"[\r\n]+", " ", subject or "").strip()
+    if not clean_subject:
+        raise AuthError("Please enter a subject.")
+    clean_sender = re.sub(r"[\r\n]+", " ", sender_name or "").strip() or sender_email
+    clean_filename = re.sub(r"[^a-zA-Z0-9._\-]", "_", pdf_filename or "dashboard.pdf")
+    if not clean_filename.lower().endswith(".pdf"):
+        clean_filename += ".pdf"
+
+    user_note = (body or "").strip()
+    currency_label = (display_currency or "INR").upper()
+    filter_text = "; ".join(active_filters) if active_filters else "None (full dataset)"
+    default_intro = (
+        f"Attached is the complete PDF report for the \"{dashboard_title}\" dashboard "
+        f"({widget_count} widget{'s' if widget_count != 1 else ''}, currency: {currency_label})."
+    )
+    plain_parts = [p for p in (user_note, default_intro, f"Active filters: {filter_text}") if p]
+    plain_body = "\n\n".join(plain_parts) + f"\n\nRegards,\n{clean_sender}\nSent via Atlas"
+
+    paragraphs_html = ""
+    if user_note:
+        paragraphs_html = "".join(
+            f"<p style='margin:0 0 12px;color:#14213D'>{html.escape(p).replace(chr(10), '<br>')}</p>"
+            for p in re.split(r"\n\s*\n", user_note)
+            if p.strip()
+        )
+    html_body = (
+        "<div style=\"font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#14213D;max-width:640px\">"
+        "<div style='background:#14213D;color:#FAF7F2;padding:16px 20px;border-radius:8px 8px 0 0;"
+        "border-bottom:3px solid #7B5902'>"
+        "<div style='font-size:11px;letter-spacing:0.08em;color:#F7E6C4;font-weight:700'>ATLAS DASHBOARD REPORT</div>"
+        f"<div style='font-size:18px;font-weight:700;margin-top:4px'>{html.escape(dashboard_title)}</div>"
+        "</div>"
+        "<div style='background:#FCF9F4;border:1px solid #D4CCBC;border-top:none;padding:18px 20px;border-radius:0 0 8px 8px'>"
+        f"{paragraphs_html}"
+        f"<p style='margin:0 0 12px;color:#3E4A63;font-size:13px'>{html.escape(default_intro)}</p>"
+        "<div style='background:#FFFFFF;border:1px solid #D4CCBC;border-radius:6px;padding:10px 14px;font-size:12px;color:#3E4A63'>"
+        f"<div><strong>Display Currency:</strong> {html.escape(currency_label)}</div>"
+        f"<div style='margin-top:4px'><strong>Active Filters:</strong> {html.escape(filter_text)}</div>"
+        f"<div style='margin-top:4px'><strong>Attachment:</strong> {html.escape(clean_filename)} (PDF)</div>"
+        "</div>"
+        f"<p style='margin:16px 0 0;color:#14213D'>Regards,<br>{html.escape(clean_sender)}</p>"
+        "<p style='margin:8px 0 0;color:#6E778C;font-size:11px'>Sent via Atlas</p>"
+        "</div></div>"
+    )
+
+    message = EmailMessage()
+    message["From"] = formataddr((clean_sender, sender_email))
+    message["To"] = ", ".join(recipients)
+    message["Subject"] = clean_subject
+    message.set_content(plain_body)
+    message.add_alternative(html_body, subtype="html")
+    message.add_attachment(
+        pdf_bytes,
+        maintype="application",
+        subtype="pdf",
+        filename=clean_filename,
+    )
+    return message
+
+
 def send_message(message: EmailMessage, credentials: dict, timeout: float = 30, *, request_id: str | None = None,
                  _attempt: int = 0) -> None:
     host, port = credentials["smtp_host"], int(credentials["smtp_port"])

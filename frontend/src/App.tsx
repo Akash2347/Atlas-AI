@@ -80,7 +80,7 @@ export default function App() {
   const [chats, setChats] = useState<Chat[]>([]);
   const [chatId, setChatId] = useState<number | null>(null);
   const [sourceRevision, setSourceRevision] = useState(0);
-  const [activeSourceId, setActiveSourceId] = useState<string>('all');
+  const [activeSourceId, setActiveSourceId] = useState<string>('');
   const [plainViewActive, setPlainViewActive] = useState(false);
   const [initialPrompt, setInitialPrompt] = useState<string | undefined>();
 
@@ -117,6 +117,17 @@ export default function App() {
       setChats([]);
     }
   }, [user, refreshOverview, refreshChats]);
+
+  useEffect(() => {
+    const sources = overview?.sources ?? [];
+    if (sources.length === 0) {
+      if (activeSourceId !== '') setActiveSourceId('');
+      return;
+    }
+    if (!activeSourceId || activeSourceId === 'all' || !sources.some(s => s.id === activeSourceId)) {
+      setActiveSourceId(sources[0].id);
+    }
+  }, [overview?.sources, activeSourceId]);
 
   const login = (next: User) => {
     setChatGenerating(false);
@@ -298,7 +309,12 @@ export default function App() {
               <Sources onChanged={onSourceChange} refreshTrigger={sourceRevision} />
             )}
             {page === 'schema' && (
-              <Schema sourceRevision={sourceRevision} onPlainViewChange={setPlainViewActive} />
+              <Schema
+                sourceRevision={sourceRevision}
+                overview={overview}
+                activeSourceId={activeSourceId}
+                onPlainViewChange={setPlainViewActive}
+              />
             )}
             {page === 'history' && (
               <History
