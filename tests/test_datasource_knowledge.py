@@ -467,11 +467,16 @@ def test_api_lifecycle_remove_file_inspect_and_security(tmp_path, monkeypatch):
     from auth.user_store import UserStore
     from connectors.sqlalchemy_connector import SQLAlchemyConnector
 
+    from security.enterprise_auth import EnterpriseAuthService
+
     db_file = tmp_path / "app.db"
     k_dir = tmp_path / "kdocs"
+    auth_svc = EnterpriseAuthService(db_file)
+    auth_svc.ensure_default_organization(backfill_orphans=True)
     monkeypatch.setattr(server, "USERS", UserStore(db_file))
     monkeypatch.setattr(server, "DBS", DatabaseStore(db_file))
     monkeypatch.setattr(server, "KNOWLEDGE", KnowledgeStore(db_file, storage_dir=k_dir))
+    monkeypatch.setattr(server, "ENTERPRISE_AUTH", auth_svc)
     monkeypatch.setattr(server, "_workspaces", {})
     monkeypatch.setattr(SQLAlchemyConnector, "test_connection", lambda self: True)
 

@@ -170,6 +170,10 @@ class DatabaseStore:
         database: str,
         dialect: str = "mssql",
         schema_name: str = "",
+        *,
+        org_id: str | None = None,
+        registry_id: str | None = None,
+        canonical_db_id: str | None = None,
     ) -> dict:
         clean = self._validate_fields(label, host, port, username, password, database, dialect, schema_name=schema_name)
         connection_id = str(uuid4())
@@ -180,14 +184,17 @@ class DatabaseStore:
                 connection.execute(
                     """
                     INSERT INTO database_connections
-                    (id, user_id, label, host, port, username,
+                    (id, user_id, org_id, registry_id, canonical_db_id, label, host, port, username,
                      database_name, schema_name, password_enc, dialect,
                      target_fingerprint, created_at, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         connection_id,
                         user_id,
+                        org_id,
+                        registry_id,
+                        canonical_db_id,
                         clean["label"],
                         clean["host"],
                         clean["port"],
@@ -206,7 +213,14 @@ class DatabaseStore:
                 "A database connection with this label already exists."
             ) from exc
 
-        return {"id": connection_id, "label": clean["label"], "target_fingerprint": clean["target_fingerprint"]}
+        return {
+            "id": connection_id,
+            "label": clean["label"],
+            "target_fingerprint": clean["target_fingerprint"],
+            "org_id": org_id,
+            "registry_id": registry_id,
+            "canonical_db_id": canonical_db_id,
+        }
 
     def update_connection(
         self,
@@ -222,6 +236,9 @@ class DatabaseStore:
         dialect: str,
         schema_name: str = "",
         auth_mode: str | None = None,
+        org_id: str | None = None,
+        registry_id: str | None = None,
+        canonical_db_id: str | None = None,
     ) -> dict:
         existing = self.get_credentials(user_id, connection_id)
         # Preserve stored password unless a replacement password is supplied or switching to Windows auth.
@@ -240,6 +257,9 @@ class DatabaseStore:
             existing["dialect"], existing["host"], existing["port"], existing["database"], existing.get("schema_name", "")
         )
         target_changed = clean["target_fingerprint"] != old_fp
+        resolved_org_id = org_id if org_id is not None else existing.get("org_id")
+        resolved_registry_id = registry_id if registry_id is not None else existing.get("registry_id")
+        resolved_canonical_id = canonical_db_id if canonical_db_id is not None else existing.get("canonical_db_id")
         now = datetime.now().isoformat()
 
         try:
@@ -247,11 +267,15 @@ class DatabaseStore:
                 connection.execute(
                     """
                     UPDATE database_connections
-                    SET label = ?, host = ?, port = ?, username = ?, database_name = ?,
+                    SET org_id = ?, registry_id = ?, canonical_db_id = ?,
+                        label = ?, host = ?, port = ?, username = ?, database_name = ?,
                         schema_name = ?, password_enc = ?, dialect = ?, target_fingerprint = ?, updated_at = ?
                     WHERE id = ? AND user_id = ?
                     """,
                     (
+                        resolved_org_id,
+                        resolved_registry_id,
+                        resolved_canonical_id,
                         clean["label"],
                         clean["host"],
                         clean["port"],
@@ -340,6 +364,9 @@ class DatabaseStore:
         )
         return {
             "id": row["id"],
+            "org_id": row["org_id"] if "org_id" in keys else None,
+            "registry_id": row["registry_id"] if "registry_id" in keys else None,
+            "canonical_db_id": row["canonical_db_id"] if "canonical_db_id" in keys else None,
             "label": row["label"],
             "host": row["host"],
             "port": row["port"],

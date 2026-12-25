@@ -96,21 +96,32 @@ def retrieve_for_datasource(
     db_schema: dict | None = None,
     conversation: list[dict] | None = None,
     max_chars: int = MAX_SQL_KNOWLEDGE_CHARS,
+    org_id: str | None = None,
+    canonical_db_id: str | None = None,
 ) -> dict[str, Any] | None:
     """Selectively retrieve bounded, verified knowledge for ONE authenticated (user_id, datasource_id).
 
-    Returns None immediately with zero extra work when no active knowledge exists.
+    Combines approved organization-wide knowledge (when org_id & canonical_db_id match)
+    with the employee's private datasource knowledge. Returns None with zero extra work
+    when neither exists.
     """
-    active = store.get_active_knowledge(user_id, datasource_id)
-    if not active or active.get("source_count", 0) == 0:
-        return None
-
-    # Enforce schema drift & target change checks (with structural auto-reconciliation)
+    eff_org = org_id or (db_schema.get("_org_id") if isinstance(db_schema, dict) else None)
+    eff_canon = canonical_db_id or (db_schema.get("_canonical_db_id") if isinstance(db_schema, dict) else None)
     schema_fp = compute_schema_fingerprint(db_schema)
-    if schema_fp and store.check_and_mark_schema_drift(user_id, datasource_id, schema_fp, db_schema=db_schema):
-        return None
-    active = store.get_active_knowledge(user_id, datasource_id)
-    if not active or active.get("stale"):
+
+    # Enforce schema drift & target change checks for private knowledge first
+    private_active = store.get_active_knowledge(user_id, datasource_id)
+    if private_active and schema_fp:
+        store.check_and_mark_schema_drift(user_id, datasource_id, schema_fp, db_schema=db_schema)
+
+    active = store.get_effective_knowledge(
+        user_id,
+        datasource_id,
+        org_id=eff_org,
+        canonical_db_id=eff_canon,
+        schema_fp=schema_fp,
+    )
+    if not active or active.get("source_count", 0) == 0 or active.get("stale"):
         return None
 
     # Build question + recent follow-up token set
@@ -125,7 +136,8 @@ def retrieve_for_datasource(
     q_tokens = _tokenize(ctx_text)
     q_hash = hashlib.sha256(" ".join(sorted(q_tokens)).encode("utf-8")).hexdigest()[:16]
 
-    cache_key = (int(user_id), str(datasource_id), schema_fp, int(active["knowledge_version"]), q_hash)
+    scope_tag = f"{eff_org or ''}:{eff_canon or ''}:{schema_fp}"
+    cache_key = (int(user_id), str(datasource_id), scope_tag, int(active["knowledge_version"]), q_hash)
     with _cache_lock:
         if cache_key in _cache:
             return copy.deepcopy(_cache[cache_key])
@@ -254,7 +266,11 @@ def retrieve_for_connected_datasources(
         return None, []
     try:
         ds_ids = list(sql_databases.keys())
-        if not store.has_active_knowledge(int(user_id), ds_ids):
+        has_any_org = any(
+            isinstance(db_s, dict) and db_s.get("_org_id") and db_s.get("_canonical_db_id")
+            for db_s in sql_databases.values()
+        )
+        if not has_any_org and not store.has_active_knowledge(int(user_id), ds_ids):
             return None, []
         scoped: dict[str, dict[str, Any]] = {}
         for ds_id, db_schema in sql_databases.items():

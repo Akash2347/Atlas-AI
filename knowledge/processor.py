@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import json
 import logging
 import re
 import time
@@ -1109,6 +1110,10 @@ def verify_documented_relationships(
 # Strict Validate-Before-Store Upload & Replacement Pipeline
 # ----------------------------------------------------------------------
 
+DOCUMENT_EXTRACTION_VERSION = "v1.0"
+DOCUMENT_ENRICHMENT_VERSION = "v1.0"
+
+
 def process_document_upload(
     store: KnowledgeStore,
     *,
@@ -1123,6 +1128,8 @@ def process_document_upload(
     connector: Any = None,
     replace_document_id: str | None = None,
     content_type: str | None = None,
+    org_id: str | None = None,
+    canonical_db_id: str | None = None,
 ) -> dict[str, Any]:
     """Validate & match in memory BEFORE persisting anything.
 
@@ -1174,73 +1181,129 @@ def process_document_upload(
                 "duration_ms": round((time.perf_counter() - started) * 1000, 2),
             }
 
-    # 3. Extract & validate database relevance IN MEMORY before writing any file or DB record!
-    extracted = extract_structured_knowledge(parsed, db_schema)
-    match = validate_document_against_schema(
-        parsed, extracted, db_schema, database_name=database_name, schema_name=schema_name,
-    )
-    match_status = match["match_status"]
-
-    # 4. STRICT REJECTION: MISMATCHED or UNVERIFIABLE -> zero files stored, zero DB records created!
-    if match_status in {"MISMATCHED", "UNVERIFIABLE"}:
-        outcome = "rejected_mismatched" if match_status == "MISMATCHED" else "rejected_unverifiable"
-        store.record_audit(
-            user_id,
-            "document_rejected",
-            outcome,
-            datasource_id=datasource_id,
-            document_id="",
-            details={
-                "filename": parsed["original_filename"],
-                "match_status": match_status,
-                "score": match["score"],
-                "matched_tables": match["signals"].get("matched_table_count", 0),
-                "total_live_tables": match["signals"].get("total_live_tables", 0),
-                "reason": REJECTED_DOC_MESSAGE,
-                "replace_attempt": bool(replace_document_id),
-            },
+    # 2b. Check for reusable verified extraction within the SAME org + physical DB by content hash
+    #     and processing versions (NEVER by filename, NEVER across organizations).
+    reusable = (
+        store.find_reusable_validated_extraction(
+            org_id=org_id,
+            canonical_db_id=canonical_db_id,
+            file_hash=parsed["file_hash"],
+            schema_fingerprint=schema_fp,
+            extraction_version=DOCUMENT_EXTRACTION_VERSION,
+            enrichment_version=DOCUMENT_ENRICHMENT_VERSION,
         )
-        return {
-            "document": None,
-            "rejected": True,
-            "match_status": match_status,
-            "match": {
-                "match_status": match_status,
-                "score": match["score"],
-                "coverage": match["coverage"],
-                "reason": REJECTED_DOC_MESSAGE,
-            },
-            "error": REJECTED_DOC_MESSAGE,
-            "previous_version_preserved": bool(replace_document_id),
-            "active_knowledge": store.datasource_knowledge_summary(user_id, datasource_id),
-            "duration_ms": round((time.perf_counter() - started) * 1000, 2),
-        }
-
-    # 5. For PARTIALLY_MATCHED, restrict extracted knowledge strictly to live schema elements
-    #    and DO NOT auto-activate (require explicit user confirmation).
-    activate_immediately = match_status == "MATCHED"
-    effective_extracted = extracted if activate_immediately else _filter_extracted_to_live_schema(extracted, db_schema)
-    verified_rels = verify_documented_relationships(
-        effective_extracted.get("documented_relationships") or [], db_schema, connector=connector
+        if org_id and canonical_db_id
+        else None
     )
-    if not activate_immediately:
-        verified_rels = [r for r in verified_rels if r.get("verification_status") != "Conflict"]
+    reused_enrichment = reusable is not None
+    extraction_invocations = 0
 
-    summary = {
-        "tables": len(effective_extracted.get("tables") or {}),
-        "columns": len(effective_extracted.get("columns") or {}),
-        "relationships": len(verified_rels),
-        "verified_relationships": sum(1 for r in verified_rels if r.get("verification_status") == "Verified"),
-        "relationship_conflicts": sum(1 for r in verified_rels if r.get("verification_status") == "Conflict"),
-        "business_terms": len(effective_extracted.get("business_terms") or {}),
-        "calculations": len(effective_extracted.get("calculations") or {}),
-        "business_rules": len(effective_extracted.get("business_rules") or {}),
-        "date_semantics": len(effective_extracted.get("date_semantics") or {}),
-        "units_currency": len(effective_extracted.get("units_currency") or {}),
-        "status_meanings": len(effective_extracted.get("status_meanings") or {}),
-        "data_quality_notes": len(effective_extracted.get("data_quality_notes") or {}),
-        "injection_warnings": parsed.get("injection_warnings") or [],
-    }
+    if reusable is not None:
+        LOG.info(
+            "document_enrichment_event %s",
+            json.dumps({
+                "event": "DOCUMENT_ENRICHMENT_REUSED",
+                "org_id": org_id,
+                "user_id": int(user_id),
+                "datasource_id": str(datasource_id),
+                "canonical_db_id": canonical_db_id,
+                "file_hash_prefix": parsed["file_hash"][:16],
+                "schema_fingerprint": schema_fp,
+                "extraction_version": DOCUMENT_EXTRACTION_VERSION,
+                "enrichment_version": DOCUMENT_ENRICHMENT_VERSION,
+                "source_document_id": reusable["source_document_id"],
+            }, sort_keys=True),
+        )
+        match_status = reusable["match_status"]
+        match = reusable["match_report"] or {
+            "match_status": match_status,
+            "score": reusable["match_score"],
+            "reused_from_content_hash": True,
+        }
+        activate_immediately = match_status == "MATCHED"
+        effective_extracted = reusable["extracted"]
+        verified_rels = reusable["relationships"]
+        summary = {
+            **(reusable["summary"] or {}),
+            "extraction_version": DOCUMENT_EXTRACTION_VERSION,
+            "enrichment_version": DOCUMENT_ENRICHMENT_VERSION,
+            "reused_enrichment": True,
+            "injection_warnings": parsed.get("injection_warnings") or [],
+        }
+    else:
+        # 3. Extract & validate database relevance IN MEMORY before writing any file or DB record!
+        extraction_invocations = 1
+        extracted = extract_structured_knowledge(parsed, db_schema)
+        match = validate_document_against_schema(
+            parsed, extracted, db_schema, database_name=database_name, schema_name=schema_name,
+        )
+        match_status = match["match_status"]
+
+        # 4. STRICT REJECTION: MISMATCHED or UNVERIFIABLE -> zero files stored, zero DB records created!
+        if match_status in {"MISMATCHED", "UNVERIFIABLE"}:
+            outcome = "rejected_mismatched" if match_status == "MISMATCHED" else "rejected_unverifiable"
+            store.record_audit(
+                user_id,
+                "document_rejected",
+                outcome,
+                datasource_id=datasource_id,
+                document_id="",
+                details={
+                    "filename": parsed["original_filename"],
+                    "match_status": match_status,
+                    "score": match["score"],
+                    "matched_tables": match["signals"].get("matched_table_count", 0),
+                    "total_live_tables": match["signals"].get("total_live_tables", 0),
+                    "reason": REJECTED_DOC_MESSAGE,
+                    "replace_attempt": bool(replace_document_id),
+                },
+            )
+            return {
+                "document": None,
+                "rejected": True,
+                "match_status": match_status,
+                "match": {
+                    "match_status": match_status,
+                    "score": match["score"],
+                    "coverage": match["coverage"],
+                    "reason": REJECTED_DOC_MESSAGE,
+                },
+                "error": REJECTED_DOC_MESSAGE,
+                "previous_version_preserved": bool(replace_document_id),
+                "active_knowledge": store.datasource_knowledge_summary(user_id, datasource_id),
+                "reused_enrichment": False,
+                "extraction_invocations": extraction_invocations,
+                "duration_ms": round((time.perf_counter() - started) * 1000, 2),
+            }
+
+        # 5. For PARTIALLY_MATCHED, restrict extracted knowledge strictly to live schema elements
+        #    and DO NOT auto-activate (require explicit user confirmation).
+        activate_immediately = match_status == "MATCHED"
+        effective_extracted = extracted if activate_immediately else _filter_extracted_to_live_schema(extracted, db_schema)
+        verified_rels = verify_documented_relationships(
+            effective_extracted.get("documented_relationships") or [], db_schema, connector=connector
+        )
+        if not activate_immediately:
+            verified_rels = [r for r in verified_rels if r.get("verification_status") != "Conflict"]
+
+        summary = {
+            "tables": len(effective_extracted.get("tables") or {}),
+            "columns": len(effective_extracted.get("columns") or {}),
+            "relationships": len(verified_rels),
+            "verified_relationships": sum(1 for r in verified_rels if r.get("verification_status") == "Verified"),
+            "relationship_conflicts": sum(1 for r in verified_rels if r.get("verification_status") == "Conflict"),
+            "business_terms": len(effective_extracted.get("business_terms") or {}),
+            "calculations": len(effective_extracted.get("calculations") or {}),
+            "business_rules": len(effective_extracted.get("business_rules") or {}),
+            "date_semantics": len(effective_extracted.get("date_semantics") or {}),
+            "units_currency": len(effective_extracted.get("units_currency") or {}),
+            "status_meanings": len(effective_extracted.get("status_meanings") or {}),
+            "data_quality_notes": len(effective_extracted.get("data_quality_notes") or {}),
+            "extraction_version": DOCUMENT_EXTRACTION_VERSION,
+            "enrichment_version": DOCUMENT_ENRICHMENT_VERSION,
+            "reused_enrichment": False,
+            "injection_warnings": parsed.get("injection_warnings") or [],
+        }
 
     # 6. Persist encrypted file & transactionally store version (rollback file on any DB error)
     stored_name = store.store_encrypted_file(user_id, datasource_id, raw_bytes)
@@ -1263,6 +1326,8 @@ def process_document_upload(
             summary=summary,
             activate_immediately=activate_immediately,
             replace_document_id=replace_document_id,
+            org_id=org_id,
+            canonical_db_id=canonical_db_id,
         )
     except Exception:
         store.delete_encrypted_file(user_id, datasource_id, stored_name)
@@ -1295,5 +1360,7 @@ def process_document_upload(
         "awaiting_confirmation": not activate_immediately,
         "active_knowledge": store.datasource_knowledge_summary(user_id, datasource_id),
         "conflicts": (active.get("conflicts") or []) if active else [],
+        "reused_enrichment": reused_enrichment,
+        "extraction_invocations": extraction_invocations,
         "duration_ms": round((time.perf_counter() - started) * 1000, 2),
     }

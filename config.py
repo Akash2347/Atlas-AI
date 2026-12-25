@@ -98,6 +98,32 @@ ATLAS_INFERENCE_TRANSPORT = os.getenv("ATLAS_INFERENCE_TRANSPORT", "").strip().l
 ATLAS_INFERENCE_URL = os.getenv("ATLAS_INFERENCE_URL", "http://127.0.0.1:8790").strip().rstrip("/")
 ATLAS_INFERENCE_TOKEN = os.getenv("ATLAS_INFERENCE_TOKEN", "").strip()
 APP_SECRET_KEY = os.getenv("APP_SECRET_KEY", "")
+
+
+def parse_admin_emails(raw: str | None = None) -> frozenset[str]:
+    """Parse comma-separated ATLAS_ADMIN_EMAILS into normalized lowercase emails."""
+    source = os.getenv("ATLAS_ADMIN_EMAILS", "") if raw is None else raw
+    return frozenset(
+        item.strip().lower()
+        for item in str(source or "").split(",")
+        if item.strip()
+    )
+
+
+def get_admin_emails() -> frozenset[str]:
+    """Return currently configured bootstrap Organization Admin emails from environment."""
+    return parse_admin_emails()
+
+
+def is_bootstrap_admin_email(email: str | None) -> bool:
+    """Return True if the normalized registered email matches ATLAS_ADMIN_EMAILS."""
+    normalized = (email or "").strip().lower()
+    if not normalized:
+        return False
+    return normalized in get_admin_emails()
+
+
+ATLAS_ADMIN_EMAILS = parse_admin_emails()
 ACTIVE_SQL_SOURCE_TYPES = frozenset({"mssql", "mysql"})
 ACTIVE_SPREADSHEET_EXTENSIONS = frozenset({".xlsx", ".xls", ".csv"})
 
@@ -138,6 +164,24 @@ ATLAS_DASHBOARD_PROFILE_TTL_SECONDS = max(30, int(os.getenv("ATLAS_DASHBOARD_PRO
 ATLAS_DASHBOARD_PROFILE_MAX_TABLES = max(1, min(30, int(os.getenv("ATLAS_DASHBOARD_PROFILE_MAX_TABLES", "8"))))
 ATLAS_DASHBOARD_PROFILE_MAX_COLUMNS_PER_TABLE = max(2, min(60, int(os.getenv("ATLAS_DASHBOARD_PROFILE_MAX_COLUMNS_PER_TABLE", "20"))))
 ATLAS_DASHBOARD_PROFILE_TOP_K = max(3, min(25, int(os.getenv("ATLAS_DASHBOARD_PROFILE_TOP_K", "10"))))
+
+# Enterprise Schema Intelligence, Reuse & RBAC/ABAC Configuration
+from security.security_config import load_security_config as _load_security_config
+
+SECURITY_CONFIG = _load_security_config()
+ATLAS_SECURITY_PROFILE = SECURITY_CONFIG.profile
+ATLAS_ENFORCE_DB_REGISTRY = SECURITY_CONFIG.enforce_db_registry
+ATLAS_ALLOW_PRIVATE_DB_ENDPOINTS = SECURITY_CONFIG.allow_private_db_endpoints
+ATLAS_APPROVED_PRIVATE_NETWORKS = SECURITY_CONFIG.approved_private_networks
+ATLAS_APPROVED_PRIVATE_HOSTS = SECURITY_CONFIG.approved_private_hosts
+ATLAS_REQUIRE_RLS_CONTEXT = SECURITY_CONFIG.require_rls_context
+ATLAS_SCHEMA_BUILDER_VERSION = os.getenv("ATLAS_SCHEMA_BUILDER_VERSION", "2.0.0").strip() or "2.0.0"
+ATLAS_SCHEMA_BUILDER_CONCURRENCY = max(1, min(16, int(os.getenv("ATLAS_SCHEMA_BUILDER_CONCURRENCY", "4"))))
+ATLAS_SCHEMA_MODEL_CONCURRENCY = max(1, min(8, int(os.getenv("ATLAS_SCHEMA_MODEL_CONCURRENCY", "2"))))
+ATLAS_SCHEMA_TABLE_TIMEOUT_SECONDS = max(5.0, float(os.getenv("ATLAS_SCHEMA_TABLE_TIMEOUT_SECONDS", "45")))
+ATLAS_SCHEMA_TABLE_MAX_RETRIES = max(0, min(5, int(os.getenv("ATLAS_SCHEMA_TABLE_MAX_RETRIES", "2"))))
+ATLAS_SCHEMA_BUILD_LEASE_SECONDS = max(15.0, float(os.getenv("ATLAS_SCHEMA_BUILD_LEASE_SECONDS", "120")))
+ATLAS_SCHEMA_REUSE_ENABLED = os.getenv("ATLAS_SCHEMA_REUSE_ENABLED", "true").strip().lower() in {"1", "true", "yes"}
 ATLAS_DASHBOARD_INSPECTION_ROW_LIMIT = max(1, min(50, int(os.getenv("ATLAS_DASHBOARD_INSPECTION_ROW_LIMIT", "20"))))
 ATLAS_DASHBOARD_WIDGET_TIMEOUT_SECONDS = max(5.0, float(os.getenv("ATLAS_DASHBOARD_WIDGET_TIMEOUT_SECONDS", "60")))
 ATLAS_DASHBOARD_MAX_CONCURRENCY = max(1, min(6, int(os.getenv("ATLAS_DASHBOARD_MAX_CONCURRENCY", "3"))))

@@ -6,6 +6,7 @@ from logging.config import fileConfig
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
+import os
 import config as atlas_config  # noqa: F401 - loads .env
 from db.engine import resolve_database_url
 from db.models import METADATA
@@ -21,6 +22,10 @@ def _get_url() -> str:
     override = alembic_cfg.get_main_option("sqlalchemy.url")
     if override and not override.startswith("driver://"):
         return override
+    # Prefer dedicated migration role URL (atlas_migrator) when configured
+    mig_url = (os.getenv("ALEMBIC_DATABASE_URL") or os.getenv("MIGRATION_DATABASE_URL") or "").strip()
+    if mig_url:
+        return resolve_database_url(mig_url)
     return resolve_database_url()
 
 

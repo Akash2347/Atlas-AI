@@ -5,6 +5,7 @@ import asyncio
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+import hashlib
 import json
 import logging
 import os
@@ -65,7 +66,12 @@ from connectors.connection_diagnostics import diagnose_connection_failure
 from connectors.database_store import DatabaseStore
 from connectors.excel_connector import ExcelConnector
 from connectors.sqlalchemy_connector import database_type_options
-from db.engine import check_database_connectivity, dispose_all_engines
+from db.engine import (
+    check_database_connectivity,
+    db_rls_context,
+    dispose_all_engines,
+)
+from security.security_config import load_security_config
 from email_service.account_store import EmailAccountStore
 from email_service.dashboard_pdf import _format_active_filters, build_dashboard_pdf
 from email_service.drafter import generate_draft
@@ -94,6 +100,12 @@ from web_api.error_handling import (
 )
 from web_api.formatters import format_answer, public_dashboard, public_result, public_schema
 from web_api.currency import converted_rows, presentation_context
+from security.enterprise_auth import (
+    AdminAuthorizationError,
+    DatabaseAuthorizationError,
+    EnterpriseAuthService,
+)
+from metadata.schema_catalog import EnterpriseSchemaService
 
 BASE = Path(__file__).resolve().parents[1]
 # Preserve the same on-disk account, chat and connection schema as the old app.
@@ -105,6 +117,16 @@ DASHBOARDS = DashboardStore(DB_PATH)
 from agent.dashboard.intelligence import DashboardIntelligenceService
 DASHBOARD_INTELLIGENCE = DashboardIntelligenceService(DASHBOARDS)
 KNOWLEDGE = KnowledgeStore(DB_PATH)
+ENTERPRISE_AUTH = EnterpriseAuthService(DB_PATH)
+try:
+    ENTERPRISE_AUTH.ensure_default_organization(backfill_orphans=True)
+except Exception as _boot_exc:
+    logging.getLogger("atlas.pipeline").warning("default_org_bootstrap_skipped error=%s", type(_boot_exc).__name__)
+try:
+    ENTERPRISE_AUTH.sync_bootstrap_admin_emails()
+except Exception as _adm_boot_exc:
+    logging.getLogger("atlas.pipeline").warning("admin_email_bootstrap_sync_skipped error=%s", type(_adm_boot_exc).__name__)
+SCHEMA_CATALOG = EnterpriseSchemaService(db_path=DB_PATH)
 RESULTS = ResultStore()
 
 
@@ -139,6 +161,14 @@ ALLOWED_ORIGINS = _EXTRA_ORIGINS if COOKIE_SECURE else (DEV_ORIGINS | _EXTRA_ORI
 
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
+    sec_cfg = load_security_config()
+    logging.getLogger("atlas.pipeline").info(
+        "security_startup_check status=ok profile=%s enforce_registry=%s allow_private_endpoints=%s require_rls=%s",
+        sec_cfg.profile,
+        sec_cfg.enforce_db_registry,
+        sec_cfg.allow_private_db_endpoints,
+        sec_cfg.require_rls_context,
+    )
     try:
         db_info = check_database_connectivity()
         logging.getLogger("atlas.pipeline").info(
@@ -168,9 +198,11 @@ async def _lifespan(_app: FastAPI):
             )
     from web_api.currency import RATES as _FX_RATES
     _FX_RATES.start_auto_refresh()
+    EVENT_BROKER.start_pg_listener()
     try:
         yield
     finally:
+        EVENT_BROKER.stop_pg_listener()
         _FX_RATES.stop_auto_refresh()
         shutdown_rust_inference()
         dispose_all_engines()
@@ -351,6 +383,190 @@ _session_cache: dict[str, tuple[float, dict]] = {}
 _session_cache_lock = threading.Lock()
 
 
+class _RealtimeEventBroker:
+    """Thread-safe pub/sub broker for real-time SSE presence and revocation events.
+
+    Supports multi-worker PostgreSQL deployments via built-in LISTEN/NOTIFY on channel
+    `atlas_realtime_events` (zero extra dependencies; seamless local-only mode on SQLite).
+    """
+
+    _PG_CHANNEL = "atlas_realtime_events"
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._presence_subs: dict[str, set[tuple[asyncio.AbstractEventLoop, asyncio.Queue]]] = {}
+        self._user_subs: dict[int, set[tuple[asyncio.AbstractEventLoop, asyncio.Queue]]] = {}
+        self._origin_id = f"{os.getpid()}-{uuid4().hex[:8]}"
+        self._pg_stop = threading.Event()
+        self._pg_thread: threading.Thread | None = None
+
+    def start_pg_listener(self) -> None:
+        from db.engine import is_postgres, resolve_database_url
+
+        if not is_postgres(DB_PATH):
+            return
+        with self._lock:
+            if self._pg_thread is not None and self._pg_thread.is_alive():
+                return
+            self._pg_stop.clear()
+            db_url = resolve_database_url(DB_PATH)
+            self._pg_thread = threading.Thread(
+                target=self._pg_listen_loop,
+                args=(db_url,),
+                name="atlas-pg-realtime-listener",
+                daemon=True,
+            )
+            self._pg_thread.start()
+
+    def stop_pg_listener(self) -> None:
+        self._pg_stop.set()
+        t = self._pg_thread
+        if t is not None and t.is_alive():
+            t.join(timeout=2.0)
+
+    def _pg_notify(self, envelope: dict[str, Any]) -> None:
+        from db.engine import connect as db_connect, is_postgres
+
+        if not is_postgres(DB_PATH):
+            return
+        raw = json.dumps({**envelope, "_origin": self._origin_id}, default=str, separators=(",", ":"))
+        if len(raw.encode("utf-8")) > 7500:
+            return
+        try:
+            with db_connect(DB_PATH) as conn:
+                conn.execute("SELECT pg_notify(?, ?)", (self._PG_CHANNEL, raw))
+        except Exception:
+            pass
+
+    def _pg_listen_loop(self, db_url: str) -> None:
+        import psycopg
+
+        conn_str = db_url.replace("postgresql+psycopg://", "postgresql://", 1)
+        while not self._pg_stop.is_set():
+            try:
+                with psycopg.connect(conn_str, autocommit=True) as conn:
+                    conn.execute(f"LISTEN {self._PG_CHANNEL}")
+                    for note in conn.notifies(timeout=2.0):
+                        if self._pg_stop.is_set():
+                            break
+                        self._handle_remote_notification(note.payload)
+            except Exception:
+                if self._pg_stop.wait(2.0):
+                    break
+
+    def _handle_remote_notification(self, raw_payload: str) -> None:
+        try:
+            msg = json.loads(raw_payload)
+        except Exception:
+            return
+        if not isinstance(msg, dict) or msg.get("_origin") == self._origin_id:
+            return
+        kind = msg.get("kind")
+        if kind == "presence_changed":
+            self._deliver_presence_local(msg.get("user_id"), msg.get("org_id"))
+        elif kind == "user_event":
+            uid = msg.get("user_id")
+            ev_name = str(msg.get("event") or "")
+            payload = msg.get("payload") if isinstance(msg.get("payload"), dict) else {}
+            if uid is None or not ev_name:
+                return
+            if ev_name == "resource_revoked" and payload.get("resource_id"):
+                try:
+                    _disconnect_resource_for_employee(int(uid), str(payload["resource_id"]), cancel_jobs=True)
+                    _invalidate_employee_permission_caches(int(uid))
+                except Exception:
+                    pass
+            elif ev_name == "permissions_updated":
+                try:
+                    _invalidate_employee_permission_caches(int(uid))
+                except Exception:
+                    pass
+            self._deliver_user_event_local(int(uid), ev_name, payload)
+
+    def subscribe_presence(self, org_id: str) -> tuple[asyncio.AbstractEventLoop, asyncio.Queue]:
+        loop = asyncio.get_running_loop()
+        q: asyncio.Queue = asyncio.Queue(maxsize=64)
+        entry = (loop, q)
+        with self._lock:
+            self._presence_subs.setdefault(str(org_id or "org_default"), set()).add(entry)
+        return entry
+
+    def unsubscribe_presence(self, org_id: str, entry: tuple[asyncio.AbstractEventLoop, asyncio.Queue]) -> None:
+        with self._lock:
+            subs = self._presence_subs.get(str(org_id or "org_default"))
+            if subs:
+                subs.discard(entry)
+                if not subs:
+                    self._presence_subs.pop(str(org_id or "org_default"), None)
+
+    def _deliver_presence_local(self, user_id: int | None = None, org_id: str | None = None) -> None:
+        payload = {"user_id": int(user_id) if user_id is not None else None}
+        with self._lock:
+            targets = (
+                list(self._presence_subs.get(str(org_id), ()))
+                if org_id
+                else [sub for subs in self._presence_subs.values() for sub in subs]
+            )
+        for loop, q in targets:
+            if not loop.is_closed():
+                def _enqueue(queue=q, data=payload):
+                    try:
+                        queue.put_nowait(("presence_changed", data))
+                    except asyncio.QueueFull:
+                        pass
+                try:
+                    loop.call_soon_threadsafe(_enqueue)
+                except RuntimeError:
+                    pass
+
+    def notify_presence_change(self, user_id: int | None = None, org_id: str | None = None) -> None:
+        self._deliver_presence_local(user_id=user_id, org_id=org_id)
+        self._pg_notify({"kind": "presence_changed", "user_id": user_id, "org_id": org_id})
+
+    def subscribe_user(self, user_id: int) -> tuple[asyncio.AbstractEventLoop, asyncio.Queue]:
+        loop = asyncio.get_running_loop()
+        q: asyncio.Queue = asyncio.Queue(maxsize=64)
+        entry = (loop, q)
+        with self._lock:
+            self._user_subs.setdefault(int(user_id), set()).add(entry)
+        return entry
+
+    def unsubscribe_user(self, user_id: int, entry: tuple[asyncio.AbstractEventLoop, asyncio.Queue]) -> None:
+        with self._lock:
+            subs = self._user_subs.get(int(user_id))
+            if subs:
+                subs.discard(entry)
+                if not subs:
+                    self._user_subs.pop(int(user_id), None)
+
+    def _deliver_user_event_local(self, user_id: int, event_name: str, payload: dict[str, Any]) -> None:
+        with self._lock:
+            targets = list(self._user_subs.get(int(user_id), ()))
+        for loop, q in targets:
+            if not loop.is_closed():
+                def _enqueue(queue=q, ev=event_name, data=payload):
+                    try:
+                        queue.put_nowait((ev, data))
+                    except asyncio.QueueFull:
+                        pass
+                try:
+                    loop.call_soon_threadsafe(_enqueue)
+                except RuntimeError:
+                    pass
+
+    def publish_user_event(self, user_id: int, event_name: str, payload: dict[str, Any]) -> None:
+        self._deliver_user_event_local(user_id, event_name, payload)
+        self._pg_notify({
+            "kind": "user_event",
+            "user_id": int(user_id),
+            "event": event_name,
+            "payload": payload,
+        })
+
+
+EVENT_BROKER = _RealtimeEventBroker()
+
+
 def _invalidate_session_cache(token: str | None = None) -> None:
     with _session_cache_lock:
         if token is None:
@@ -359,7 +575,7 @@ def _invalidate_session_cache(token: str | None = None) -> None:
             _session_cache.pop(token, None)
 
 
-def _current_user(session: str | None = Cookie(None, alias=COOKIE)) -> dict:
+async def _current_user(session: str | None = Cookie(None, alias=COOKIE)):
     if not session:
         raise HTTPException(401, "Please sign in.")
     try:
@@ -368,27 +584,46 @@ def _current_user(session: str | None = Cookie(None, alias=COOKIE)) -> dict:
     except (BadSignature, SignatureExpired, KeyError, TypeError, ValueError):
         raise HTTPException(401, "Your session expired. Please sign in again.")
     now = time.monotonic()
+    user_dict = None
     with _session_cache_lock:
         cached = _session_cache.get(session)
         if cached is not None and cached[0] > now:
-            return dict(cached[1])
-    if USERS.is_session_revoked(session):
-        _invalidate_session_cache(session)
-        raise HTTPException(401, "Your session has been signed out. Please sign in again.")
-    # Look up current user; do not trust user data in the signed token.
-    with USERS._connect() as connection:
-        row = connection.execute("SELECT id,name,email,role FROM users WHERE id = ?", (identifier,)).fetchone()
-    if not row:
-        _invalidate_session_cache(session)
-        raise HTTPException(401, "Please sign in again.")
-    user_dict = dict(row)
-    with _session_cache_lock:
-        if len(_session_cache) > 1000:
-            expired = [k for k, (exp, _) in _session_cache.items() if exp <= now]
-            for k in expired:
-                _session_cache.pop(k, None)
-        _session_cache[session] = (now + _SESSION_CACHE_TTL_SECONDS, user_dict)
-    return dict(user_dict)
+            user_dict = dict(cached[1])
+    if user_dict is None:
+        if USERS.is_session_revoked(session):
+            _invalidate_session_cache(session)
+            raise HTTPException(401, "Your session has been signed out. Please sign in again.")
+        user_dict = USERS.validate_session(session, fallback_user_id=identifier)
+        if not user_dict:
+            _invalidate_session_cache(session)
+            raise HTTPException(401, "Please sign in again.")
+        with _session_cache_lock:
+            if len(_session_cache) > 1000:
+                expired = [k for k, (exp, _) in _session_cache.items() if exp <= now]
+                for k in expired:
+                    _session_cache.pop(k, None)
+            _session_cache[session] = (now + _SESSION_CACHE_TTL_SECONDS, user_dict)
+    from config import is_bootstrap_admin_email as _is_bootstrap_admin_email
+
+    is_platform_admin = bool(user_dict.get("is_platform_admin"))
+    is_org_admin = bool(user_dict.get("is_org_admin")) or _is_bootstrap_admin_email(user_dict.get("email"))
+    is_admin = bool(is_platform_admin or is_org_admin)
+    session_token_hash = hashlib.sha256(session.encode("utf-8")).hexdigest()
+    with db_rls_context(
+        org_id=user_dict.get("org_id"),
+        user_id=user_dict["id"],
+        is_admin=is_admin,
+        session_token_hash=session_token_hash,
+    ):
+        yield {
+            "id": user_dict["id"],
+            "name": user_dict["name"],
+            "email": user_dict["email"],
+            "role": user_dict["role"],
+            "is_platform_admin": is_platform_admin,
+            "is_org_admin": is_org_admin,
+            "is_admin": is_admin,
+        }
 
 
 def _set_session(response: Response, user: dict):
@@ -578,6 +813,10 @@ class Workspace:
     cached_schemas: dict[str, dict] = field(default_factory=dict)
     dirty_sources: set[str] = field(default_factory=set)
     source_agent_schemas: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # Content hashes and lazy sheet metadata for Excel/CSV files whose schema snapshot
+    # was reused without eagerly parsing DataFrames on upload.
+    file_hashes: dict[str, str] = field(default_factory=dict)
+    lazy_file_sheets: dict[str, list[str]] = field(default_factory=dict)
     # Separate lock: stopping and status checks must never wait for the running SQL/model worker.
     active_lock: threading.Lock = field(default_factory=threading.Lock)
     active_requests: dict[str, threading.Event] = field(default_factory=dict)
@@ -642,6 +881,9 @@ def _workspace_sources_unlocked(ws: Workspace) -> list[dict[str, Any]]:
     for sheet_key, frame in ws.sheets.items():
         fname = _sheet_file_name(sheet_key, frame)
         grouped_files.setdefault(fname, []).append(sheet_key)
+    for fname, sheet_names in ws.lazy_file_sheets.items():
+        if fname not in grouped_files:
+            grouped_files[fname] = [f"{fname}::{s}" for s in sheet_names]
     for fname, sheet_keys in grouped_files.items():
         sources.append({
             "id": _file_source_id(fname),
@@ -695,6 +937,15 @@ def _resolve_source_scope_unlocked(
                 "file",
                 {},
                 matched_sheets,
+            )
+        if target_name in ws.lazy_file_sheets:
+            return (
+                _file_source_id(target_name),
+                _file_display_label(target_name),
+                _file_source_kind(target_name),
+                "file",
+                {},
+                {},
             )
 
     # 3. Direct sheet key match (backward compatibility with sheet-level IDs)
@@ -1012,6 +1263,7 @@ def signup(data: SignUp, request: Request, response: Response):
     except AuthError as exc:
         raise HTTPException(400, str(exc))
     _set_session(response, user)
+    EVENT_BROKER.notify_presence_change(user_id=user["id"], org_id=user.get("org_id"))
     return {"user": user}
 
 
@@ -1032,14 +1284,15 @@ def login(data: Credentials, request: Request, response: Response):
         raise HTTPException(401, str(exc))
     _clear_rate_bucket("auth_login_acct", acct_key)
     _set_session(response, user)
+    EVENT_BROKER.notify_presence_change(user_id=user["id"], org_id=user.get("org_id"))
     return {"user": user}
 
 
 @app.post("/api/auth/logout")
 def logout(response: Response, session: str | None = Cookie(None, alias=COOKIE)):
+    uid = None
     if session:
         _invalidate_session_cache(session)
-        uid = None
         try:
             uid = int(SIGNER.loads(session, max_age=SESSION_AGE_SECONDS)["user_id"])
         except Exception:
@@ -1051,7 +1304,37 @@ def logout(response: Response, session: str | None = Cookie(None, alias=COOKIE))
         if uid is not None:
             evict_user_workspace(uid)
     response.delete_cookie(COOKIE, path="/")
+    if uid is not None:
+        EVENT_BROKER.notify_presence_change(user_id=uid)
     return {"ok": True}
+
+
+@app.get("/api/events/stream")
+async def user_events_stream(request: Request, user: dict = Depends(_current_user)):
+    """Authenticated per-user SSE stream for instant revocation and permission updates."""
+    uid = int(user["id"])
+
+    async def event_gen():
+        sub = EVENT_BROKER.subscribe_user(uid)
+        _, queue = sub
+        try:
+            yield f"event: connected\ndata: {json.dumps({'user_id': uid})}\n\n"
+            while True:
+                if await request.is_disconnected():
+                    break
+                try:
+                    ev_name, payload = await asyncio.wait_for(queue.get(), timeout=20.0)
+                    yield f"event: {ev_name}\ndata: {json.dumps(payload, default=str)}\n\n"
+                except asyncio.TimeoutError:
+                    yield "event: heartbeat\ndata: {}\n\n"
+        finally:
+            EVENT_BROKER.unsubscribe_user(uid, sub)
+
+    return StreamingResponse(
+        event_gen(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+    )
 
 
 @app.get("/api/overview")
@@ -1347,10 +1630,36 @@ def databases(user: dict = Depends(_current_user)):
         active = set(ws.connectors)
     entries = []
     for row in DBS.list_connections(user["id"]):
-        _reconcile_knowledge_if_stale(user["id"], row["id"])
+        access_revoked = False
+        if row["id"] != "env":
+            try:
+                ENTERPRISE_AUTH.authorize_datasource_action(user["id"], row["id"], "connect_database")
+            except DatabaseAuthorizationError:
+                access_revoked = True
+                if row["id"] in active:
+                    with ws.state_lock:
+                        old_conn = ws.connectors.pop(row["id"], None)
+                        if old_conn is not None:
+                            try:
+                                from metadata.schema_inspector import invalidate_cached_sql_schema
+                                invalidate_cached_sql_schema(old_conn)
+                            except Exception:
+                                pass
+                            if hasattr(old_conn, "close"):
+                                try:
+                                    old_conn.close()
+                                except Exception:
+                                    pass
+                        ws.cached_schemas.pop(row["id"], None)
+                        ws.source_agent_schemas.pop(row["id"], None)
+                        ws.agent = None
+                    active.discard(row["id"])
+        if not access_revoked:
+            _reconcile_knowledge_if_stale(user["id"], row["id"])
         entries.append({
             **row,
-            "connected": row["id"] in active,
+            "connected": (not access_revoked) and (row["id"] in active),
+            "access_revoked": access_revoked,
             "knowledge": KNOWLEDGE.datasource_knowledge_summary(user["id"], row["id"]),
         })
     return entries
@@ -1359,6 +1668,17 @@ def databases(user: dict = Depends(_current_user)):
 @app.post("/api/databases/test")
 def database_test_new(payload: DatabaseTestInput, user: dict = Depends(_current_user)):
     _enforce_rate_limit("db_test", str(user["id"]), limit=20, window_seconds=60)
+    try:
+        ENTERPRISE_AUTH.authorize_connection_submission(
+            user["id"],
+            dialect=payload.dialect,
+            host=payload.host,
+            port=payload.port,
+            database_name=payload.database,
+            schema_name=payload.schema_name,
+        )
+    except DatabaseAuthorizationError as exc:
+        raise HTTPException(403, str(exc)) from exc
     connector = None
     try:
         connector = DBS.build_ephemeral_connector(
@@ -1391,6 +1711,17 @@ def database_test_new(payload: DatabaseTestInput, user: dict = Depends(_current_
 def database_test_existing(connection_id: str, payload: DatabaseTestInput, user: dict = Depends(_current_user)):
     _enforce_rate_limit("db_test", str(user["id"]), limit=20, window_seconds=60)
     _require_owned_connection(user["id"], connection_id)
+    try:
+        ENTERPRISE_AUTH.authorize_connection_submission(
+            user["id"],
+            dialect=payload.dialect,
+            host=payload.host,
+            port=payload.port,
+            database_name=payload.database,
+            schema_name=payload.schema_name,
+        )
+    except DatabaseAuthorizationError as exc:
+        raise HTTPException(403, str(exc)) from exc
     connector = None
     try:
         connector = DBS.build_ephemeral_connector(
@@ -1422,11 +1753,27 @@ def database_test_existing(connection_id: str, payload: DatabaseTestInput, user:
 
 @app.post("/api/databases")
 def database_add(payload: DatabaseInput, user: dict = Depends(_current_user)):
+    try:
+        decision = ENTERPRISE_AUTH.authorize_connection_submission(
+            user["id"],
+            dialect=payload.dialect,
+            host=payload.host,
+            port=payload.port,
+            database_name=payload.database,
+            schema_name=payload.schema_name,
+        )
+    except DatabaseAuthorizationError as exc:
+        raise HTTPException(403, str(exc)) from exc
     row = None
     try:
-        row = DBS.add_connection(user["id"], payload.label, payload.host, payload.port,
-                                 payload.username, payload.password, payload.database,
-                                 dialect=payload.dialect, schema_name=payload.schema_name)
+        row = DBS.add_connection(
+            user["id"], payload.label, payload.host, payload.port,
+            payload.username, payload.password, payload.database,
+            dialect=payload.dialect, schema_name=payload.schema_name,
+            org_id=decision.org_id,
+            registry_id=decision.registry_id,
+            canonical_db_id=decision.canonical_db_id,
+        )
         connector = DBS.build_connector(user["id"], row["id"])
         connector.test_connection()
     except AuthError as exc:
@@ -1458,6 +1805,18 @@ def database_update(connection_id: str, payload: DatabaseUpdateInput, user: dict
     if connection_id == "env":
         raise HTTPException(400, "The configured connection is managed in your .env file.")
     _require_owned_connection(user["id"], connection_id)
+    try:
+        ENTERPRISE_AUTH.authorize_datasource_action(user["id"], connection_id, "connect_database")
+        decision = ENTERPRISE_AUTH.authorize_connection_submission(
+            user["id"],
+            dialect=payload.dialect,
+            host=payload.host,
+            port=payload.port,
+            database_name=payload.database,
+            schema_name=payload.schema_name,
+        )
+    except DatabaseAuthorizationError as exc:
+        raise HTTPException(403, str(exc)) from exc
 
     tested_connector = None
     connected_ok = False
@@ -1512,6 +1871,9 @@ def database_update(connection_id: str, payload: DatabaseUpdateInput, user: dict
             dialect=payload.dialect,
             schema_name=payload.schema_name,
             auth_mode=payload.auth_mode,
+            org_id=decision.org_id,
+            registry_id=decision.registry_id,
+            canonical_db_id=decision.canonical_db_id,
         )
     except AuthError as exc:
         if tested_connector is not None and hasattr(tested_connector, "close"):
@@ -1553,6 +1915,11 @@ def database_update(connection_id: str, payload: DatabaseUpdateInput, user: dict
 
 @app.post("/api/databases/{connection_id}/connect")
 def database_connect(connection_id: str, user: dict = Depends(_current_user)):
+    try:
+        _require_owned_connection(user["id"], connection_id)
+        ENTERPRISE_AUTH.authorize_datasource_action(user["id"], connection_id, "connect_database")
+    except DatabaseAuthorizationError as exc:
+        raise HTTPException(403, str(exc)) from exc
     try:
         connector = DBS.build_connector(user["id"], connection_id)
         connector.test_connection()
@@ -1596,6 +1963,8 @@ def database_delete(connection_id: str, user: dict = Depends(_current_user)):
     _require_owned_connection(user["id"], connection_id)
     DBS.delete_connection(user["id"], connection_id)
     KNOWLEDGE.delete_all_for_datasource(user["id"], connection_id)
+    # Delete ONLY this employee's schema instance; shared immutable snapshots are never affected.
+    SCHEMA_CATALOG.instances.delete_employee_instances(user["id"], datasource_id=connection_id)
     ws = workspace(user["id"])
     with ws.state_lock:
         old_connector = ws.connectors.pop(connection_id, None)
@@ -1645,6 +2014,10 @@ def _reconcile_knowledge_if_stale(user_id: int, connection_id: str) -> None:
 @app.get("/api/databases/{connection_id}/knowledge")
 def database_knowledge_overview(connection_id: str, user: dict = Depends(_current_user)):
     creds = _require_owned_connection(user["id"], connection_id)
+    try:
+        ENTERPRISE_AUTH.authorize_datasource_action(user["id"], connection_id, "read_schema")
+    except DatabaseAuthorizationError as exc:
+        raise HTTPException(403, str(exc)) from exc
     _reconcile_knowledge_if_stale(user["id"], connection_id)
     active = KNOWLEDGE.get_active_knowledge(user["id"], connection_id)
     return {
@@ -1712,6 +2085,10 @@ async def database_knowledge_upload(
         raise HTTPException(413, f"Document exceeds the {limit_mb} MB upload limit.")
 
     def _run_upload():
+        try:
+            doc_auth = ENTERPRISE_AUTH.authorize_datasource_action(user["id"], connection_id, "read_schema")
+        except DatabaseAuthorizationError as exc:
+            raise HTTPException(403, str(exc)) from exc
         creds, db_schema, connector = _resolve_live_schema(user["id"], connection_id)
         return process_document_upload(
             KNOWLEDGE,
@@ -1725,6 +2102,8 @@ async def database_knowledge_upload(
             target_fingerprint=creds.get("target_fingerprint", ""),
             connector=connector,
             content_type=file.content_type,
+            org_id=doc_auth.org_id,
+            canonical_db_id=doc_auth.canonical_db_id,
         )
 
     try:
@@ -1762,6 +2141,10 @@ async def database_knowledge_replace(
         raise HTTPException(413, f"Document exceeds the {limit_mb} MB upload limit.")
 
     def _run_replace():
+        try:
+            doc_auth = ENTERPRISE_AUTH.authorize_datasource_action(user["id"], connection_id, "read_schema")
+        except DatabaseAuthorizationError as exc:
+            raise HTTPException(403, str(exc)) from exc
         creds, db_schema, connector = _resolve_live_schema(user["id"], connection_id)
         return process_document_upload(
             KNOWLEDGE,
@@ -1776,6 +2159,8 @@ async def database_knowledge_replace(
             connector=connector,
             replace_document_id=document_id,
             content_type=file.content_type,
+            org_id=doc_auth.org_id,
+            canonical_db_id=doc_auth.canonical_db_id,
         )
 
     try:
@@ -1901,6 +2286,538 @@ def security_audit_logs(limit: int = Query(default=50, ge=1, le=200), user: dict
     return {"events": KNOWLEDGE.list_audit_logs(user["id"], limit=limit)}
 
 
+# -----------------------------------------------------------------------------
+# Enterprise Identity, Database Registry, Schema Overlay & Query History APIs
+# -----------------------------------------------------------------------------
+
+class OrganizationInput(BaseModel):
+    name: str
+    slug: str
+    enforce_registry: bool = True
+    settings: dict[str, Any] = Field(default_factory=dict)
+
+
+class DepartmentInput(BaseModel):
+    name: str
+    description: str = ""
+
+
+class TierInput(BaseModel):
+    name: str
+    rank: int
+    description: str = ""
+
+
+class EmployeeProfileInput(BaseModel):
+    org_id: str | None = None
+    department_id: str | None = None
+    tier_id: str | None = None
+    role: str | None = None
+    is_org_admin: bool | None = None
+    is_platform_admin: bool | None = None
+    clear_revocation: bool = False
+
+
+class RegistryDatabaseInput(BaseModel):
+    org_id: str
+    name: str
+    classification: str = "internal"
+    dialect: str
+    host: str = ""
+    port: int = Field(default=0, ge=0, le=65535)
+    database_name: str
+    schema_name: str = ""
+    min_tier_rank: int | None = None
+    access_policy: dict[str, Any] = Field(default_factory=dict)
+
+
+class DatabaseGrantInput(BaseModel):
+    org_id: str
+    subject_type: Literal["user", "role", "department", "tier"]
+    subject_id: str
+    actions: list[str]
+    effect: Literal["allow", "deny"] = "allow"
+    restrictions: dict[str, Any] = Field(default_factory=dict)
+
+
+class SchemaOverlayInput(BaseModel):
+    table_descriptions: dict[str, str] | None = None
+    column_descriptions: dict[str, dict[str, str]] | None = None
+    notes: dict[str, str] | None = None
+
+
+@app.post("/api/admin/organizations")
+def admin_create_organization(payload: OrganizationInput, user: dict = Depends(_current_user)):
+    try:
+        ENTERPRISE_AUTH.require_admin(user["id"], "administer_platform")
+        return ENTERPRISE_AUTH.create_organization(
+            payload.name, payload.slug, enforce_registry=payload.enforce_registry, settings=payload.settings
+        )
+    except AdminAuthorizationError as exc:
+        raise HTTPException(403, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.post("/api/admin/organizations/{org_id}/departments")
+def admin_create_department(org_id: str, payload: DepartmentInput, user: dict = Depends(_current_user)):
+    try:
+        ENTERPRISE_AUTH.require_admin(user["id"], "manage_org_policies", org_id=org_id)
+        return ENTERPRISE_AUTH.create_department(org_id, payload.name, description=payload.description)
+    except AdminAuthorizationError as exc:
+        raise HTTPException(403, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.post("/api/admin/organizations/{org_id}/tiers")
+def admin_create_tier(org_id: str, payload: TierInput, user: dict = Depends(_current_user)):
+    try:
+        ENTERPRISE_AUTH.require_admin(user["id"], "manage_org_policies", org_id=org_id)
+        return ENTERPRISE_AUTH.create_tier(org_id, payload.name, payload.rank, description=payload.description)
+    except AdminAuthorizationError as exc:
+        raise HTTPException(403, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.put("/api/admin/employees/{target_user_id}/profile")
+def admin_assign_employee_profile(target_user_id: int, payload: EmployeeProfileInput, user: dict = Depends(_current_user)):
+    try:
+        action = "administer_platform" if payload.is_platform_admin is not None else "manage_org_policies"
+        ENTERPRISE_AUTH.require_admin(user["id"], action, org_id=payload.org_id)
+        return ENTERPRISE_AUTH.assign_employee_profile(
+            target_user_id,
+            org_id=payload.org_id,
+            department_id=payload.department_id,
+            tier_id=payload.tier_id,
+            role=payload.role,
+            is_org_admin=payload.is_org_admin,
+            is_platform_admin=payload.is_platform_admin,
+            clear_revocation=payload.clear_revocation,
+        )
+    except AdminAuthorizationError as exc:
+        raise HTTPException(403, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.post("/api/admin/employees/{target_user_id}/revoke")
+def admin_revoke_employee(target_user_id: int, user: dict = Depends(_current_user)):
+    target = ENTERPRISE_AUTH.get_employee_profile(target_user_id)
+    if not target:
+        raise HTTPException(404, "Employee not found.")
+    try:
+        ENTERPRISE_AUTH.require_admin(user["id"], "manage_org_policies", org_id=target.get("org_id"))
+        ENTERPRISE_AUTH.revoke_employee_access(target_user_id, actor_user_id=user["id"])
+        return {"ok": True}
+    except AdminAuthorizationError as exc:
+        raise HTTPException(403, str(exc)) from exc
+
+
+@app.post("/api/admin/registry/databases")
+def admin_register_database(payload: RegistryDatabaseInput, user: dict = Depends(_current_user)):
+    try:
+        return ENTERPRISE_AUTH.register_database(
+            org_id=payload.org_id,
+            name=payload.name,
+            classification=payload.classification,
+            dialect=payload.dialect,
+            host=payload.host,
+            port=payload.port,
+            database_name=payload.database_name,
+            schema_name=payload.schema_name,
+            min_tier_rank=payload.min_tier_rank,
+            access_policy=payload.access_policy,
+            registered_by_user_id=user["id"],
+            enforce_admin_check=True,
+        )
+    except AdminAuthorizationError as exc:
+        raise HTTPException(403, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.delete("/api/admin/registry/databases/{registry_id}")
+def admin_deactivate_database(registry_id: str, user: dict = Depends(_current_user)):
+    try:
+        ENTERPRISE_AUTH.deactivate_database(registry_id, actor_user_id=user["id"])
+        return {"ok": True}
+    except AdminAuthorizationError as exc:
+        raise HTTPException(403, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+@app.post("/api/admin/registry/databases/{registry_id}/grants")
+def admin_grant_database_access(registry_id: str, payload: DatabaseGrantInput, user: dict = Depends(_current_user)):
+    try:
+        return ENTERPRISE_AUTH.grant_database_access(
+            org_id=payload.org_id,
+            registry_id=registry_id,
+            subject_type=payload.subject_type,
+            subject_id=payload.subject_id,
+            actions=payload.actions,
+            effect=payload.effect,
+            restrictions=payload.restrictions,
+            granted_by_user_id=user["id"],
+            enforce_admin_check=True,
+        )
+    except AdminAuthorizationError as exc:
+        raise HTTPException(403, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.delete("/api/admin/registry/grants/{grant_id}")
+def admin_revoke_database_grant(grant_id: str, user: dict = Depends(_current_user)):
+    try:
+        ENTERPRISE_AUTH.revoke_grant(grant_id, actor_user_id=user["id"])
+        return {"ok": True}
+    except AdminAuthorizationError as exc:
+        raise HTTPException(403, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+# -----------------------------------------------------------------------------
+# Admin Panel: Employee Search, Resource Inventory, Permissions, Usage & Audit
+# (Routes extracted into web_api/routes/admin.py)
+# -----------------------------------------------------------------------------
+
+from web_api.routes.admin import ResourcePermissionUpdateInput, ResourceRevokeInput, create_admin_router  # noqa: E402
+
+
+def _invalidate_employee_permission_caches(target_user_id: int) -> None:
+    """Purge cached authorization, schema projections, and dashboard filter results for an employee."""
+    uid = int(target_user_id)
+    # 1. Evict session cache entries for this user
+    with _session_cache_lock:
+        stale_tokens = [tok for tok, (_, udict) in _session_cache.items() if int(udict.get("id", -1)) == uid]
+        for tok in stale_tokens:
+            _session_cache.pop(tok, None)
+    # 2. Clear cached schema projections & agent state in active workspace (without touching other users)
+    with _workspaces_lock:
+        ws = _workspaces.get(uid)
+    if ws is not None:
+        with ws.state_lock:
+            ws.cached_schemas.clear()
+            ws.source_agent_schemas.clear()
+            ws.dirty_sources.clear()
+            ws.agent = None
+    # 3. Clear dashboard filter cache for this employee
+    try:
+        with DBS._connect() as conn:
+            conn.execute("DELETE FROM dashboard_filter_cache WHERE user_id = ?", (uid,))
+    except Exception:
+        pass
+    try:
+        clear_retrieval_cache()
+    except Exception:
+        pass
+
+
+def _sync_org_disk_files_to_registry(org_id: str) -> None:
+    """Ensure any pre-existing uploaded Excel/CSV files on disk for org employees are registered in org_file_resources."""
+    from security.endpoint_guard import FILE_PARSER_VERSION, compute_canonical_file_id, compute_file_content_hash
+
+    if not UPLOAD_ROOT.exists():
+        return
+    try:
+        with ENTERPRISE_AUTH._connect() as conn:
+            urows = conn.execute(
+                "SELECT id FROM users WHERE org_id = ? OR (org_id IS NULL AND ? = 'org_default')",
+                (str(org_id), str(org_id)),
+            ).fetchall()
+            existing_rows = conn.execute(
+                "SELECT owner_user_id, filename FROM org_file_resources WHERE org_id = ? AND is_active = 1",
+                (str(org_id),),
+            ).fetchall()
+    except Exception:
+        return
+
+    existing_keys = {(int(r["owner_user_id"]), str(r["filename"])) for r in existing_rows}
+    for ur in urows:
+        uid = int(ur["id"])
+        for path in _uploaded_files(uid):
+            if (uid, path.name) in existing_keys:
+                continue
+            ext = path.suffix.lower()
+            if ext not in ACTIVE_SPREADSHEET_EXTENSIONS:
+                continue
+            try:
+                raw = path.read_bytes()
+                fhash = compute_file_content_hash(raw)
+                cfile_id, _ = compute_canonical_file_id(org_id, ext, fhash, parser_version=FILE_PARSER_VERSION)
+                sheets_list: list[str] = []
+                cols_by_sheet: dict[str, list[str]] = {}
+                try:
+                    loaded = ExcelConnector(path).load_all()
+                    for skey, df in loaded.items():
+                        attrs = getattr(df, "attrs", None) or {}
+                        sname = str(attrs.get("source_sheet") or (skey.split("::", 1)[1] if "::" in skey else skey))
+                        sheets_list.append(sname)
+                        cols_by_sheet[sname] = [str(c) for c in list(df.columns)]
+                except Exception:
+                    pass
+                ENTERPRISE_AUTH.register_file_resource(
+                    org_id=str(org_id),
+                    owner_user_id=uid,
+                    filename=path.name,
+                    original_filename=path.name,
+                    file_ext=ext,
+                    file_size=len(raw),
+                    file_hash=fhash,
+                    canonical_file_id=cfile_id or "",
+                    storage_relpath=f"{uid}/{path.name}",
+                    sheets=sheets_list,
+                    columns_by_sheet=cols_by_sheet,
+                )
+            except Exception:
+                continue
+
+
+def _disconnect_resource_for_employee(
+    target_user_id: int,
+    resource_id: str,
+    *,
+    cancel_jobs: bool = True,
+) -> dict[str, Any]:
+    """Immediately disconnect a revoked or insufficient-permission resource from an employee's workspace.
+
+    Never connects any datasource, never triggers schema builds, and never affects other employees
+    or shared organization resources/snapshots.
+    """
+    uid = int(target_user_id)
+    disconnected_conns = 0
+    removed_files = 0
+    cancelled_jobs = 0
+    revoked_source_ids: list[str] = []
+    resource_name = str(resource_id)
+    resource_kind = "database"
+
+    reg = ENTERPRISE_AUTH.get_registered_database(resource_id)
+    fres = None if reg is not None else ENTERPRISE_AUTH.get_file_resource(resource_id)
+    if reg is not None:
+        resource_name = str(reg.get("name") or resource_id)
+        resource_kind = "database"
+    elif fres is not None:
+        resource_name = str(fres.get("original_filename") or fres.get("filename") or resource_id)
+        resource_kind = "file"
+        revoked_source_ids.append(_file_source_id(str(fres["filename"])))
+
+    matching_cids: set[str] = set()
+    if reg is not None:
+        try:
+            with ENTERPRISE_AUTH._connect() as conn:
+                rows = conn.execute(
+                    """
+                    SELECT id FROM database_connections
+                    WHERE user_id = ?
+                      AND (registry_id = ? OR (canonical_db_id IS NOT NULL AND canonical_db_id = ?))
+                    """,
+                    (uid, reg["id"], reg["canonical_db_id"]),
+                ).fetchall()
+                matching_cids = {str(r["id"]) for r in rows}
+                revoked_source_ids.extend(sorted(matching_cids))
+        except Exception:
+            matching_cids = set()
+
+    with _workspaces_lock:
+        ws = _workspaces.get(uid)
+
+    if ws is not None:
+        if reg is not None:
+            with ws.state_lock:
+                for cid in list(ws.connectors.keys()):
+                    if cid == "env":
+                        continue
+                    if cid in matching_cids or cid == resource_id:
+                        old_conn = ws.connectors.pop(cid, None)
+                        if old_conn is not None:
+                            disconnected_conns += 1
+                            try:
+                                from metadata.schema_inspector import invalidate_cached_sql_schema
+                                invalidate_cached_sql_schema(old_conn)
+                            except Exception:
+                                pass
+                            if hasattr(old_conn, "close"):
+                                try:
+                                    old_conn.close()
+                                except Exception:
+                                    pass
+                        ws.cached_schemas.pop(cid, None)
+                        ws.source_agent_schemas.pop(cid, None)
+                        ws.dirty_sources.discard(cid)
+                ws.schema_progress = {}
+                ws.agent = None
+
+        elif fres is not None:
+            fname = str(fres["filename"])
+            src_key = _file_source_id(fname)
+            with ws.state_lock:
+                for skey in list(ws.sheets.keys()):
+                    if _sheet_file_name(skey, ws.sheets[skey]) == fname:
+                        ws.sheets.pop(skey, None)
+                        removed_files += 1
+                if ws.lazy_file_sheets.pop(fname, None) is not None:
+                    removed_files += 1
+                ws.file_hashes.pop(fname, None)
+                ws.cached_schemas.pop(src_key, None)
+                ws.source_agent_schemas.pop(src_key, None)
+                ws.dirty_sources.discard(src_key)
+                ws.schema_progress = {}
+                ws.agent = None
+
+        if cancel_jobs:
+            with ws.state_lock:
+                for req_id, ev in list(ws.active_requests.items()):
+                    if not ev.is_set():
+                        ev.set()
+                        cancelled_jobs += 1
+                    job = ws.active_jobs.get(req_id)
+                    if job and job.get("status") == "running":
+                        job["status"] = "cancelled"
+
+    if cancel_jobs:
+        with _dashboard_refresh_lock:
+            for (r_uid, _dash_id), ev in list(_active_dashboard_refreshes.items()):
+                if int(r_uid) == uid and not ev.is_set():
+                    ev.set()
+                    cancelled_jobs += 1
+
+    return {
+        "disconnected_connections": disconnected_conns,
+        "removed_files": removed_files,
+        "cancelled_jobs": cancelled_jobs,
+        "source_ids": list(dict.fromkeys(revoked_source_ids)),
+        "resource_name": resource_name,
+        "resource_kind": resource_kind,
+    }
+
+
+import sys as _sys
+app.include_router(create_admin_router(_sys.modules[__name__]))
+
+
+@app.get("/api/registry/databases")
+def list_approved_databases_for_employee(user: dict = Depends(_current_user)):
+    return {"databases": ENTERPRISE_AUTH.list_visible_databases(user["id"])}
+
+
+@app.post("/api/databases/{connection_id}/knowledge/documents/{document_id}/approve-org")
+def approve_document_for_organization(connection_id: str, document_id: str, user: dict = Depends(_current_user)):
+    creds = _require_owned_connection(user["id"], connection_id)
+    org_id = creds.get("org_id")
+    canonical_db_id = creds.get("canonical_db_id")
+    if not org_id or not canonical_db_id:
+        raise HTTPException(400, "Connection is not bound to an organization and verified database identity.")
+    try:
+        ENTERPRISE_AUTH.require_admin(user["id"], "approve_org_knowledge", org_id=org_id)
+        summary = KNOWLEDGE.approve_document_for_org(
+            user["id"],
+            connection_id,
+            document_id,
+            org_id=org_id,
+            canonical_db_id=canonical_db_id,
+            approved_by_user_id=user["id"],
+        )
+        clear_retrieval_cache()
+        return {"ok": True, "org_knowledge": summary}
+    except AdminAuthorizationError as exc:
+        raise HTTPException(403, str(exc)) from exc
+    except KnowledgeStoreError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+def _resolve_user_org_id(user_id: int) -> str:
+    profile = ENTERPRISE_AUTH.get_employee_profile(user_id)
+    if profile and profile.get("org_id"):
+        return str(profile["org_id"])
+    return "org_default"
+
+
+@app.get("/api/schema/instance/{source_id}/overlay")
+def get_schema_instance_overlay(source_id: str, user: dict = Depends(_current_user)):
+    _authorize_active_user(user["id"])
+    if source_id.startswith("file:"):
+        fname = source_id[len("file:"):]
+        user_file = (UPLOAD_ROOT / str(user["id"]) / fname).resolve()
+        user_dir = (UPLOAD_ROOT / str(user["id"])).resolve()
+        if not user_file.is_relative_to(user_dir) or not user_file.is_file():
+            raise HTTPException(404, "File not found.")
+        org_id = _resolve_user_org_id(user["id"])
+    else:
+        try:
+            decision = ENTERPRISE_AUTH.authorize_datasource_action(user["id"], source_id, "read_schema")
+        except DatabaseAuthorizationError as exc:
+            raise HTTPException(403, str(exc)) from exc
+        org_id = decision.org_id or f"user_{user['id']}"
+    inst = SCHEMA_CATALOG.instances.get_instance(org_id, user["id"], source_id)
+    if inst is None:
+        return {"source_id": source_id, "instance_version": 0, "overlay": {}}
+    return {
+        "source_id": source_id,
+        "instance_id": inst["id"],
+        "base_snapshot_id": inst["base_snapshot_id"],
+        "instance_version": inst["instance_version"],
+        "overlay": inst["overlay"],
+    }
+
+
+@app.put("/api/schema/instance/{source_id}/overlay")
+def update_schema_instance_overlay(source_id: str, payload: SchemaOverlayInput, user: dict = Depends(_current_user)):
+    _authorize_active_user(user["id"])
+    if source_id.startswith("file:"):
+        fname = source_id[len("file:"):]
+        user_file = (UPLOAD_ROOT / str(user["id"]) / fname).resolve()
+        user_dir = (UPLOAD_ROOT / str(user["id"])).resolve()
+        if not user_file.is_relative_to(user_dir) or not user_file.is_file():
+            raise HTTPException(404, "File not found.")
+        org_id = _resolve_user_org_id(user["id"])
+    else:
+        try:
+            decision = ENTERPRISE_AUTH.authorize_datasource_action(user["id"], source_id, "read_schema")
+        except DatabaseAuthorizationError as exc:
+            raise HTTPException(403, str(exc)) from exc
+        org_id = decision.org_id or f"user_{user['id']}"
+    try:
+        updated = SCHEMA_CATALOG.instances.update_private_overlay(
+            org_id=org_id,
+            user_id=user["id"],
+            datasource_id=source_id,
+            table_descriptions=payload.table_descriptions,
+            column_descriptions=payload.column_descriptions,
+            notes=payload.notes,
+        )
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    ws = workspace(user["id"])
+    _invalidate_schema_cache(ws, source_id=source_id)
+    return {
+        "ok": True,
+        "instance_id": updated["id"],
+        "instance_version": updated["instance_version"],
+        "overlay": updated["overlay"],
+    }
+
+
+@app.get("/api/query-history")
+def get_user_query_history(limit: int = Query(default=50, ge=1, le=200), user: dict = Depends(_current_user)):
+    from agent.query_history import list_user_query_history
+    profile = ENTERPRISE_AUTH.get_employee_profile(user["id"])
+    if profile and profile.get("access_revoked_at"):
+        raise HTTPException(403, "Access has been revoked.")
+    return {
+        "items": list_user_query_history(
+            user["id"],
+            org_id=profile.get("org_id") if profile else None,
+            limit=limit,
+            db_path=DB_PATH,
+        )
+    }
+
+
 # Uploaded spreadsheets persist privately under a per-user directory, and are
 # lazily loaded in the current server process upon first use.
 UPLOAD_ROOT = Path(os.getenv("ATLAS_UPLOAD_DIRECTORY", "data/web_uploads"))
@@ -1913,27 +2830,86 @@ def _uploaded_files(user_id: int):
 
 
 def _restore_sheets(ws: Workspace, user_id: int):
+    from security.endpoint_guard import FILE_PARSER_VERSION, compute_canonical_file_id, compute_file_content_hash
+
     with ws.state_lock:
-        if ws.sheets:
+        if ws.sheets or ws.lazy_file_sheets:
             return
+        org_id = _resolve_user_org_id(user_id)
         for path in _uploaded_files(user_id):
-            if path.suffix.lower() not in ACTIVE_SPREADSHEET_EXTENSIONS:
+            ext = path.suffix.lower()
+            if ext not in ACTIVE_SPREADSHEET_EXTENSIONS:
                 continue  # Preserve unsupported historical uploads.
             try:
+                if not ENTERPRISE_AUTH.authorize_file_resource(user_id, path.name, "read_file").allowed:
+                    continue
+                fhash = ws.file_hashes.get(path.name) or compute_file_content_hash(path.read_bytes())
+                ws.file_hashes[path.name] = fhash
+                cfile_id, verified = compute_canonical_file_id(org_id, ext, fhash, parser_version=FILE_PARSER_VERSION)
+                if verified:
+                    snap = SCHEMA_CATALOG.find_reusable_file_snapshot(org_id=org_id, canonical_file_id=cfile_id)
+                    if snap is not None and (snap.get("schema") or {}).get("tables"):
+                        ws.lazy_file_sheets[path.name] = list(snap["schema"]["tables"].keys())
+                        continue
                 ws.sheets.update(ExcelConnector(path).load_all())
             except Exception:
                 continue
 
 
+def _ensure_file_loaded(ws: Workspace, user_id: int, filename: str) -> dict[str, Any]:
+    """Lazily parse a user's own uploaded Excel/CSV file into ws.sheets when query execution needs DataFrames."""
+    with ws.state_lock:
+        matched = {k: df for k, df in ws.sheets.items() if _sheet_file_name(k, df) == filename}
+        if matched:
+            return matched
+    path = (UPLOAD_ROOT / str(user_id) / filename).resolve()
+    user_dir = (UPLOAD_ROOT / str(user_id)).resolve()
+    if not path.is_relative_to(user_dir) or not path.is_file():
+        return {}
+    loaded = ExcelConnector(path).load_all()
+    with ws.state_lock:
+        ws.sheets.update(loaded)
+        ws.lazy_file_sheets.pop(filename, None)
+        ws.agent = None
+    return loaded
+
+
 @app.get("/api/files")
 def files_list(user: dict = Depends(_current_user)):
     ws = workspace(user["id"])
+    uploaded = _uploaded_files(user["id"])
+    revoked_names: set[str] = set()
+    file_entries = []
+    for path in uploaded:
+        allowed = ENTERPRISE_AUTH.authorize_file_resource(user["id"], path.name, "read_file").allowed
+        if not allowed:
+            revoked_names.add(path.name)
+        file_entries.append({
+            "filename": path.name,
+            "size": path.stat().st_size,
+            "supported": path.suffix.lower() in ACTIVE_SPREADSHEET_EXTENSIONS,
+            "access_revoked": not allowed,
+        })
     with ws.state_lock:
+        if revoked_names:
+            for skey in list(ws.sheets.keys()):
+                if _sheet_file_name(skey, ws.sheets[skey]) in revoked_names:
+                    ws.sheets.pop(skey, None)
+            for rname in revoked_names:
+                ws.lazy_file_sheets.pop(rname, None)
         _restore_sheets(ws, user["id"])
-        names = list(ws.sheets)
-    return {"files": [{"filename": path.name, "size": path.stat().st_size,
-                       "supported": path.suffix.lower() in ACTIVE_SPREADSHEET_EXTENSIONS} for path in _uploaded_files(user["id"])],
-            "sheets": names}
+        names = [
+            k for k, df in ws.sheets.items()
+            if _sheet_file_name(k, df) not in revoked_names
+        ]
+        for fname, sheet_names in ws.lazy_file_sheets.items():
+            if fname in revoked_names:
+                continue
+            for s in sheet_names:
+                key = f"{fname}::{s}"
+                if key not in names:
+                    names.append(key)
+    return {"files": file_entries, "sheets": names}
 
 
 def _validate_spreadsheet_upload(extension: str, data: bytes) -> None:
@@ -1989,6 +2965,9 @@ def _validate_spreadsheet_upload(extension: str, data: bytes) -> None:
 
 @app.post("/api/files")
 async def file_upload(file: UploadFile = File(...), user: dict = Depends(_current_user)):
+    from security.endpoint_guard import FILE_PARSER_VERSION, compute_canonical_file_id, compute_file_content_hash
+
+    _authorize_active_user(user["id"])
     _enforce_rate_limit("file_upload", str(user["id"]), limit=20, window_seconds=60)
     original = Path(file.filename or "upload").name
     extension = Path(original).suffix.lower()
@@ -1998,25 +2977,96 @@ async def file_upload(file: UploadFile = File(...), user: dict = Depends(_curren
     if len(data) > MAX_UPLOAD_BYTES:
         raise HTTPException(413, "File exceeds the 15 MB upload limit.")
     _validate_spreadsheet_upload(extension, data)
+
+    file_hash = compute_file_content_hash(data)
+    org_id = _resolve_user_org_id(user["id"])
+    canonical_file_id, verified = compute_canonical_file_id(
+        org_id, extension, file_hash, parser_version=FILE_PARSER_VERSION
+    )
+
     normalized = re.sub(r"[^a-zA-Z0-9_.-]", "_", Path(original).stem)[:55] or "dataset"
     user_dir = UPLOAD_ROOT / str(user["id"])
     user_dir.mkdir(parents=True, exist_ok=True)
+    # Restore any pre-existing uploads BEFORE writing the new file so the new file is never parsed twice!
+    ws = workspace(user["id"])
+    _restore_sheets(ws, user["id"])
     path = user_dir / f"{normalized}_{uuid4().hex[:8]}{extension}"
     path.write_bytes(data)
+
+    # Check immutable snapshot cache BEFORE parsing workbook/CSV into pandas DataFrames!
+    reusable_snap = (
+        SCHEMA_CATALOG.find_reusable_file_snapshot(org_id=org_id, canonical_file_id=canonical_file_id)
+        if verified
+        else None
+    )
+    if reusable_snap is not None and (reusable_snap.get("schema") or {}).get("tables"):
+        tables_dict = reusable_snap["schema"]["tables"]
+        sheet_names = list(tables_dict.keys())
+        cols_by_sheet = {}
+        for sname, sinfo in tables_dict.items():
+            raw_cols = sinfo.get("columns") if isinstance(sinfo, dict) else {}
+            if isinstance(raw_cols, dict):
+                cols_by_sheet[str(sname)] = [str(c) for c in raw_cols.keys()]
+            elif isinstance(raw_cols, list):
+                cols_by_sheet[str(sname)] = [str(c.get("name") if isinstance(c, dict) else c) for c in raw_cols]
+        sheet_keys = [f"{path.name}::{s}" for s in sheet_names]
+        with ws.state_lock:
+            ws.file_hashes[path.name] = file_hash
+            ws.lazy_file_sheets[path.name] = sheet_names
+            ws.agent = None
+        ENTERPRISE_AUTH.register_file_resource(
+            org_id=org_id,
+            owner_user_id=user["id"],
+            filename=path.name,
+            original_filename=original,
+            file_ext=extension,
+            file_size=len(data),
+            file_hash=file_hash,
+            canonical_file_id=canonical_file_id or "",
+            storage_relpath=f"{user['id']}/{path.name}",
+            sheets=sheet_names,
+            columns_by_sheet=cols_by_sheet,
+        )
+        _invalidate_schema_cache(ws, source_id=_file_source_id(path.name))
+        return {
+            "filename": path.name,
+            "source_id": _file_source_id(path.name),
+            "sheets": sheet_keys,
+            "snapshot_reused": True,
+        }
+
     try:
         sheets = ExcelConnector(path).load_all()
     except Exception:
         path.unlink(missing_ok=True)
         raise HTTPException(422, "Unable to read the spreadsheet. Check its file format.")
-    ws = workspace(user["id"])
     with ws.state_lock:
-        # After a server restart nothing is loaded yet. Restore earlier uploads
-        # first, otherwise the new file would hide them until the next restart.
-        _restore_sheets(ws, user["id"])
+        ws.file_hashes[path.name] = file_hash
+        ws.lazy_file_sheets.pop(path.name, None)
         ws.sheets.update(sheets)
         ws.agent = None
+    reg_sheets: list[str] = []
+    reg_cols: dict[str, list[str]] = {}
+    for skey, df in sheets.items():
+        attrs = getattr(df, "attrs", None) or {}
+        sname = str(attrs.get("source_sheet") or (skey.split("::", 1)[1] if "::" in skey else skey))
+        reg_sheets.append(sname)
+        reg_cols[sname] = [str(c) for c in list(df.columns)]
+    ENTERPRISE_AUTH.register_file_resource(
+        org_id=org_id,
+        owner_user_id=user["id"],
+        filename=path.name,
+        original_filename=original,
+        file_ext=extension,
+        file_size=len(data),
+        file_hash=file_hash,
+        canonical_file_id=canonical_file_id or "",
+        storage_relpath=f"{user['id']}/{path.name}",
+        sheets=reg_sheets,
+        columns_by_sheet=reg_cols,
+    )
     _invalidate_schema_cache(ws, source_id=_file_source_id(path.name))
-    return {"filename": path.name, "source_id": _file_source_id(path.name), "sheets": list(sheets)}
+    return {"filename": path.name, "source_id": _file_source_id(path.name), "sheets": list(sheets), "snapshot_reused": False}
 
 
 @app.delete("/api/files/{filename}")
@@ -2027,9 +3077,20 @@ def file_delete(filename: str, user: dict = Depends(_current_user)):
     path = (directory / filename).resolve()
     if not path.is_relative_to(directory) or not path.is_file():
         raise HTTPException(404, "File not found.")
-    path.unlink()
+    # If this employee's access was revoked, removing the entry from their own Atlas UI
+    # must NOT delete or deactivate the organization's shared file resource or snapshots.
+    is_revoked = not ENTERPRISE_AUTH.authorize_file_resource(user["id"], filename, "read_file").allowed
+    if not is_revoked:
+        path.unlink()
+        ENTERPRISE_AUTH.deactivate_file_resource(user["id"], filename)
+    else:
+        path.unlink()
+    # Delete ONLY this employee's schema instance; shared immutable file snapshots remain intact.
+    SCHEMA_CATALOG.instances.delete_employee_instances(user["id"], datasource_id=_file_source_id(filename))
     ws = workspace(user["id"])
     with ws.state_lock:
+        ws.file_hashes.pop(filename, None)
+        ws.lazy_file_sheets.pop(filename, None)
         ws.sheets = {}
         _restore_sheets(ws, user["id"])
         ws.agent = None
@@ -2134,24 +3195,196 @@ def chat_delete(chat_id: int, user: dict = Depends(_current_user)):
     return {"ok": True}
 
 
+def _authorize_active_user(user_id: int) -> dict | None:
+    profile = ENTERPRISE_AUTH.get_employee_profile(user_id)
+    if profile and profile.get("access_revoked_at"):
+        raise HTTPException(403, "Access has been revoked.")
+    return profile
+
+
+def _authorize_dashboard_sources(user_id: int, record: dict, action: str) -> None:
+    """Revalidate SQL and file datasource permissions for dashboards."""
+    _authorize_active_user(user_id)
+    for sid in _dashboard_referenced_source_ids(record):
+        if sid == "env":
+            continue
+        if sid.startswith("file:"):
+            ENTERPRISE_AUTH.authorize_file_resource(user_id, sid[len("file:"):], action, raise_on_deny=True)
+            continue
+        with DBS._connect() as conn:
+            row = conn.execute(
+                "SELECT id, user_id, registry_id FROM database_connections WHERE id = ?",
+                (str(sid),),
+            ).fetchone()
+        if not row:
+            # Spreadsheet sheet name (not a saved SQL connection) — check file prefix if present.
+            if "::" in str(sid):
+                fname = str(sid).split("::", 1)[0]
+                ENTERPRISE_AUTH.authorize_file_resource(user_id, fname, action, raise_on_deny=True)
+            continue
+        if int(row["user_id"]) == int(user_id):
+            ENTERPRISE_AUTH.authorize_datasource_action(user_id, sid, action)
+        elif row["registry_id"]:
+            decision = ENTERPRISE_AUTH.authorize_registry_database(user_id, str(row["registry_id"]), action)
+            if not decision.allowed:
+                raise DatabaseAuthorizationError("You don't have permission to access this database.")
+
+
+def _resolve_enterprise_sql_schema(
+    user_id: int,
+    connection_id: str,
+    connector: Any,
+    decision: Any,
+    *,
+    refresh: bool = False,
+) -> tuple[dict, dict]:
+    """Resolve an enterprise SQL schema through immutable snapshots + permission projection + private overlay."""
+    from metadata.schema_inspector import compact_schema, invalidate_cached_sql_schema
+    if refresh:
+        invalidate_cached_sql_schema(connector)
+    raw_schema = inspect_sql_database_cached(connector, sample_size=0)
+    db_schema = compact_schema(raw_schema)
+    engine = getattr(connector, "engine", None)
+    actual_dialect = (getattr(getattr(engine, "dialect", None), "name", None) or getattr(connector, "dialect", None))
+    if actual_dialect:
+        db_schema["dialect"] = str(actual_dialect).lower()
+    db_schema["host"] = getattr(connector, "host", None)
+    db_schema["port"] = getattr(connector, "port", None)
+    db_schema["parameter_style"] = getattr(connector, "parameter_style", "named")
+
+    res = SCHEMA_CATALOG.resolve_or_build_schema(
+        org_id=decision.org_id or f"user_{user_id}",
+        user_id=user_id,
+        datasource_id=connection_id,
+        canonical_db_id=decision.canonical_db_id or "",
+        verified_identity=bool(decision.verified_identity),
+        physical_schema=db_schema,
+        restrictions=decision.restrictions,
+        force_rebuild=refresh,
+    )
+    materialized = dict(res["schema"])
+    if decision.org_id:
+        materialized["_org_id"] = decision.org_id
+    if decision.canonical_db_id:
+        materialized["_canonical_db_id"] = decision.canonical_db_id
+    full_schema = {"sql": {"databases": {connection_id: materialized}}, "excel": {}}
+    return full_schema, res
+
+
+def _resolve_enterprise_file_schema(
+    user_id: int,
+    ws: Workspace,
+    filename: str,
+    *,
+    refresh: bool = False,
+) -> tuple[dict, dict]:
+    """Resolve an Excel/CSV schema via pre-parse immutable snapshot reuse or parallel sheet builder."""
+    from metadata.schema_catalog import (
+        build_file_physical_schema,
+        materialize_file_schema_for_workspace,
+    )
+    from security.endpoint_guard import (
+        FILE_PARSER_VERSION,
+        compute_canonical_file_id,
+        compute_file_content_hash,
+    )
+
+    user_dir = (UPLOAD_ROOT / str(user_id)).resolve()
+    local_path = (user_dir / filename).resolve()
+    if not local_path.is_relative_to(user_dir) or not local_path.is_file():
+        raise KeyError("The selected file is no longer available.")
+
+    ext = local_path.suffix.lower()
+    org_id = _resolve_user_org_id(user_id)
+    with ws.state_lock:
+        file_hash = ws.file_hashes.get(filename)
+    if not file_hash:
+        file_hash = compute_file_content_hash(local_path.read_bytes())
+        with ws.state_lock:
+            ws.file_hashes[filename] = file_hash
+
+    canonical_file_id, verified = compute_canonical_file_id(
+        org_id, ext, file_hash, parser_version=FILE_PARSER_VERSION
+    )
+    source_id = _file_source_id(filename)
+
+    def _build_physical_on_miss() -> dict[str, Any]:
+        loaded = _ensure_file_loaded(ws, user_id, filename)
+        sheets_by_sheet: dict[str, Any] = {}
+        for skey, df in loaded.items():
+            attrs = getattr(df, "attrs", None) or {}
+            sname = str(attrs.get("source_sheet") or (skey.split("::", 1)[1] if "::" in skey else skey))
+            sheets_by_sheet[sname] = df
+        return build_file_physical_schema(
+            sheets_by_sheet,
+            file_ext=ext,
+            file_hash=file_hash,
+            parser_version=FILE_PARSER_VERSION,
+        )
+
+    res = SCHEMA_CATALOG.resolve_or_build_file_schema(
+        org_id=org_id,
+        user_id=user_id,
+        datasource_id=source_id,
+        canonical_file_id=canonical_file_id,
+        verified_identity=verified,
+        file_ext=ext,
+        file_hash=file_hash,
+        parser_version=FILE_PARSER_VERSION,
+        physical_schema_fn=_build_physical_on_miss,
+        force_rebuild=refresh,
+    )
+    with ws.state_lock:
+        local_sheets = {k: df for k, df in ws.sheets.items() if _sheet_file_name(k, df) == filename}
+    full_schema = materialize_file_schema_for_workspace(
+        res["schema"],
+        filename=filename,
+        local_file_path=local_path,
+        local_sheets=local_sheets,
+    )
+    return full_schema, res
+
+
 @app.get("/api/schema")
 async def schema_get(
     refresh: bool = False,
     source_id: str | None = Query(default=None, max_length=256),
     user: dict = Depends(_current_user),
 ):
+    _authorize_active_user(user["id"])
     ws = workspace(user["id"])
     requested_source = str(source_id or "").strip() or None
 
     # Scoped single-datasource path: strictly isolates discovery, caching, and refresh
     # to the selected datasource without ever merging schemas from other sources.
     if requested_source and requested_source != "all":
+        if requested_source.startswith("file:"):
+            try:
+                ENTERPRISE_AUTH.authorize_file_resource(
+                    user["id"], requested_source[len("file:"):], "read_file", raise_on_deny=True
+                )
+            except DatabaseAuthorizationError as exc:
+                raise HTTPException(403, str(exc)) from exc
         _restore_sheets(ws, user["id"])
         with ws.state_lock:
             try:
-                canonical_id, label, kind, _, _, _ = _resolve_source_scope_unlocked(ws, requested_source)
+                canonical_id, label, kind, category, _, _ = _resolve_source_scope_unlocked(ws, requested_source)
             except KeyError as exc:
                 raise HTTPException(404, str(exc)) from exc
+        auth_decision = None
+        if category == "sql" and canonical_id != "env":
+            try:
+                auth_decision = ENTERPRISE_AUTH.authorize_datasource_action(user["id"], canonical_id, "read_schema")
+            except DatabaseAuthorizationError as exc:
+                raise HTTPException(403, str(exc)) from exc
+        elif category == "file" and canonical_id.startswith("file:"):
+            try:
+                auth_decision = ENTERPRISE_AUTH.authorize_file_resource(
+                    user["id"], canonical_id[len("file:"):], "read_file", raise_on_deny=True
+                )
+            except DatabaseAuthorizationError as exc:
+                raise HTTPException(403, str(exc)) from exc
+        with ws.state_lock:
             if not refresh and canonical_id in ws.cached_schemas and canonical_id not in ws.dirty_sources:
                 return ws.cached_schemas[canonical_id]
 
@@ -2160,7 +3393,7 @@ async def schema_get(
                 _restore_sheets(ws, user["id"])
                 with ws.state_lock:
                     try:
-                        c_id, c_label, c_kind, _, scoped_conns, scoped_sheets = _resolve_source_scope_unlocked(ws, requested_source)
+                        c_id, c_label, c_kind, c_cat, scoped_conns, scoped_sheets = _resolve_source_scope_unlocked(ws, requested_source)
                     except KeyError as exc:
                         raise HTTPException(404, str(exc)) from exc
                     if not refresh and c_id in ws.cached_schemas and c_id not in ws.dirty_sources:
@@ -2191,11 +3424,66 @@ async def schema_get(
 
                 schema_agent.activity_callback = on_progress
                 try:
-                    schema = (
-                        schema_agent.refresh_schema()
-                        if refresh
-                        else schema_agent.build_schema_context()
-                    )
+                    reuse_meta = None
+                    if (
+                        c_cat == "sql"
+                        and auth_decision is not None
+                        and auth_decision.org_id
+                        and auth_decision.canonical_db_id
+                        and c_id in scoped_conns
+                    ):
+                        schema, cat_meta = _resolve_enterprise_sql_schema(
+                            user["id"], c_id, scoped_conns[c_id], auth_decision, refresh=refresh
+                        )
+                        schema_agent._schema = schema
+                        schema_agent._sql_generation_schema = schema
+                        schema_agent._schema_updated_at = time.monotonic()
+                        schema_agent._schema_enriched = True
+                        schema_agent.schema_resolution_mode = (
+                            "enterprise_snapshot_reused" if cat_meta.get("reused") else "enterprise_snapshot_built"
+                        )
+                        schema_agent.schema_understanding_status = {c_id: "ready"}
+                        reuse_meta = {
+                            "reused": bool(cat_meta.get("reused")),
+                            "snapshot_id": cat_meta.get("snapshot_id"),
+                            "snapshot_version": cat_meta.get("snapshot_version"),
+                            "instance_id": cat_meta.get("instance_id"),
+                            "cache_decision": cat_meta.get("cache_decision"),
+                            "model_calls": int(cat_meta.get("model_calls") or 0),
+                            "table_builder_invocations": int(cat_meta.get("table_builder_invocations") or 0),
+                        }
+                    elif c_cat == "file" and c_id.startswith("file:"):
+                        fname = c_id[len("file:"):]
+                        schema, cat_meta = _resolve_enterprise_file_schema(
+                            user["id"], ws, fname, refresh=refresh
+                        )
+                        schema_agent._schema = schema
+                        schema_agent._sql_generation_schema = schema
+                        schema_agent._schema_updated_at = time.monotonic()
+                        schema_agent._schema_enriched = True
+                        schema_agent.schema_resolution_mode = (
+                            "enterprise_file_snapshot_reused" if cat_meta.get("reused") else "enterprise_file_snapshot_built"
+                        )
+                        schema_agent.schema_understanding_status = {
+                            k: "ready" for k in (schema.get("excel") or {})
+                        }
+                        reuse_meta = {
+                            "reused": bool(cat_meta.get("reused")),
+                            "pre_parse_hit": bool(cat_meta.get("pre_parse_hit")),
+                            "snapshot_id": cat_meta.get("snapshot_id"),
+                            "snapshot_version": cat_meta.get("snapshot_version"),
+                            "instance_id": cat_meta.get("instance_id"),
+                            "cache_decision": cat_meta.get("cache_decision"),
+                            "parse_invocations": int(cat_meta.get("parse_invocations") or 0),
+                            "model_calls": int(cat_meta.get("model_calls") or 0),
+                            "table_builder_invocations": int(cat_meta.get("table_builder_invocations") or 0),
+                        }
+                    else:
+                        schema = (
+                            schema_agent.refresh_schema()
+                            if refresh
+                            else schema_agent.build_schema_context()
+                        )
                     safe_schema_errors = {
                         str(sid): sanitize_user_message(err_msg, SAFE_MESSAGES["SCHEMA_ERROR"])
                         for sid, err_msg in (schema_agent.schema_errors or {}).items()
@@ -2208,6 +3496,8 @@ async def schema_get(
                         "status": dict(schema_agent.schema_understanding_status or {}),
                         "errors": safe_schema_errors,
                     }
+                    if reuse_meta is not None:
+                        result["reuse"] = reuse_meta
                     import copy as _copy
                     with ws.state_lock:
                         ws.cached_schemas[c_id] = result
@@ -2238,9 +3528,16 @@ async def schema_get(
         return await asyncio.to_thread(run_scoped)
 
     # Legacy unscoped path (backward compatibility for callers omitting source_id).
-    # Fast path: serve cached schema snapshot without acquiring ws.lock or
-    # resetting schema_progress, so Schema Explorer never blocks or reloads
-    # while a chat query is executing.
+    # Revalidate live SQL datasource permissions BEFORE serving any cached schema.
+    with ws.state_lock:
+        connected_sql_ids = list(ws.connectors.keys())
+    for cid in connected_sql_ids:
+        if cid == "env":
+            continue
+        try:
+            ENTERPRISE_AUTH.authorize_datasource_action(user["id"], cid, "read_schema")
+        except DatabaseAuthorizationError as exc:
+            raise HTTPException(403, str(exc)) from exc
     if not refresh:
         with ws.state_lock:
             if ws.cached_schema is not None and not ws.schema_dirty:
@@ -2292,11 +3589,108 @@ async def schema_get(
             schema_agent.activity_callback = on_progress
 
             try:
-                schema = (
-                    schema_agent.refresh_schema()
-                    if refresh
-                    else schema_agent.build_schema_context()
-                )
+                # Resolve authorized SQL datasources via EnterpriseSchemaService so even unscoped
+                # /api/schema requests reuse organization-scoped immutable snapshots!
+                sql_decisions: dict[str, Any] = {}
+                with ws.state_lock:
+                    sql_conns_copy = dict(ws.connectors)
+                    sheets_copy = dict(ws.sheets)
+                    lazy_files_copy = dict(ws.lazy_file_sheets)
+                for cid in sql_conns_copy:
+                    if cid != "env":
+                        sql_decisions[cid] = ENTERPRISE_AUTH.authorize_datasource_action(
+                            user["id"], cid, "read_schema"
+                        )
+
+                enterprise_sql_dbs: dict[str, Any] = {}
+                enterprise_excel_sheets: dict[str, Any] = {}
+                enterprise_reuse: dict[str, Any] = {}
+                remaining_sql_conns: dict[str, Any] = {}
+                for cid, conn in sql_conns_copy.items():
+                    dec = sql_decisions.get(cid)
+                    if dec is not None and dec.org_id and dec.canonical_db_id:
+                        ent_schema, cat_meta = _resolve_enterprise_sql_schema(
+                            user["id"], cid, conn, dec, refresh=refresh
+                        )
+                        db_entry = ((ent_schema.get("sql") or {}).get("databases") or {}).get(cid)
+                        if db_entry is not None:
+                            enterprise_sql_dbs[cid] = db_entry
+                            enterprise_reuse[cid] = {
+                                "reused": bool(cat_meta.get("reused")),
+                                "snapshot_id": cat_meta.get("snapshot_id"),
+                                "snapshot_version": cat_meta.get("snapshot_version"),
+                                "instance_id": cat_meta.get("instance_id"),
+                                "cache_decision": cat_meta.get("cache_decision"),
+                                "model_calls": int(cat_meta.get("model_calls") or 0),
+                                "table_builder_invocations": int(cat_meta.get("table_builder_invocations") or 0),
+                            }
+                    else:
+                        remaining_sql_conns[cid] = conn
+
+                # Resolve uploaded Excel/CSV files via EnterpriseSchemaService as well
+                file_names_present: list[str] = []
+                for skey, df in sheets_copy.items():
+                    fn = _sheet_file_name(skey, df)
+                    if fn not in file_names_present:
+                        file_names_present.append(fn)
+                for fn in lazy_files_copy:
+                    if fn not in file_names_present:
+                        file_names_present.append(fn)
+                remaining_sheets: dict[str, Any] = {}
+                for fn in file_names_present:
+                    try:
+                        f_schema, f_meta = _resolve_enterprise_file_schema(user["id"], ws, fn, refresh=refresh)
+                        enterprise_excel_sheets.update(f_schema.get("excel") or {})
+                        enterprise_reuse[_file_source_id(fn)] = {
+                            "reused": bool(f_meta.get("reused")),
+                            "pre_parse_hit": bool(f_meta.get("pre_parse_hit")),
+                            "snapshot_id": f_meta.get("snapshot_id"),
+                            "snapshot_version": f_meta.get("snapshot_version"),
+                            "instance_id": f_meta.get("instance_id"),
+                            "cache_decision": f_meta.get("cache_decision"),
+                            "parse_invocations": int(f_meta.get("parse_invocations") or 0),
+                            "model_calls": int(f_meta.get("model_calls") or 0),
+                            "table_builder_invocations": int(f_meta.get("table_builder_invocations") or 0),
+                        }
+                    except KeyError:
+                        for skey, df in sheets_copy.items():
+                            if _sheet_file_name(skey, df) == fn:
+                                remaining_sheets[skey] = df
+
+                if (enterprise_sql_dbs or enterprise_excel_sheets) and not remaining_sql_conns and not remaining_sheets:
+                    schema = {"sql": {"databases": enterprise_sql_dbs}, "excel": enterprise_excel_sheets}
+                    schema_agent._schema = schema
+                    schema_agent._sql_generation_schema = schema
+                    schema_agent._schema_updated_at = time.monotonic()
+                    schema_agent._schema_enriched = True
+                    schema_agent.schema_understanding_status = {
+                        **{cid: "ready" for cid in enterprise_sql_dbs},
+                        **{skey: "ready" for skey in enterprise_excel_sheets},
+                    }
+                else:
+                    if enterprise_sql_dbs or enterprise_excel_sheets:
+                        # Build only remaining non-enterprise SQL/Excel sources, then merge enterprise snapshots
+                        schema_agent.sql_connectors = remaining_sql_conns
+                        schema_agent.excel_sources = remaining_sheets
+                        schema = (
+                            schema_agent.refresh_schema()
+                            if refresh
+                            else schema_agent.build_schema_context()
+                        )
+                        schema.setdefault("sql", {}).setdefault("databases", {}).update(enterprise_sql_dbs)
+                        schema.setdefault("excel", {}).update(enterprise_excel_sheets)
+                        schema_agent.sql_connectors = sql_conns_copy
+                        schema_agent.excel_sources = sheets_copy
+                        for cid in enterprise_sql_dbs:
+                            schema_agent.schema_understanding_status[cid] = "ready"
+                        for skey in enterprise_excel_sheets:
+                            schema_agent.schema_understanding_status[skey] = "ready"
+                    else:
+                        schema = (
+                            schema_agent.refresh_schema()
+                            if refresh
+                            else schema_agent.build_schema_context()
+                        )
 
                 safe_schema_errors = {
                     str(source_id): sanitize_user_message(err_msg, SAFE_MESSAGES["SCHEMA_ERROR"])
@@ -2307,6 +3701,8 @@ async def schema_get(
                     "status": dict(schema_agent.schema_understanding_status or {}),
                     "errors": safe_schema_errors,
                 }
+                if enterprise_reuse:
+                    result["reuse"] = enterprise_reuse
 
                 with ws.state_lock:
                     ws.cached_schema = result
@@ -2435,10 +3831,31 @@ async def chat_ask(payload: ChatInput, request: Request, user: dict = Depends(_c
     """
     response_started = time.perf_counter()
     correlation_id = getattr(request.state, "correlation_id", None) or new_correlation_id("req")
+    _authorize_active_user(user["id"])
     if payload.chat_id is not None:
         _owned_chat(payload.chat_id, user)
     ws = workspace(user["id"])
     user_id = user["id"]
+    # Synchronous pre-flight permission check for direct API calls so revoked/unauthorized
+    # SQL execution requests are rejected immediately with HTTP 403 before starting a stream.
+    explicit_req_sid = str(payload.source_id or "").strip()
+    if explicit_req_sid and explicit_req_sid not in {"all", "env"} and not explicit_req_sid.startswith("file:"):
+        with ws.state_lock:
+            is_sql_sid = explicit_req_sid in ws.connectors
+        if is_sql_sid:
+            try:
+                ENTERPRISE_AUTH.authorize_datasource_action(user_id, explicit_req_sid, "execute_query")
+            except DatabaseAuthorizationError as exc:
+                raise HTTPException(403, str(exc)) from exc
+    else:
+        with ws.state_lock:
+            connected_sql_ids = [cid for cid in ws.connectors.keys() if cid != "env"]
+        if connected_sql_ids and not ws.sheets:
+            for cid in connected_sql_ids:
+                try:
+                    ENTERPRISE_AUTH.authorize_datasource_action(user_id, cid, "execute_query")
+                except DatabaseAuthorizationError as exc:
+                    raise HTTPException(403, str(exc)) from exc
     loop = asyncio.get_running_loop()
     queue: asyncio.Queue = asyncio.Queue()
     request_id = str(payload.request_id or uuid4())
@@ -2521,7 +3938,7 @@ async def chat_ask(payload: ChatInput, request: Request, user: dict = Depends(_c
                 _restore_sheets(ws, user_id)
                 check_cancelled()
                 with ws.state_lock:
-                    has_sources = bool(ws.connectors or ws.sheets)
+                    has_sources = bool(ws.connectors or ws.sheets or ws.lazy_file_sheets)
                 if not has_sources:
                     send("error", {
                         "message": "Connect a database or upload a file to ask questions.",
@@ -2642,7 +4059,97 @@ async def chat_ask(payload: ChatInput, request: Request, user: dict = Depends(_c
                         scoped_history = history
 
                     CHATS.add_message(chat_id, "user", payload.question)
+                    exec_auth_decision = None
+                    if resolved_source_category == "sql" and resolved_source_id and resolved_source_id != "env":
+                        try:
+                            exec_auth_decision = ENTERPRISE_AUTH.authorize_datasource_action(
+                                user_id, resolved_source_id, "execute_query"
+                            )
+                        except DatabaseAuthorizationError as exc:
+                            send("error", {
+                                "chat_id": chat_id,
+                                "message": str(exc),
+                                "code": "AUTHORIZATION_DENIED",
+                                "correlation_id": correlation_id,
+                            })
+                            return
+                    file_auth_decision = None
+                    if resolved_source_category == "file" and resolved_source_id and resolved_source_id.startswith("file:"):
+                        fname = resolved_source_id[len("file:"):]
+                        try:
+                            file_auth_decision = ENTERPRISE_AUTH.authorize_file_resource(
+                                user_id, fname, "execute_query", raise_on_deny=True
+                            )
+                        except DatabaseAuthorizationError as exc:
+                            send("error", {
+                                "chat_id": chat_id,
+                                "message": str(exc),
+                                "code": "AUTHORIZATION_DENIED",
+                                "correlation_id": correlation_id,
+                            })
+                            return
+                        _ensure_file_loaded(ws, user_id, fname)
                     agent = isolated_agent_for_request(ws, source_id=resolved_source_id)
+                    if file_auth_decision is not None and file_auth_decision.restrictions and agent.excel_sources:
+                        allowed_sheets = {str(s).lower() for s in (file_auth_decision.restrictions.get("allowed_sheets") or [])}
+                        denied_flat = {str(c).lower() for c in (file_auth_decision.restrictions.get("denied_columns_flat") or [])}
+                        denied_map = file_auth_decision.restrictions.get("denied_columns") or {}
+                        filtered_excel = {}
+                        for skey, df in agent.excel_sources.items():
+                            attrs = getattr(df, "attrs", None) or {}
+                            sname = str(attrs.get("source_sheet") or (skey.split("::", 1)[1] if "::" in skey else skey))
+                            if allowed_sheets and sname.lower() not in allowed_sheets:
+                                continue
+                            sheet_denied = set(denied_flat) | {str(c).lower() for c in (denied_map.get(sname.lower()) or [])}
+                            if sheet_denied and hasattr(df, "columns"):
+                                keep_cols = [c for c in df.columns if str(c).lower() not in sheet_denied]
+                                df = df[keep_cols].copy()
+                                df.attrs = dict(attrs)
+                            filtered_excel[skey] = df
+                        agent.excel_sources = filtered_excel
+                    if (
+                        resolved_source_category == "file"
+                        and resolved_source_id
+                        and resolved_source_id.startswith("file:")
+                        and getattr(agent, "_schema", None) is None
+                    ):
+                        try:
+                            ent_file_schema, ent_file_meta = _resolve_enterprise_file_schema(
+                                user_id, ws, resolved_source_id[len("file:"):], refresh=False
+                            )
+                            agent._schema = ent_file_schema
+                            agent._sql_generation_schema = ent_file_schema
+                            agent._schema_updated_at = time.monotonic()
+                            agent._schema_enriched = True
+                            agent.schema_resolution_mode = (
+                                "enterprise_file_snapshot_reused"
+                                if ent_file_meta.get("reused")
+                                else "enterprise_file_snapshot_built"
+                            )
+                        except KeyError:
+                            pass
+                    if (
+                        resolved_source_category == "sql"
+                        and resolved_source_id
+                        and exec_auth_decision is not None
+                        and exec_auth_decision.org_id
+                        and exec_auth_decision.canonical_db_id
+                        and resolved_source_id in (agent.sql_connectors or {})
+                    ):
+                        ent_schema, ent_meta = _resolve_enterprise_sql_schema(
+                            user_id,
+                            resolved_source_id,
+                            agent.sql_connectors[resolved_source_id],
+                            exec_auth_decision,
+                            refresh=False,
+                        )
+                        agent._schema = ent_schema
+                        agent._sql_generation_schema = ent_schema
+                        agent._schema_updated_at = time.monotonic()
+                        agent._schema_enriched = True
+                        agent.schema_resolution_mode = (
+                            "enterprise_snapshot_reused" if ent_meta.get("reused") else "enterprise_snapshot_built"
+                        )
                     agent.activity_callback = lambda component, phase, detail: send("progress", {
                         "component": component, "phase": phase, "detail": detail,
                     })
@@ -2672,6 +4179,32 @@ async def chat_ask(payload: ChatInput, request: Request, user: dict = Depends(_c
                                     "schema_resolution_mode": agent.schema_resolution_mode,
                                 }
                         check_cancelled()
+                        # Revalidate authorization before persisting or streaming results
+                        # in case access was revoked while the query was already in-flight.
+                        if resolved_source_category == "sql" and resolved_source_id and resolved_source_id != "env":
+                            try:
+                                ENTERPRISE_AUTH.authorize_datasource_action(user_id, resolved_source_id, "execute_query")
+                            except DatabaseAuthorizationError as exc:
+                                send("error", {
+                                    "chat_id": chat_id,
+                                    "message": str(exc),
+                                    "code": "AUTHORIZATION_DENIED",
+                                    "correlation_id": correlation_id,
+                                })
+                                return
+                        elif resolved_source_category == "file" and resolved_source_id and resolved_source_id.startswith("file:"):
+                            try:
+                                ENTERPRISE_AUTH.authorize_file_resource(
+                                    user_id, resolved_source_id[len("file:"):], "execute_query", raise_on_deny=True
+                                )
+                            except DatabaseAuthorizationError as exc:
+                                send("error", {
+                                    "chat_id": chat_id,
+                                    "message": str(exc),
+                                    "code": "AUTHORIZATION_DENIED",
+                                    "correlation_id": correlation_id,
+                                })
+                                return
                         if result.get("error"):
                             err_obj = result.get("error") if isinstance(result.get("error"), dict) else {"message": str(result.get("error"))}
                             err_code = str(err_obj.get("code") or "QUERY_WORKFLOW_FAILED")
@@ -2784,6 +4317,45 @@ async def chat_ask(payload: ChatInput, request: Request, user: dict = Depends(_c
                                 )
                         elapsed_ms = round((time.perf_counter() - response_started) * 1000)
                         result.setdefault("performance", {})["response_time_ms"] = elapsed_ms
+                        # Record verified analytical usage (never schema discovery or failed auth)
+                        if resolved_source_id and not result.get("error"):
+                            try:
+                                usage_org = _resolve_user_org_id(user_id)
+                                if resolved_source_category == "sql" and exec_auth_decision is not None:
+                                    res_id = exec_auth_decision.registry_id or resolved_source_id
+                                    res_type = str(result.get("dialect") or resolved_source_kind or "SQL")
+                                    ENTERPRISE_AUTH.record_resource_usage(
+                                        org_id=exec_auth_decision.org_id or usage_org,
+                                        user_id=user_id,
+                                        resource_id=res_id,
+                                        resource_kind="database",
+                                        resource_name=resolved_source_label or resolved_source_id,
+                                        resource_type=res_type,
+                                        activity_type="AI Query (SQL)",
+                                        detail=(payload.question or "")[:200],
+                                        table_or_sheet=str(result.get("table") or ""),
+                                        execution_status="success",
+                                    )
+                                elif resolved_source_category == "file" and resolved_source_id.startswith("file:"):
+                                    fname = resolved_source_id[len("file:"):]
+                                    fres = ENTERPRISE_AUTH.find_file_resource_by_name(usage_org, fname, owner_user_id=user_id)
+                                    res_id = fres["id"] if fres else resolved_source_id
+                                    res_name = (fres["original_filename"] if fres else None) or resolved_source_label or fname
+                                    res_type = "CSV File" if fname.lower().endswith(".csv") else "Excel Workbook"
+                                    ENTERPRISE_AUTH.record_resource_usage(
+                                        org_id=usage_org,
+                                        user_id=user_id,
+                                        resource_id=res_id,
+                                        resource_kind="file",
+                                        resource_name=res_name,
+                                        resource_type=res_type,
+                                        activity_type="File Read",
+                                        detail=(payload.question or "")[:200],
+                                        table_or_sheet=str(result.get("sheet") or ""),
+                                        execution_status="success",
+                                    )
+                            except Exception:
+                                pass
                         check_cancelled()
                         persisted_result = result
                         if isinstance(result.get("dashboard"), dict) and result["dashboard"].get("dashboard_id"):
@@ -3008,11 +4580,49 @@ def result_page(result_id: str, page: int = Query(1, ge=1), page_size: int = Que
 
 @app.get("/api/results/{result_id}/export")
 def result_export(result_id: str, user: dict = Depends(_current_user)):
+    _authorize_active_user(user["id"])
+    ws = workspace(user["id"])
+    with ws.state_lock:
+        connected_sql_ids = list(ws.connectors.keys())
+        loaded_file_names = sorted({_sheet_file_name(k, df) for k, df in ws.sheets.items()} | set(ws.lazy_file_sheets.keys()))
+    exported_resource_info: tuple[str, str, str, str] | None = None
+    for cid in connected_sql_ids:
+        if cid == "env":
+            continue
+        try:
+            dec = ENTERPRISE_AUTH.authorize_datasource_action(user["id"], cid, "export_results")
+            if exported_resource_info is None:
+                exported_resource_info = (dec.registry_id or cid, "database", cid, "SQL")
+        except DatabaseAuthorizationError as exc:
+            raise HTTPException(403, str(exc)) from exc
+    for fname in loaded_file_names:
+        if not fname:
+            continue
+        try:
+            fdec = ENTERPRISE_AUTH.authorize_file_resource(user["id"], fname, "export_results", raise_on_deny=True)
+            if exported_resource_info is None:
+                rtype = "CSV File" if fname.lower().endswith(".csv") else "Excel Workbook"
+                exported_resource_info = (fdec.registry_id or f"file:{fname}", "file", fname, rtype)
+        except DatabaseAuthorizationError as exc:
+            raise HTTPException(403, str(exc)) from exc
     try:
         # Check ownership/expiry before committing streaming headers.
         RESULTS.page(result_id, user["id"], page_size=1)
     except ResultUnavailable as exc:
         raise HTTPException(404, str(exc)) from exc
+    if exported_resource_info is not None:
+        rid, rkind, rname, rtype = exported_resource_info
+        ENTERPRISE_AUTH.record_resource_usage(
+            org_id=_resolve_user_org_id(user["id"]),
+            user_id=user["id"],
+            resource_id=rid,
+            resource_kind=rkind,
+            resource_name=rname,
+            resource_type=rtype,
+            activity_type="Export",
+            detail=f"Exported result {result_id} to CSV",
+            execution_status="success",
+        )
     async def chunks():
         iterator = RESULTS.csv_chunks(result_id, user["id"])
         try:
@@ -3139,8 +4749,12 @@ def dashboard_patch(dashboard_id: str, payload: DashboardPatchInput, user: dict 
 async def dashboard_refresh(dashboard_id: str, payload: DashboardRefreshInput, user: dict = Depends(_current_user)):
     try:
         DASHBOARDS.authorize(dashboard_id, user["id"], required_role="viewer")
-    except DashboardAccessError as exc:
+        record_for_auth = DASHBOARDS.get_dashboard(dashboard_id, user["id"])
+        _authorize_dashboard_sources(user["id"], record_for_auth, "dashboard_refresh")
+    except (DashboardAccessError, DatabaseAuthorizationError) as exc:
         raise HTTPException(403, str(exc)) from exc
+    except DashboardNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from exc
     ws = workspace(user["id"])
     req_id = uuid4().hex[:12]
     refresh_key = (user["id"], str(dashboard_id))
@@ -3156,6 +4770,8 @@ async def dashboard_refresh(dashboard_id: str, payload: DashboardRefreshInput, u
 
     def run():
         try:
+            # Revalidate permissions right before executing background/worker refresh
+            _authorize_dashboard_sources(user["id"], record_for_auth, "dashboard_refresh")
             with ws.state_lock:
                 _restore_sheets(ws, user["id"])
                 agent, orch = _dashboard_orchestrator(ws)
@@ -3187,12 +4803,31 @@ async def dashboard_refresh(dashboard_id: str, payload: DashboardRefreshInput, u
         refreshed = await asyncio.to_thread(run)
     except CancelledGeneration:
         return {"dashboard_id": dashboard_id, "stale": True, "request_version": payload.request_version}
-    except DashboardAccessError as exc:
+    except (DashboardAccessError, DatabaseAuthorizationError) as exc:
         raise HTTPException(403, str(exc)) from exc
     except DashboardNotFoundError as exc:
         raise HTTPException(404, str(exc)) from exc
     if refreshed.get("stale"):
         return {"dashboard_id": dashboard_id, "stale": True, "request_version": payload.request_version}
+    try:
+        for sid in _dashboard_referenced_source_ids(record_for_auth):
+            if sid == "env":
+                continue
+            rkind = "file" if sid.startswith("file:") else "database"
+            rname = sid[len("file:"):] if sid.startswith("file:") else sid
+            ENTERPRISE_AUTH.record_resource_usage(
+                org_id=_resolve_user_org_id(user["id"]),
+                user_id=user["id"],
+                resource_id=sid,
+                resource_kind=rkind,
+                resource_name=rname,
+                resource_type="File" if rkind == "file" else "SQL",
+                activity_type="Dashboard Refresh",
+                detail=f"Refreshed dashboard {record_for_auth.get('title') or dashboard_id}",
+                execution_status="success",
+            )
+    except Exception:
+        pass
     return public_dashboard(refreshed)
 
 
@@ -3307,7 +4942,8 @@ def dashboard_export(
 ):
     try:
         record = DASHBOARDS.get_dashboard(dashboard_id, user["id"])
-    except DashboardAccessError as exc:
+        _authorize_dashboard_sources(user["id"], record, "export_results")
+    except (DashboardAccessError, DatabaseAuthorizationError) as exc:
         raise HTTPException(403, str(exc)) from exc
     except DashboardNotFoundError as exc:
         raise HTTPException(404, str(exc)) from exc

@@ -335,6 +335,15 @@ The **Schema Explorer → Plain View** (`frontend/src/components/PlainView.tsx` 
   - Backend: `pytest tests/test_schema_workspace_layout.py`
   - Frontend: `cd frontend && node --experimental-strip-types --test tests/erd-workspace.test.mjs && npm run build`
 
+## 20. Environment-Based Admin Bootstrap (`ATLAS_ADMIN_EMAILS`)
+
+Atlas AI supports bootstrapping Organization Administrators through the `ATLAS_ADMIN_EMAILS` environment variable in `.env` without hardcoding email addresses or modifying customer database permissions:
+
+- **Configuration**: Set `ATLAS_ADMIN_EMAILS` in `.env` to a comma-separated list of registered Atlas account email addresses (e.g., `ATLAS_ADMIN_EMAILS=admin1@company.com, admin2@company.com`). Leave empty by default.
+- **Matching Rules**: Entries are trimmed of surrounding whitespace and matched case-insensitively against the authenticated user's registered account email.
+- **Server-Side Enforcement**: Privileges (`is_org_admin=true`, `is_admin=true`) are applied strictly server-side during authentication, session creation/validation (`_current_user` / `/api/auth/me`), and RBAC authorization (`EnterpriseAuthService.require_admin`). Non-listed accounts retain their existing database-assigned roles, and PostgreSQL RLS policies remain intact.
+- **Restart Requirement**: `.env` is loaded when the backend process starts. After adding or removing emails in `.env`, **restart the Atlas backend server** for the updated list to take effect across authentication, session checks, and Admin Panel access.
+
 ## Documentation Coverage Report
 
 - Eligible inventory: 184 files discovered using exclusions for tests, generated outputs, caches, `artifacts/`, and `data/`.

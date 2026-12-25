@@ -310,8 +310,20 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
                       </div>
                     </div>
 
-                    <Badge tone={db.connected ? 'good' : db.supported === false ? 'warn' : 'neutral'}>
-                      {db.connected ? (
+                    <Badge
+                      tone={
+                        db.access_revoked
+                          ? 'danger'
+                          : db.connected
+                            ? 'good'
+                            : db.supported === false
+                              ? 'warn'
+                              : 'neutral'
+                      }
+                    >
+                      {db.access_revoked ? (
+                        'Access revoked'
+                      ) : db.connected ? (
                         <>
                           <span className="h-1.5 w-1.5 rounded-full bg-[#168B61] dark:bg-[#55B88A]" />
                           Connected
@@ -354,35 +366,43 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
                 </div>
 
                 <div className="mt-4 flex items-center justify-between gap-2 border-t border-[#F6F2EA] pt-3.5 dark:border-[#2C3038]">
-                  <Button
-                    className="!px-3.5 !py-1.5 !text-xs"
-                    disabled={db.supported === false && !db.connected}
-                    busy={busyId === db.id}
-                    onClick={() => void handleDb(db.id, db.connected ? 'disconnect' : 'connect')}
-                    variant={db.connected ? 'ghost' : 'primary'}
-                  >
-                    {db.connected ? (
-                      <>
-                        <Unplug size={13} /> Disconnect
-                      </>
-                    ) : (
-                      <>
-                        <Link2 size={13} /> Connect
-                      </>
-                    )}
-                  </Button>
+                  {db.access_revoked ? (
+                    <span className="text-xs font-medium text-[#BA1A1A] dark:text-[#FFB4AB]">
+                      Access revoked by administrator
+                    </span>
+                  ) : (
+                    <Button
+                      className="!px-3.5 !py-1.5 !text-xs"
+                      disabled={db.supported === false && !db.connected}
+                      busy={busyId === db.id}
+                      onClick={() => void handleDb(db.id, db.connected ? 'disconnect' : 'connect')}
+                      variant={db.connected ? 'ghost' : 'primary'}
+                    >
+                      {db.connected ? (
+                        <>
+                          <Unplug size={13} /> Disconnect
+                        </>
+                      ) : (
+                        <>
+                          <Link2 size={13} /> Connect
+                        </>
+                      )}
+                    </Button>
+                  )}
 
                   <div className="flex items-center gap-1">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      className="!px-2.5 !py-1.5 !text-xs"
-                      disabled={busyId === db.id || db.configured}
-                      onClick={() => setEditingDb({ db, tab: 'connection' })}
-                      title={db.configured ? 'Configured in server .env' : 'Edit connection & database knowledge'}
-                    >
-                      <Pencil size={13} /> Edit
-                    </Button>
+                    {!db.access_revoked && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        className="!px-2.5 !py-1.5 !text-xs"
+                        disabled={busyId === db.id || db.configured}
+                        onClick={() => setEditingDb({ db, tab: 'connection' })}
+                        title={db.configured ? 'Configured in server .env' : 'Edit connection & database knowledge'}
+                      >
+                        <Pencil size={13} /> Edit
+                      </Button>
+                    )}
                     <button
                       type="button"
                       disabled={busyId === db.id || db.configured}
@@ -469,6 +489,7 @@ export default function Sources({ onChanged, refreshTrigger }: Props) {
                       <p className="truncate text-xs font-bold text-[#14213D] dark:text-[#FAF7F2]">
                         {file.filename}
                       </p>
+                      {file.access_revoked && <Badge tone="danger">Access revoked</Badge>}
                       {file.supported === false && <Badge tone="warn">Disabled source</Badge>}
                     </div>
                     <p className="mt-0.5 text-[11px] tabular-nums text-[#3E4A63] dark:text-[#C5C9D0]">

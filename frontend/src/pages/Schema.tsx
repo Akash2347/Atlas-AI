@@ -270,13 +270,21 @@ export default function Schema({
   }, [overview?.sources, sourceRevision]);
 
   // Keep selectedSourceId strictly bound to an actually connected datasource (never 'all')
+  // Immediately unload schema, tables, columns, and ERD view if the active source is disconnected/revoked.
   useEffect(() => {
     if (connectedSources.length === 0) {
       if (selectedSourceId !== '') setSelectedSourceId('');
+      setSchema(null);
+      setSelectedTableKey(null);
+      setPlainView(false);
+      setStatusState('idle');
       return;
     }
     const stillValid = connectedSources.some(s => s.id === selectedSourceId);
     if (!stillValid) {
+      setSchema(null);
+      setSelectedTableKey(null);
+      setPlainView(false);
       const preferred =
         activeSourceId && activeSourceId !== 'all' && connectedSources.some(s => s.id === activeSourceId)
           ? activeSourceId

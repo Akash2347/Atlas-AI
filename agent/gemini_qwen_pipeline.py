@@ -1588,6 +1588,8 @@ class DynamicSchemaBuilder:
 class GeminiSQLGenerator:
     def __init__(self, provider=None):
         self.provider = provider if provider is not None else create_sql_provider(SQL_GENERATION_PROVIDER)
+        self.last_prompt_chars: int = 0
+        self.last_estimated_tokens: int = 0
 
     def generate(
         self,
@@ -1599,16 +1601,23 @@ class GeminiSQLGenerator:
         repair_context: dict | None = None,
         extra_context: dict | None = None,
         knowledge_context: dict | None = None,
+        optimize_payload: bool = True,
     ) -> SQLQuery:
-        sql_generation_schema = schema.get("sql_generation_schema") if isinstance(schema, dict) and isinstance(schema.get("sql_generation_schema"), dict) else schema
+        from agent.schema_selector import estimate_tokens, optimize_sql_generation_schema
+
+        raw_sql_schema = schema.get("sql_generation_schema") if isinstance(schema, dict) and isinstance(schema.get("sql_generation_schema"), dict) else schema
+        sql_generation_schema = optimize_sql_generation_schema(raw_sql_schema) if optimize_payload else raw_sql_schema
         source_context = _source_records(sql_generation_schema)
         compact_sources = [
             {
-                "source_id": item["source_id"],
-                "kind": item["kind"],
-                "dialect": item["dialect"],
-                "database_name": item.get("database_name"),
-                "label": item.get("label"),
+                k: v
+                for k, v in {
+                    "source_id": item["source_id"],
+                    "kind": item["kind"],
+                    "dialect": item["dialect"],
+                    "label": item.get("label") if item.get("label") != item.get("database_name") else None,
+                }.items()
+                if v is not None
             }
             for item in source_context
         ]
@@ -1644,11 +1653,24 @@ class GeminiSQLGenerator:
                 "never silently pick between conflicting definitions (`has_conflict=true`)."
             )
         if repair_context:
-            system += (
-                " The previous SQL attempt failed verification. Inspect `repair_context` (including `previous_sql`, "
-                "`error_category`, `error_message`, `parser_location`, and `verified_relationships`), repair the exact "
-                "syntax, CTE boundary, join, or identifier error while preserving valid clauses, and do not repeat `previous_sql` unchanged."
-            )
+            if repair_context.get("error_category") == "schema_drift_error":
+                system += (
+                    " Physical schema drift was detected and the live datasource metadata has been refreshed. "
+                    "Inspect `repair_context` (including `previous_sql`, `drift_details`, `available_tables`, and "
+                    "`verified_relationships`) and the refreshed `sql_generation_schema`. Use ONLY exact table and "
+                    "column identifiers present in `sql_generation_schema` and `available_tables`, preserving exact "
+                    "schema qualification and dialect. Never invent table names, aliases, columns, or relationships."
+                )
+            else:
+                system += (
+                    " The previous SQL attempt failed verification. Inspect `repair_context` (including `previous_sql`, "
+                    "`error_category`, `error_message`, `parser_location`, `repair_instruction`, `available_tables`, "
+                    "and `verified_relationships`). Follow `repair_instruction` strictly to fix the exact syntax, CTE "
+                    "boundary, join, or identifier error while preserving valid clauses. Use ONLY exact table and column "
+                    "identifiers from `sql_generation_schema` and `available_tables` (preserve exact schema qualification "
+                    "and dialect; never invent table names, singular/plural variants, or unverified `dbo.` prefixes). "
+                    "You MUST produce meaningfully different SQL — never return `previous_sql` unchanged."
+                )
         user_payload = {
             "question": question,
             "active_analysis": active,
@@ -1662,7 +1684,9 @@ class GeminiSQLGenerator:
             user_payload["analytical_context"] = extra_context
         if repair_context:
             user_payload["repair_context"] = repair_context
-        user = json.dumps(user_payload, default=str, ensure_ascii=False)
+        user = json.dumps(user_payload, default=str, ensure_ascii=False, separators=(",", ":"))
+        self.last_prompt_chars = len(system) + len(user)
+        self.last_estimated_tokens = estimate_tokens(system) + estimate_tokens(user)
         parsed = self.provider.generate_json(system, user)
         source_id = parsed.get("source_id", parsed.get("database_id"))
         sql = parsed.get("sql")
@@ -1679,6 +1703,7 @@ class GeminiSQLGenerator:
 def _classify_sql_failure(exc: Exception, raw_sql: str | None, source_schema: dict | None = None) -> dict:
     """Classify a SQL generation, parse, verification, or execution error into structured repair diagnostics."""
     from agent.sql_dialect import SQLSyntaxVerificationError
+    from execution.sql_executor import SchemaChangedError
     from security.sql_reference_errors import SQLReferenceError
 
     msg = str(exc).strip()
@@ -1686,8 +1711,12 @@ def _classify_sql_failure(exc: Exception, raw_sql: str | None, source_schema: di
     parser_location = None
     verified_rels = (source_schema or {}).get("relationships", []) if isinstance(source_schema, dict) else []
     joined_tables: list[str] = []
+    drift_details: dict | None = None
 
-    if isinstance(exc, SQLSyntaxVerificationError):
+    if isinstance(exc, SchemaChangedError):
+        category = "schema_drift_error"
+        drift_details = dict(getattr(exc, "drift_details", None) or {})
+    elif isinstance(exc, SQLSyntaxVerificationError):
         category = exc.category or "sql_parse_error"
         parser_location = {"line": exc.line, "col": exc.col, "excerpt": exc.excerpt}
     elif isinstance(exc, RelationshipVerificationError):
@@ -1696,7 +1725,7 @@ def _classify_sql_failure(exc: Exception, raw_sql: str | None, source_schema: di
         if exc.verified_relationships:
             verified_rels = exc.verified_relationships
     elif isinstance(exc, SQLReferenceError) or any(
-        token in msg_cf for token in ("unknown column", "unknown table", "no such table", "no such column", "not in allowed_tables", "unrecognized column", "invalid column")
+        token in msg_cf for token in ("unknown column", "unknown table", "no such table", "no such column", "not in allowed_tables", "unrecognized column", "invalid column", "outside the live schema")
     ):
         category = "schema_reference_error"
     elif "parseerror" in type(exc).__name__.casefold() or "expecting )" in msg_cf or "syntax error" in msg_cf:
@@ -1709,6 +1738,11 @@ def _classify_sql_failure(exc: Exception, raw_sql: str | None, source_schema: di
         category = "sql_verification_error"
 
     instructions_by_category = {
+        "schema_drift_error": (
+            "The live datasource schema was refreshed after physical drift was detected. "
+            "Use ONLY exact table identifiers listed in `available_tables` and their exact columns in `sql_generation_schema`, "
+            "preserving exact schema qualification and SQL dialect."
+        ),
         "malformed_cte_boundary": (
             "Fix the malformed CTE boundary or stray alias before `)` (for example, remove any stray token after GROUP BY/ORDER BY inside a CTE before `), next_cte AS (`) and ensure every CTE has balanced parentheses."
         ),
@@ -1722,7 +1756,8 @@ def _classify_sql_failure(exc: Exception, raw_sql: str | None, source_schema: di
             "Join tables and CTEs only using the verified foreign-key column pairs listed in `verified_relationships`. Do not join tables on unverified columns with similar names."
         ),
         "schema_reference_error": (
-            "Use only exact table and column identifiers present in `sql_generation_schema`. Do not reference non-existent columns or out-of-scope aliases."
+            "Use ONLY exact table identifiers listed in `available_tables` and their exact column names present in `sql_generation_schema`. "
+            "Preserve exact schema qualification and dialect (never invent table names, singularize/pluralize names, or add/remove schema prefixes like `dbo.`)."
         ),
         "dialect_error": (
             "Rewrite the unsupported syntax or function using the connected database's exact SQL dialect and capabilities."
@@ -1731,6 +1766,33 @@ def _classify_sql_failure(exc: Exception, raw_sql: str | None, source_schema: di
     repair_instruction = instructions_by_category.get(
         category, "Fix the reported verification error in `previous_sql` while preserving the user's requested metrics and dimensions."
     )
+    if category == "relationship_verification_error" and "missing an on condition" in msg_cf:
+        repair_instruction = (
+            "The previous SQL used a CROSS JOIN or a JOIN without an ON condition backed by `verified_relationships`. "
+            "Eliminate the unconditioned JOIN by using verified FK ON predicates from `verified_relationships`, "
+            "conditional aggregation (`CASE WHEN`), a scalar subquery in `SELECT`, or a single-row aggregate CTE. "
+            "Do NOT return `previous_sql` unchanged."
+        )
+
+    available_tables: list[str] = []
+    available_columns_by_table: dict[str, list[str]] = {}
+    if isinstance(source_schema, dict) and isinstance(source_schema.get("tables"), dict):
+        tables_dict = source_schema["tables"]
+        available_tables = sorted(str(t) for t in tables_dict.keys())
+        if category in {"schema_reference_error", "schema_drift_error", "relationship_verification_error"}:
+            sql_cf = (raw_sql or "").casefold()
+            for tname in available_tables:
+                tmeta = tables_dict.get(tname) or {}
+                cols = list((tmeta.get("columns") or {}).keys()) if isinstance(tmeta, dict) else []
+                short_name = tname.split(".")[-1].casefold()
+                if (
+                    len(available_tables) <= 10
+                    or tname.casefold() in sql_cf
+                    or short_name in sql_cf
+                    or (drift_details and tname in (drift_details.get("changed_tables") or {}))
+                ):
+                    available_columns_by_table[tname] = cols
+
     summary_parts = [f"[{category}] {msg[:450]}"]
     if parser_location and parser_location.get("line") is not None:
         summary_parts.append(
@@ -1740,7 +1802,7 @@ def _classify_sql_failure(exc: Exception, raw_sql: str | None, source_schema: di
         summary_parts.append(f"Joined tables: {', '.join(joined_tables)}")
     summary_parts.append(f"Repair instruction: {repair_instruction}")
 
-    return {
+    out = {
         "error_category": category,
         "error_message": msg[:700],
         "previous_sql": (raw_sql or "")[:4000],
@@ -1750,6 +1812,13 @@ def _classify_sql_failure(exc: Exception, raw_sql: str | None, source_schema: di
         "repair_instruction": repair_instruction,
         "feedback_summary": " | ".join(summary_parts),
     }
+    if available_tables:
+        out["available_tables"] = available_tables
+    if available_columns_by_table:
+        out["available_columns_by_table"] = available_columns_by_table
+    if drift_details is not None:
+        out["drift_details"] = drift_details
+    return out
 
 
 def _active_analysis_context(
@@ -2014,6 +2083,31 @@ class SQLVerifier:
                 return pts
             return set()
 
+        def is_scalar_cte_or_subquery(src) -> bool:
+            """True only when `src` is a CTE/subquery guaranteed to return at most 1 row
+            (scalar aggregate without GROUP BY, or explicit LIMIT/TOP 1).
+            All internal joins inside `src` are independently verified by `traverse_scope`."""
+            if not isinstance(src, Scope):
+                return False
+            expr = src.expression
+            if not isinstance(expr, exp.Select):
+                return False
+            limit = expr.args.get("limit")
+            if limit is not None:
+                lim_expr = limit.expression if hasattr(limit, "expression") else limit.this
+                if isinstance(lim_expr, exp.Literal) and not lim_expr.is_string and str(lim_expr.this) == "1":
+                    return True
+            if expr.args.get("group") is None:
+                select_exprs = expr.expressions or []
+                has_agg = any(
+                    any(True for _ in item.find_all(exp.AggFunc))
+                    and not any(True for _ in item.find_all(exp.Window))
+                    for item in select_exprs
+                )
+                if has_agg:
+                    return True
+            return False
+
         all_physical_referenced = {
             pt for node in tree.find_all(exp.Table) if node.name and (pt := resolve_physical_table(node))
         }
@@ -2057,6 +2151,14 @@ class SQLVerifier:
                 joined_phys_tables = source_physical_tables(joined_src) if joined_src is not None else set()
 
                 if on is None and not using:
+                    # Allow CROSS JOIN only when attaching a verified single-row scalar CTE/subquery
+                    # (e.g. benchmark/comparison total against other rows); all internal joins inside
+                    # each CTE are independently verified by traverse_scope(tree).
+                    other_sources = [src for al, src in sources.items() if al != joined_alias]
+                    if is_scalar_cte_or_subquery(joined_src) or (
+                        len(other_sources) == 1 and is_scalar_cte_or_subquery(other_sources[0])
+                    ):
+                        continue
                     # Cross join or unconditioned join between distinct physical tables is not backed by a verified FK
                     other_phys = set()
                     for al, src in sources.items():
@@ -2132,6 +2234,11 @@ class SQLVerifier:
 
                 if not observed_edges_by_pair:
                     if same_origin_key_matches:
+                        continue
+                    other_sources = [src for al, src in sources.items() if al != joined_alias]
+                    if is_scalar_cte_or_subquery(joined_src) or (
+                        len(other_sources) == 1 and is_scalar_cte_or_subquery(other_sources[0])
+                    ):
                         continue
                     raise RelationshipVerificationError(
                         "A join is not supported by verified relationship metadata",
@@ -2255,7 +2362,12 @@ class ResultInterpreter:
         if self.qwen is None:
             LOG.warning("result_interpretation_failed request_id=%s category=model_unavailable duration_s=%.3f",
                         request_id, time.perf_counter() - started)
-            LOG.info("deterministic_answer_fallback request_id=%s reason=model_unavailable", request_id)
+            LOG.info(
+                "deterministic_answer_fallback request_id=%s reason=model_unavailable "
+                "response_generator=deterministic_formatter fallback_reason=model_unavailable "
+                "interpretation_source=sql_result_deterministic_fallback",
+                request_id,
+            )
             self.last_follow_up_suggestions = generate_follow_up_suggestions(
                 question, fallback, result, schema=schema, history=conversation,
             )
@@ -2448,20 +2560,46 @@ class ResultInterpreter:
             limitations = list(dict.fromkeys(
                 [item for item in (description_limitation, limitation, *claim_report.extra_limitations) if item]
             ))
-            LOG.info("result_interpretation_completed request_id=%s answer_style=%s validation=%s final_answer=%s duration_s=%.3f",
-                     request_id, response.get("answer_style", "model_selected"),
-                     validation_status["status"] if validation_status else "SUCCESS",
-                     final_status,
-                     time.perf_counter() - started)
-            LOG.info("qwen_interpretation_final request_id=%s status=%s validation=%s", request_id, final_status,
-                     validation_status["status"] if validation_status else "SUCCESS")
+            used_fallback = final_status == "FALLBACK" or not answer.strip()
+            resp_gen = "deterministic_formatter" if used_fallback else "qwen"
+            fb_reason = (
+                "claim_validation_failed"
+                if (claim_report.issues and claim_report.hard_fallback)
+                else ("answer_validation_failed" if used_fallback else "none")
+            )
+            interp_src = "sql_result_deterministic_fallback" if used_fallback else "qwen_llm"
+            LOG.info(
+                "result_interpretation_completed request_id=%s answer_style=%s validation=%s final_answer=%s "
+                "response_generator=%s fallback_reason=%s interpretation_source=%s duration_s=%.3f",
+                request_id, response.get("answer_style", "model_selected"),
+                validation_status["status"] if validation_status else "SUCCESS",
+                final_status,
+                resp_gen,
+                fb_reason,
+                interp_src,
+                time.perf_counter() - started,
+            )
+            LOG.info(
+                "qwen_interpretation_final request_id=%s status=%s validation=%s "
+                "response_generator=%s fallback_reason=%s interpretation_source=%s",
+                request_id, final_status,
+                validation_status["status"] if validation_status else "SUCCESS",
+                resp_gen,
+                fb_reason,
+                interp_src,
+            )
             return final_answer_text, description, visualization, limitations
         except Exception as exc:
             reason = getattr(exc, "category", None) or ("timeout" if "timeout" in str(exc).casefold() else "interpretation_failure")
             LOG.warning("result_interpretation_failed request_id=%s category=%s qwen_model=%s duration_s=%.3f error_type=%s",
                         request_id, reason, getattr(self.qwen, "model", None), time.perf_counter() - started,
                         type(exc).__name__)
-            LOG.info("deterministic_answer_fallback request_id=%s reason=%s", request_id, reason)
+            LOG.info(
+                "deterministic_answer_fallback request_id=%s reason=%s "
+                "response_generator=deterministic_formatter fallback_reason=%s "
+                "interpretation_source=sql_result_deterministic_fallback",
+                request_id, reason, reason,
+            )
             self.last_follow_up_suggestions = generate_follow_up_suggestions(
                 question, fallback, result, schema=schema, history=conversation,
             )
@@ -2766,10 +2904,11 @@ class ResultInterpreter:
 class AtlasPipeline:
     def __init__(self, sql_connectors: dict, excel_sources: dict, *, qwen=None, gemini=None,
                  provider: str | None = None, model: str | None = None, schema_understanding=None,
-                 knowledge_store=None):
+                 knowledge_store=None, enable_query_schema_selection: bool = True):
         self.sql_connectors = sql_connectors
         self.excel_sources = excel_sources
         self.knowledge_store = knowledge_store
+        self.enable_query_schema_selection = enable_query_schema_selection
         self.qwen = qwen or QwenClient()
         if gemini is not None:
             self.sql_provider = gemini
@@ -2778,6 +2917,8 @@ class AtlasPipeline:
             self.provider_name = (provider or SQL_GENERATION_PROVIDER or "amd").strip().lower()
             self.sql_provider = create_sql_provider(self.provider_name, model)
         self.schema_builder = DynamicSchemaBuilder(self.qwen)
+        from agent.schema_selector import QuerySchemaSelector
+        self.schema_selector = QuerySchemaSelector()
         from agent.schema_understanding import SchemaUnderstanding
         self.schema_understanding = schema_understanding or SchemaUnderstanding(
             model=getattr(self.qwen, "model", None) or QWEN_MODEL,
@@ -2808,6 +2949,98 @@ class AtlasPipeline:
             authorization_context=authorization_context,
         )
 
+    @staticmethod
+    def _next_expansion_stage(current_stage: int, error_category: str, next_attempt: int, max_attempts: int) -> int:
+        # Separate recovery paths by error category:
+        # - Physical schema drift is recovered via live metadata refresh + stage 0 re-selection (NOT blind full fallback).
+        # - Syntax / parse / dialect errors do NOT need expanded schema context.
+        # - Missing relationship -> expand verified relationship paths (stage 2, or 3 on final retry).
+        # - Missing table/column reference -> expand columns/tables (stage + 1, or 3 on final retry).
+        # - Analytical / evaluator feedback -> expand relevant context only when justified.
+        if error_category == "schema_drift_error":
+            return 0
+        if error_category in {"sql_parse_error", "malformed_cte_boundary", "sql_truncated", "dialect_error"}:
+            return current_stage
+        expandable = {
+            "schema_reference_error",
+            "relationship_verification_error",
+            "evaluator_feedback",
+            "analytical_correctness_error",
+        }
+        if error_category not in expandable or current_stage >= 3:
+            return current_stage
+        if next_attempt >= max_attempts:
+            return 3
+        if error_category == "relationship_verification_error":
+            return min(3, max(current_stage + 1, 2))
+        return min(3, current_stage + 1)
+
+    def _refresh_source_schema_on_drift(
+        self,
+        source_id: str,
+        context: dict,
+        sql_gen_snapshot: dict,
+    ) -> tuple[bool, float]:
+        """Refresh live physical metadata for a single drifted SQL datasource while preserving
+        RBAC/ABAC restrictions, prior descriptions for unchanged objects, and immutable DB snapshots.
+        """
+        connector = self.sql_connectors.get(str(source_id))
+        if connector is None or not callable(getattr(connector, "get_schema_metadata", None)):
+            return False, 0.0
+        t0 = __import__("time").perf_counter()
+        from metadata.schema_engine import project_schema_for_restrictions
+        from metadata.schema_inspector import inspect_sql_database, invalidate_cached_sql_schema
+
+        invalidate_cached_sql_schema(connector)
+        fresh = inspect_sql_database(connector)
+        prior_ctx_db = ((context.get("sql") or {}).get("databases") or {}).get(str(source_id)) or {}
+        prior_gen_db = ((sql_gen_snapshot.get("sql") or {}).get("databases") or {}).get(str(source_id)) or {}
+        restrictions = prior_ctx_db.get("_restrictions") or prior_gen_db.get("_restrictions")
+
+        projected_fresh = (
+            project_schema_for_restrictions(fresh, restrictions)
+            if isinstance(restrictions, dict) and restrictions
+            else copy.deepcopy(fresh)
+        )
+
+        # Carry forward non-sensitive identity/enrichment descriptions for unchanged tables & columns
+        for meta_key in ("_org_id", "_canonical_db_id", "_snapshot_id", "_snapshot_version", "_instance_id", "_instance_version", "label"):
+            if meta_key not in projected_fresh and prior_ctx_db.get(meta_key) is not None:
+                projected_fresh[meta_key] = copy.deepcopy(prior_ctx_db[meta_key])
+        prior_tables = prior_ctx_db.get("tables") or {}
+        for tname, tmeta in (projected_fresh.get("tables") or {}).items():
+            old_t = prior_tables.get(tname)
+            if not isinstance(tmeta, dict) or not isinstance(old_t, dict):
+                continue
+            if not tmeta.get("description") and old_t.get("description"):
+                tmeta["description"] = old_t["description"]
+            old_cols = old_t.get("columns") or {}
+            for cname, cmeta in (tmeta.get("columns") or {}).items():
+                old_c = old_cols.get(cname)
+                if isinstance(cmeta, dict) and isinstance(old_c, dict):
+                    if not cmeta.get("description") and old_c.get("description"):
+                        cmeta["description"] = old_c["description"]
+
+        context.setdefault("sql", {}).setdefault("databases", {})[str(source_id)] = copy.deepcopy(projected_fresh)
+        sql_gen_snapshot.setdefault("sql", {}).setdefault("databases", {})[str(source_id)] = copy.deepcopy(projected_fresh)
+        refresh_ms = (__import__("time").perf_counter() - t0) * 1000.0
+        return True, refresh_ms
+
+    @staticmethod
+    def _datasource_types_label(schema: dict) -> str:
+        kinds: list[str] = []
+        for db in ((schema.get("sql") or {}).get("databases") or {}).values():
+            if isinstance(db, dict):
+                d = str(db.get("dialect") or "sql")
+                if d not in kinds:
+                    kinds.append(d)
+        for ex in (schema.get("excel") or {}).values():
+            if isinstance(ex, dict):
+                k = str(ex.get("kind") or "excel")
+                if k not in kinds:
+                    kinds.append(k)
+        return ",".join(kinds) or "unknown"
+
     def run(
         self,
         question: str,
@@ -2820,6 +3053,7 @@ class AtlasPipeline:
         sql_generation_schema: dict | None = None,
         schema_resolution_mode: str | None = None,
         extra_context: dict | None = None,
+        use_query_schema_selection: bool | None = None,
     ):
         started = __import__("time").perf_counter()
         budget = active_budget.get()
@@ -2885,6 +3119,14 @@ class AtlasPipeline:
         failure_stage = "sql_generation"
         stop_reason = "completed"
         execution_seconds = 0.0
+        selection_enabled = self.enable_query_schema_selection if use_query_schema_selection is None else bool(use_query_schema_selection)
+        expansion_stage = 0
+        expansion_reason = "initial_selection"
+        expansion_attempts = 0
+        schema_drift_refreshes = 0
+        schema_refresh_ms = 0.0
+        last_selection = None
+        ds_types_label = self._datasource_types_label(sql_gen_snapshot)
         for attempts in range(1, ATLAS_SQL_GENERATION_MAX_CALLS + 1):
             activity("sql_generation", f"{self.provider_name.title()} SQL generation attempt {attempts}")
             stage = "sql_generation"
@@ -2893,6 +3135,41 @@ class AtlasPipeline:
             verify_seconds = 0.0
             repair_seconds = 0.0
             try:
+                if selection_enabled:
+                    with measure_stage(f"schema_selection_attempt_{attempts}"):
+                        last_selection = self.schema_selector.select(
+                            question,
+                            sql_gen_snapshot,
+                            conversation=conversation,
+                            knowledge_context=knowledge_by_source,
+                            expansion_stage=expansion_stage,
+                            expansion_reason=expansion_reason,
+                        )
+                    attempt_schema = last_selection.schema
+                    PERF_LOG.info(
+                        "query_schema_selected request_id=%s attempt=%d mode=%s orig_tables=%d selected_tables=%d "
+                        "orig_cols=%d selected_cols=%d rel_paths_expanded=%d expansion_stage=%d expansion_attempts=%d "
+                        "expansion_reason=%s confidence=%.3f selection_ms=%.3f datasource_type=%s provider=%s",
+                        request_id, attempts, last_selection.mode,
+                        last_selection.original_table_count, last_selection.selected_table_count,
+                        last_selection.original_column_count, last_selection.selected_column_count,
+                        last_selection.relationship_paths_expanded, last_selection.expansion_stage,
+                        expansion_attempts, last_selection.expansion_reason, last_selection.confidence,
+                        last_selection.selection_ms, ds_types_label, self.provider_name,
+                    )
+                    LOG.info(
+                        "query_schema_selected request_id=%s attempt=%d mode=%s orig_tables=%d selected_tables=%d "
+                        "orig_cols=%d selected_cols=%d rel_paths_expanded=%d expansion_stage=%d "
+                        "expansion_reason=%s confidence=%.3f selection_ms=%.3f datasource_type=%s provider=%s",
+                        request_id, attempts, last_selection.mode,
+                        last_selection.original_table_count, last_selection.selected_table_count,
+                        last_selection.original_column_count, last_selection.selected_column_count,
+                        last_selection.relationship_paths_expanded, last_selection.expansion_stage,
+                        last_selection.expansion_reason, last_selection.confidence,
+                        last_selection.selection_ms, ds_types_label, self.provider_name,
+                    )
+                else:
+                    attempt_schema = sql_gen_snapshot
                 if attempts > 1 and repair_context is not None:
                     PERF_LOG.info("sql_repair_started request_id=%s attempt=%d category=%s",
                                   request_id, attempts, repair_context.get("error_category"))
@@ -2906,18 +3183,25 @@ class AtlasPipeline:
                 with measure_stage(f"sql_generation_attempt_{attempts}"):
                     if isinstance(self.generator, GeminiSQLGenerator):
                         query = self.generator.generate(
-                            question, sql_gen_snapshot, feedback, conversation,
+                            question, attempt_schema, feedback, conversation,
                             repair_context=repair_context,
                             extra_context=extra_context,
                             knowledge_context=knowledge_by_source,
+                            optimize_payload=selection_enabled,
                         )
                     else:
-                        query = self.generator.generate(question, sql_gen_snapshot, feedback, conversation)
+                        query = self.generator.generate(question, attempt_schema, feedback, conversation)
                 gen_seconds = __import__("time").perf_counter() - gen_started
-                PERF_LOG.info("sql_generation_completed request_id=%s provider=%s model=%s attempt=%d duration_s=%.3f",
-                              request_id, self.provider_name, getattr(self.sql_provider, "model", None), attempts, gen_seconds)
-                LOG.info("sql_generation_completed request_id=%s provider=%s model=%s attempt=%d duration_s=%.3f",
-                         request_id, self.provider_name, getattr(self.sql_provider, "model", None), attempts, gen_seconds)
+                prompt_chars = getattr(self.generator, "last_prompt_chars", 0)
+                est_tokens = getattr(self.generator, "last_estimated_tokens", 0)
+                PERF_LOG.info(
+                    "sql_generation_completed request_id=%s provider=%s model=%s attempt=%d duration_s=%.3f prompt_chars=%d est_tokens=%d",
+                    request_id, self.provider_name, getattr(self.sql_provider, "model", None), attempts, gen_seconds, prompt_chars, est_tokens,
+                )
+                LOG.info(
+                    "sql_generation_completed request_id=%s provider=%s model=%s attempt=%d duration_s=%.3f prompt_chars=%d est_tokens=%d",
+                    request_id, self.provider_name, getattr(self.sql_provider, "model", None), attempts, gen_seconds, prompt_chars, est_tokens,
+                )
                 if attempts > 1 and repair_context is not None:
                     repair_seconds = gen_seconds
                     PERF_LOG.info("sql_repair_completed request_id=%s attempt=%d duration_s=%.3f",
@@ -2987,6 +3271,13 @@ class AtlasPipeline:
                         stop_reason = "duplicate_sql_and_feedback"
                         break
                     failed_sql_feedback.add(fb_key)
+                    next_stage = self._next_expansion_stage(
+                        expansion_stage, "analytical_correctness_error", attempts + 1, ATLAS_SQL_GENERATION_MAX_CALLS
+                    )
+                    if next_stage > expansion_stage:
+                        expansion_stage = next_stage
+                        expansion_reason = "analytical_correctness_error"
+                        expansion_attempts += 1
                     continue
                 verify_seconds = __import__("time").perf_counter() - verify_started
                 PERF_LOG.info("sql_verification_completed request_id=%s attempt=%d duration_s=%.3f status=VERIFIED",
@@ -3017,6 +3308,13 @@ class AtlasPipeline:
                         "status": "evaluator_rejected",
                         "error_category": "evaluator_feedback",
                     })
+                    next_stage = self._next_expansion_stage(
+                        expansion_stage, "evaluator_feedback", attempts + 1, ATLAS_SQL_GENERATION_MAX_CALLS
+                    )
+                    if next_stage > expansion_stage:
+                        expansion_stage = next_stage
+                        expansion_reason = "evaluator_feedback"
+                        expansion_attempts += 1
                     continue
                 activity("sql_verified", "SQL passed deterministic safety and schema verification")
                 with measure_stage("database_connection_wait"):
@@ -3060,9 +3358,13 @@ class AtlasPipeline:
                         "status": "executed",
                     })
                     from agent.query_history import record_query
+                    _hist_uid = int(owner) if str(owner or "").isdigit() else None
+                    _hist_db_meta = ((context.get("sql") or {}).get("databases") or {}).get(str(query.database_id)) or {}
+                    _hist_org = _hist_db_meta.get("_org_id") if isinstance(_hist_db_meta, dict) else None
                     record_query(question, verification.sql, stage="executed", attempt=attempts,
                                  dialect=verification.dialect, database_id=str(query.database_id),
-                                 conversation_id=scope, execution_status="success")
+                                 conversation_id=scope, execution_status="success",
+                                 user_id=_hist_uid, org_id=_hist_org)
                 finally:
                     if isinstance(connector, _DataFrameSQLiteConnector):
                         connector.connection.close()
@@ -3112,6 +3414,23 @@ class AtlasPipeline:
                         stop_reason = f"non_retryable_gateway_error:{exc.provider_code or exc.category}"
                         break
                     continue
+                from execution.sql_executor import SchemaChangedError
+                if isinstance(exc, SchemaChangedError) and query is not None and getattr(query, "database_id", None) and schema_drift_refreshes < 1:
+                    refreshed, ref_ms = self._refresh_source_schema_on_drift(str(query.database_id), context, sql_gen_snapshot)
+                    if refreshed:
+                        schema_drift_refreshes += 1
+                        schema_refresh_ms += ref_ms
+                        failed_raw_sqls.clear()
+                        expansion_stage = 0
+                        expansion_reason = "physical_schema_refreshed"
+                        PERF_LOG.info(
+                            "schema_drift_refreshed request_id=%s source_id=%s refresh_ms=%.2f drift=%s",
+                            request_id, str(query.database_id), ref_ms, getattr(exc, "drift_details", {}),
+                        )
+                        LOG.info(
+                            "schema_drift_refreshed request_id=%s source_id=%s refresh_ms=%.2f drift=%s",
+                            request_id, str(query.database_id), ref_ms, getattr(exc, "drift_details", {}),
+                        )
                 target_source_schema = None
                 if query is not None and getattr(query, "database_id", None):
                     try:
@@ -3137,14 +3456,29 @@ class AtlasPipeline:
                     "status": "failed",
                     "error_category": repair_context["error_category"],
                 })
+                if repair_context["error_category"] != "schema_drift_error":
+                    next_stage = self._next_expansion_stage(
+                        expansion_stage, repair_context["error_category"], attempts + 1, ATLAS_SQL_GENERATION_MAX_CALLS
+                    )
+                    if next_stage > expansion_stage:
+                        expansion_stage = next_stage
+                        expansion_reason = repair_context["error_category"]
+                        expansion_attempts += 1
                 result = None
                 if "identical invalid sql unchanged on retry" in str(exc).casefold():
                     break
         if result is None or query is None or verification is None:
             from agent.query_history import record_query
+            _fail_uid = int(owner) if str(owner or "").isdigit() else None
+            _fail_org = None
+            for _dbm in ((context.get("sql") or {}).get("databases") or {}).values():
+                if isinstance(_dbm, dict) and _dbm.get("_org_id"):
+                    _fail_org = _dbm.get("_org_id")
+                    break
             record_query(question, "", stage="failed", attempt=attempts,
                          conversation_id=scope, execution_status="failed",
-                         error="SQL generation or verification failed")
+                         error="SQL generation or verification failed",
+                         user_id=_fail_uid, org_id=_fail_org)
             if isinstance(failure, ModelGatewayError):
                 provider_label = failure.provider.title()
                 cat = str(failure.category or "").lower()
@@ -3342,7 +3676,18 @@ class AtlasPipeline:
                   "total_seconds": total_seconds, "total_ms": round(total_seconds * 1000),
                   "measured_stage_seconds": measured_seconds,
                   "unaccounted_seconds": max(0.0, total_seconds - measured_seconds),
-                  "execution_seconds": execution_seconds, "sql_generation_strategy": "gemini"}
+                  "execution_seconds": execution_seconds, "sql_generation_strategy": "gemini",
+                  "prompt_chars": getattr(self.generator, "last_prompt_chars", 0),
+                  "estimated_prompt_tokens": getattr(self.generator, "last_estimated_tokens", 0),
+                  "schema_drift_refreshes": schema_drift_refreshes,
+                  "schema_refresh_ms": round(schema_refresh_ms, 3)}
+        if last_selection is not None:
+            timing["schema_selection"] = {
+                **last_selection.to_log_dict(),
+                "expansion_attempts": expansion_attempts,
+                "datasource_type": ds_types_label,
+                "provider": self.provider_name,
+            }
         if budget:
             timing["stages"] = {name: round(seconds * 1000, 3) for name, seconds in budget.stages.items()}
             timing["sub_stages"] = {name: round(seconds * 1000, 3) for name, seconds in budget.sub_stages.items()}
@@ -3387,26 +3732,43 @@ class AtlasPipeline:
         result = None
         last_error: str | None = None
         analytical_warnings: list[str] = []
+        expansion_stage = 0
+        expansion_reason = "initial_selection"
+        schema_drift_refreshes = 0
+        work_schema = copy.deepcopy(schema)
+        work_gen_schema = copy.deepcopy(gen_schema)
 
         for attempt in range(1, ATLAS_SQL_GENERATION_MAX_CALLS + 1):
             check_cancelled()
             try:
+                if self.enable_query_schema_selection:
+                    dash_selection = self.schema_selector.select(
+                        question,
+                        work_gen_schema,
+                        conversation=[],
+                        expansion_stage=expansion_stage,
+                        expansion_reason=expansion_reason,
+                    )
+                    attempt_gen_schema = dash_selection.schema
+                else:
+                    attempt_gen_schema = work_gen_schema
                 if isinstance(self.generator, GeminiSQLGenerator):
                     query = self.generator.generate(
                         question,
-                        gen_schema,
+                        attempt_gen_schema,
                         feedback,
                         conversation=[],
                         repair_context=repair_context,
                         extra_context=extra_context,
+                        optimize_payload=self.enable_query_schema_selection,
                     )
                 else:
-                    query = self.generator.generate(question, gen_schema, feedback, [])
+                    query = self.generator.generate(question, attempt_gen_schema, feedback, [])
                 raw_sql_key = " ".join((query.sql or "").strip().split())
                 if raw_sql_key and raw_sql_key in failed_raw_sqls:
                     raise ValueError("SQL provider returned identical invalid SQL unchanged on retry")
                 validate_sql_structure(query.sql)
-                verification = self.verifier.verify(query, schema)
+                verification = self.verifier.verify(query, work_schema)
                 check = validate_analytical_sql(
                     verification.sql,
                     verification.schema,
@@ -3458,14 +3820,29 @@ class AtlasPipeline:
                         failed_raw_sqls.add(raw_sql_key)
                 if isinstance(exc, ModelGatewayError) and not exc.retryable:
                     break
+                from execution.sql_executor import SchemaChangedError
+                if isinstance(exc, SchemaChangedError) and query is not None and getattr(query, "database_id", None) and schema_drift_refreshes < 1:
+                    refreshed, _ = self._refresh_source_schema_on_drift(str(query.database_id), work_schema, work_gen_schema)
+                    if refreshed:
+                        schema_drift_refreshes += 1
+                        failed_raw_sqls.clear()
+                        expansion_stage = 0
+                        expansion_reason = "physical_schema_refreshed"
                 target_schema = None
                 if query is not None and getattr(query, "database_id", None):
                     try:
-                        target_schema, _ = self.verifier.source_schema(schema, str(query.database_id))
+                        target_schema, _ = self.verifier.source_schema(work_schema, str(query.database_id))
                     except Exception:
                         target_schema = None
                 repair_context = _classify_sql_failure(exc, getattr(query, "sql", None), target_schema)
                 feedback = [repair_context["feedback_summary"]]
+                if repair_context["error_category"] != "schema_drift_error":
+                    next_stage = self._next_expansion_stage(
+                        expansion_stage, repair_context["error_category"], attempt + 1, ATLAS_SQL_GENERATION_MAX_CALLS
+                    )
+                    if next_stage > expansion_stage:
+                        expansion_stage = next_stage
+                        expansion_reason = repair_context["error_category"]
                 result = None
 
         if result is None or query is None or verification is None:

@@ -19,6 +19,7 @@ import {
   Plus,
   Search,
   Settings as SettingsIcon,
+  ShieldCheck,
   Trash2,
   X,
 } from 'lucide-react';
@@ -28,7 +29,7 @@ import { Badge, CollapsibleDeleteItem } from './UI';
 import { useDeleteCollapse } from '../lib/useDeleteCollapse';
 import ThemeToggle from './ThemeToggle';
 
-export type Page = 'overview' | 'chat' | 'sources' | 'schema' | 'history' | 'settings' | 'email';
+export type Page = 'overview' | 'chat' | 'sources' | 'schema' | 'history' | 'settings' | 'email' | 'admin';
 
 type Props = {
   children: ReactNode;
@@ -72,6 +73,7 @@ const pageTitles: Record<Page, string> = {
   history: 'Query history',
   settings: 'Settings',
   email: 'Email reports',
+  admin: 'Admin Panel',
 };
 
 export default function Layout({
@@ -108,6 +110,7 @@ export default function Layout({
 
   const connectedSources = overview?.sources ?? [];
   const currentChat = chats.find(c => c.id === currentChatId);
+  const isAdmin = Boolean(user.is_admin || user.is_platform_admin || user.is_org_admin);
 
   useEffect(() => {
     const outside = (event: MouseEvent) => {
@@ -160,6 +163,7 @@ export default function Layout({
       { key: 'overview', label: 'Dashboard', Icon: LayoutDashboard },
       ...navItems,
       { key: 'email', label: 'Email reports', Icon: Mail },
+      ...(isAdmin ? [{ key: 'admin' as Page, label: 'Admin Panel', Icon: ShieldCheck }] : []),
     ];
     const matchedPages = q ? pages.filter(p => p.label.toLowerCase().includes(q)) : pages;
     const matchedChats = (q ? chats.filter(c => c.title.toLowerCase().includes(q)) : chats).slice(0, 6);
@@ -184,7 +188,9 @@ export default function Layout({
             ? 3
             : page === 'history'
               ? 4
-              : 5;
+              : page === 'admin' && isAdmin
+                ? 6
+                : 5;
 
   const renderSidebarContent = (collapsed: boolean) => (
     <div className="flex h-full flex-col bg-[#F6F2EA] dark:bg-[#141619]">
@@ -307,6 +313,29 @@ export default function Layout({
               </button>
             );
           })}
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => navigate('admin')}
+              title="Admin Panel"
+              data-testid="nav-admin-panel"
+              className={cn(
+                'nav-item',
+                collapsed && 'justify-center px-2',
+                page === 'admin' && 'nav-active',
+              )}
+            >
+              <ShieldCheck size={16} strokeWidth={1.6} className="shrink-0" />
+              {!collapsed && (
+                <>
+                  <span className="flex-1 truncate">Admin Panel</span>
+                  <span className="rounded-sm bg-[#F7E6C4] px-1.5 py-0.5 text-[10px] font-semibold text-[#412D00] dark:bg-[#3B2B08] dark:text-[#FFDEA4]">
+                    Admin
+                  </span>
+                </>
+              )}
+            </button>
+          )}
         </nav>
 
         {/* Recent Chats */}

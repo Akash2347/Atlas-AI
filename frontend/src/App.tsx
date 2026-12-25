@@ -18,8 +18,25 @@ const Schema = lazy(() => import('./pages/Schema'));
 const Email = lazy(() => import('./pages/Email'));
 const History = lazy(() => import('./pages/History'));
 const Settings = lazy(() => import('./pages/Settings'));
+const AdminPanel = lazy(() => import('./pages/AdminPanel'));
 
 export const TOAST_AUTO_DISMISS_MS = 1500;
+
+export function resolvePageFromPathname(pathname: string): Page {
+  const clean = (pathname || '/').replace(/\/+$/, '') || '/';
+  if (clean === '/admin' || clean.startsWith('/admin/')) return 'admin';
+  if (clean === '/overview') return 'overview';
+  if (clean === '/sources') return 'sources';
+  if (clean === '/schema') return 'schema';
+  if (clean === '/history') return 'history';
+  if (clean === '/settings') return 'settings';
+  if (clean === '/email') return 'email';
+  return 'chat';
+}
+
+export function pathForPage(page: Page): string {
+  return page === 'chat' ? '/chat' : `/${page}`;
+}
 
 function ThemedToaster() {
   const { theme } = useTheme();
@@ -72,7 +89,9 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, { hasError: bo
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [initializing, setInitializing] = useState(true);
-  const [page, setPage] = useState<Page>('chat');
+  const [page, setPage] = useState<Page>(() =>
+    typeof window !== 'undefined' ? resolvePageFromPathname(window.location.pathname) : 'chat',
+  );
   const [mobileMenu, setMobileMenu] = useState(false);
   const [chatGenerating, setChatGenerating] = useState(false);
   const [chatSession, setChatSession] = useState(0);
@@ -101,6 +120,33 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onPopState = () => {
+      const next = resolvePageFromPathname(window.location.pathname);
+      const isAdmin = Boolean(user?.is_admin || user?.is_platform_admin || user?.is_org_admin);
+      if (next === 'admin' && user && !isAdmin) {
+        window.history.replaceState(null, '', '/chat');
+        setPage('chat');
+        return;
+      }
+      setPage(next);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [user]);
+
+  useEffect(() => {
+    if (!user) return;
+    const isAdmin = Boolean(user.is_admin || user.is_platform_admin || user.is_org_admin);
+    if (page === 'admin' && !isAdmin) {
+      setPage('chat');
+      if (typeof window !== 'undefined') {
+        window.history.replaceState(null, '', '/chat');
+      }
+    }
+  }, [user, page]);
+
+  useEffect(() => {
     api
       .me()
       .then(response => setUser(response.user))
@@ -118,6 +164,46 @@ export default function App() {
     }
   }, [user, refreshOverview, refreshChats]);
 
+  // Real-time per-user SSE stream for instant datasource revocation & permission updates
+  useEffect(() => {
+    if (!user || typeof window === 'undefined' || typeof EventSource === 'undefined') return;
+    const es = new EventSource('/api/events/stream', { withCredentials: true });
+    const onRevoked = (ev: MessageEvent) => {
+      try {
+        const data = JSON.parse(ev.data || '{}') as {
+          resource_name?: string;
+          source_ids?: string[];
+        };
+        const revokedIds = Array.isArray(data.source_ids) ? data.source_ids : [];
+        clearSchemaClientCache();
+        setActiveSourceId(current => (revokedIds.includes(current) ? '' : current));
+        setSourceRevision(r => r + 1);
+        void refreshOverview();
+        toast.error(
+          data.resource_name
+            ? `Access to ${data.resource_name} was revoked by an administrator.`
+            : 'Access to a data source was revoked by an administrator.',
+        );
+      } catch {
+        clearSchemaClientCache();
+        setSourceRevision(r => r + 1);
+        void refreshOverview();
+      }
+    };
+    const onPermUpdated = () => {
+      clearSchemaClientCache();
+      setSourceRevision(r => r + 1);
+      void refreshOverview();
+    };
+    es.addEventListener('resource_revoked', onRevoked as EventListener);
+    es.addEventListener('permissions_updated', onPermUpdated as EventListener);
+    return () => {
+      es.removeEventListener('resource_revoked', onRevoked as EventListener);
+      es.removeEventListener('permissions_updated', onPermUpdated as EventListener);
+      es.close();
+    };
+  }, [user, refreshOverview]);
+
   useEffect(() => {
     const sources = overview?.sources ?? [];
     if (sources.length === 0) {
@@ -133,7 +219,14 @@ export default function App() {
     setChatGenerating(false);
     setChatSession(x => x + 1);
     setUser(next);
-    setPage('chat');
+    const requestedPage =
+      typeof window !== 'undefined' ? resolvePageFromPathname(window.location.pathname) : 'chat';
+    const isAdmin = Boolean(next.is_admin || next.is_platform_admin || next.is_org_admin);
+    const landing: Page = requestedPage === 'admin' && !isAdmin ? 'chat' : requestedPage;
+    setPage(landing);
+    if (typeof window !== 'undefined' && requestedPage === 'admin' && !isAdmin) {
+      window.history.replaceState(null, '', '/chat');
+    }
     setChatId(null);
     setChats([]);
     setOverview(null);
@@ -153,6 +246,9 @@ export default function App() {
     setOverview(null);
     setChats([]);
     setPage('chat');
+    if (typeof window !== 'undefined') {
+      window.history.replaceState(null, '', '/');
+    }
   };
 
   const newChat = () => {
@@ -161,6 +257,9 @@ export default function App() {
     setChatId(null);
     setInitialPrompt(undefined);
     setPage('chat');
+    if (typeof window !== 'undefined' && window.location.pathname !== '/chat') {
+      window.history.pushState(null, '', '/chat');
+    }
     setMobileMenu(false);
   };
 
@@ -168,6 +267,9 @@ export default function App() {
     setChatId(id);
     setInitialPrompt(undefined);
     setPage('chat');
+    if (typeof window !== 'undefined' && window.location.pathname !== '/chat') {
+      window.history.pushState(null, '', '/chat');
+    }
     setMobileMenu(false);
   };
 
@@ -220,7 +322,27 @@ export default function App() {
   };
 
   const navigate = (next: Page) => {
+    const isAdmin = Boolean(user?.is_admin || user?.is_platform_admin || user?.is_org_admin);
+    if (next === 'admin' && !isAdmin) {
+      setPage('chat');
+      if (typeof window !== 'undefined') {
+        window.history.replaceState(null, '', '/chat');
+      }
+      setMobileMenu(false);
+      return;
+    }
     setPage(next);
+    if (typeof window !== 'undefined') {
+      const targetPath = pathForPage(next);
+      const currentPath = window.location.pathname;
+      if (next === 'admin') {
+        if (!currentPath.startsWith('/admin')) {
+          window.history.pushState(null, '', '/admin');
+        }
+      } else if (currentPath !== targetPath) {
+        window.history.pushState(null, '', targetPath);
+      }
+    }
     setMobileMenu(false);
     if (next === 'overview') void refreshOverview();
   };
@@ -333,6 +455,9 @@ export default function App() {
               />
             )}
             {page === 'email' && <Email />}
+            {page === 'admin' && (user.is_admin || user.is_platform_admin || user.is_org_admin) && (
+              <AdminPanel />
+            )}
           </Suspense>
         </Layout>
       )}

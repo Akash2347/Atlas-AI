@@ -61,6 +61,9 @@ class DashboardStore:
 
     def _ensure_intelligence_tables(self) -> None:
         with self._connect() as conn:
+            if conn.dialect_name == "postgresql":
+                # PostgreSQL DDL is owned exclusively by `atlas_migrator` via Alembic.
+                return
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS dashboard_intelligence_cache (

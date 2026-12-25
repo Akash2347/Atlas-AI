@@ -5,7 +5,112 @@ import {
   sanitizeStreamErrorPayload,
 } from './errorSanitizer.ts';
 
-export type User = { id: number; name: string; email: string };
+export type User = {
+  id: number;
+  name: string;
+  email: string;
+  role?: string;
+  is_admin?: boolean;
+  is_platform_admin?: boolean;
+  is_org_admin?: boolean;
+};
+
+export type AdminEmployeeSearchItem = {
+  user_id: number;
+  employee_id: string;
+  name: string;
+  email: string;
+  logged_in_status: 'Active' | 'Offline' | string;
+  department: string;
+};
+
+export type AdminEmployeeSearchResponse = {
+  items: AdminEmployeeSearchItem[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+};
+
+export type AdminEmployeeProfile = {
+  user_id: number;
+  employee_id: string;
+  full_name: string;
+  email: string;
+  department: string;
+  account_status: 'Active' | 'Revoked' | string;
+};
+
+export type AdminResourcePermissionScope = {
+  allowed_units: string[];
+  restricted_columns: string[];
+  operations: string[];
+  summary: string;
+};
+
+export type AdminEmployeeResource = {
+  resource_id: string;
+  resource_kind: 'database' | 'file';
+  name: string;
+  filename?: string;
+  resource_type: string;
+  dialect?: string;
+  file_type?: string;
+  access_status: 'Granted' | 'Revoked';
+  usage_status: 'Used' | 'Not recently used' | 'Never used' | string;
+  last_successful_access: string | null;
+  permission_scope: AdminResourcePermissionScope;
+  units_label: string;
+  available_units: string[];
+  available_columns: string[];
+  columns_by_unit: Record<string, string[]>;
+  supported_operations: string[];
+};
+
+export type AdminEmployeeResourcesResponse = {
+  items: AdminEmployeeResource[];
+  total: number;
+  total_all: number;
+};
+
+export type AdminUsageActivityItem = {
+  id: number;
+  resource_id: string;
+  resource_kind: 'database' | 'file' | string;
+  resource_name: string;
+  resource_type: string;
+  activity_type: string;
+  detail: string;
+  table_or_sheet: string;
+  execution_status: string;
+  timestamp: string;
+};
+
+export type AdminUsageActivityResponse = {
+  items: AdminUsageActivityItem[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+};
+
+export type AdminAuditLogItem = {
+  id: number;
+  action: string;
+  resource: string;
+  resource_id: string;
+  administrator: string;
+  timestamp: string;
+  reason: string;
+};
+
+export type AdminAuditLogResponse = {
+  items: AdminAuditLogItem[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+};
 export type Chat = { id: number; title: string; created_at: string; updated_at: string };
 export type DashboardLayoutItem = { x: number; y: number; w: number; h: number };
 export type DashboardFilter = {
@@ -300,6 +405,7 @@ export type Database = {
   auth_mode?: 'sql' | 'windows';
   target_fingerprint?: string;
   connected: boolean;
+  access_revoked?: boolean;
   configured?: boolean;
   supported?: boolean;
   knowledge?: DatabaseKnowledgeSummary;
@@ -419,7 +525,7 @@ export type KnowledgeDocumentDetail = {
     created_at: string;
   }>;
 };
-export type SavedFile = { filename: string; size: number; supported?: boolean };
+export type SavedFile = { filename: string; size: number; supported?: boolean; access_revoked?: boolean };
 export type FilesInfo = { files: SavedFile[]; sheets: string[] };
 export type Column = { type: string; nullable?: boolean; primary_key?: boolean; hint?: string };
 export type SchemaRelationship = {
@@ -723,6 +829,78 @@ export const api = {
       `/dashboards/${encodeURIComponent(id)}/email`,
       { method: 'POST', body: JSON.stringify(payload) },
     ),
+  adminSearchEmployees: (params: { q?: string; page?: number; page_size?: number } = {}) => {
+    const qs = new URLSearchParams();
+    if (params.q) qs.set('q', params.q);
+    if (params.page) qs.set('page', String(params.page));
+    if (params.page_size) qs.set('page_size', String(params.page_size));
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request<AdminEmployeeSearchResponse>(`/admin/employees${suffix}`);
+  },
+  adminGetEmployee: (userId: number) =>
+    request<AdminEmployeeProfile>(`/admin/employees/${encodeURIComponent(String(userId))}`),
+  adminGetEmployeeResources: (
+    userId: number,
+    params: { type?: string; access?: string; q?: string } = {},
+  ) => {
+    const qs = new URLSearchParams();
+    if (params.type && params.type !== 'all') qs.set('type', params.type);
+    if (params.access && params.access !== 'all') qs.set('access', params.access);
+    if (params.q) qs.set('q', params.q);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request<AdminEmployeeResourcesResponse>(
+      `/admin/employees/${encodeURIComponent(String(userId))}/resources${suffix}`,
+    );
+  },
+  adminUpdateEmployeeResourcePermissions: (
+    userId: number,
+    resourceId: string,
+    payload: {
+      allowed_units: string[];
+      restricted_columns: string[];
+      operations: string[];
+      reason: string;
+    },
+  ) =>
+    request<{ ok: boolean; resource_id: string; access_status: string; permission_scope: AdminResourcePermissionScope }>(
+      `/admin/employees/${encodeURIComponent(String(userId))}/resources/${encodeURIComponent(resourceId)}/permissions`,
+      { method: 'PUT', body: JSON.stringify(payload) },
+    ),
+  adminRevokeEmployeeResourceAccess: (
+    userId: number,
+    resourceId: string,
+    payload: { reason: string },
+  ) =>
+    request<{ ok: boolean; resource_id: string; access_status: string }>(
+      `/admin/employees/${encodeURIComponent(String(userId))}/resources/${encodeURIComponent(resourceId)}/revoke`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    ),
+  adminGetEmployeeUsage: (
+    userId: number,
+    params: { resource_type?: string; activity_type?: string; page?: number; page_size?: number } = {},
+  ) => {
+    const qs = new URLSearchParams();
+    if (params.resource_type && params.resource_type !== 'all') qs.set('resource_type', params.resource_type);
+    if (params.activity_type && params.activity_type !== 'all') qs.set('activity_type', params.activity_type);
+    if (params.page) qs.set('page', String(params.page));
+    if (params.page_size) qs.set('page_size', String(params.page_size));
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request<AdminUsageActivityResponse>(
+      `/admin/employees/${encodeURIComponent(String(userId))}/usage${suffix}`,
+    );
+  },
+  adminGetEmployeeAudit: (
+    userId: number,
+    params: { page?: number; page_size?: number } = {},
+  ) => {
+    const qs = new URLSearchParams();
+    if (params.page) qs.set('page', String(params.page));
+    if (params.page_size) qs.set('page_size', String(params.page_size));
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request<AdminAuditLogResponse>(
+      `/admin/employees/${encodeURIComponent(String(userId))}/audit${suffix}`,
+    );
+  },
 };
 
 export type TableStreamEventData =
