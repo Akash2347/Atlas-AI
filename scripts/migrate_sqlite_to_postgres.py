@@ -34,7 +34,6 @@ MIGRATION_TABLES = [
     "dashboard_filter_cache",
     "dashboard_profile_cache",
     "schema_workspace_layouts",
-    "analytical_metadata",
     "datasource_documents",
     "datasource_knowledge_versions",
     "datasource_active_knowledge",

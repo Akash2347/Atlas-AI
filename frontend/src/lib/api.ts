@@ -251,9 +251,6 @@ export type ResultData = {
   verification?: { status: string; scope?: string; diagnostics?: Array<{ constraint: string; reason: string; clause_text?: string | null }> } | null;
   assumptions?: string[]; limitations?: string[];
   visualization?: { recommended: boolean; chart_type?: import('./chartContract').ChartType; title?: string; description?: string; x_axis?: string | null; y_axis?: string | null; category_field?: string | null; value_field?: string | null; series?: string[]; stacked?: boolean; reason?: string };
-  metric_resolution?: { state: 'VERIFIED' | 'INFERRED' | 'AMBIGUOUS' | 'UNSUPPORTED'; question?: string; ontology?: { enabled: boolean }; metrics: Array<{ requested_metric: string; definition: string; semantic_state: string }>;
-    outcomes?: Array<{ requested_metric: string; outcome: string; semantic_state?: string; execution_authorized: boolean; evidence: string[]; candidate_expression?: unknown; candidate_id?: string; concept_id?: string; display_formula?: string; formula_template?: string; aggregation?: string; input_grain?: Record<string, string[] | null>; output_grain?: string[]; ontology_version?: string; assumptions?: string[]; missing_information?: string[]; physical_bindings?: Array<{ name: string; source_ref?: string }>; source_scope?: Record<string, { source_id: string; table: string }> }>;
-    candidates?: Array<{ metric: string; expression: unknown; provenance: string[][]; structurally_valid: boolean; execution_permitted: boolean; limitation: string }> };
   provenance?: Array<{ kind: string; source_id: string; table: string }>;
   performance?: { request_id?: string; model_calls?: number; total_seconds?: number; total_ms?: number; response_time_ms?: number; cache_hits?: number; tot_branches?: number; execution_seconds?: number; sql_generation_strategy?: string; stages?: Record<string, number> } | null;
 } | null;
@@ -445,7 +442,7 @@ export type SchemaResponse = {
   source_kind?: string;
   schema: {
     sql: Record<string, DbSchema>;
-    excel: Record<string, { columns: Record<string, Column>; source_file?: string; sheet?: string }>;
+    excel: Record<string, { description?: string; columns: Record<string, Column>; source_file?: string; sheet?: string }>;
   };
   status: Record<string, string>;
   errors?: Record<string, string>;

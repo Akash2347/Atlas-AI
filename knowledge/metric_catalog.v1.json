@@ -1,0 +1,1096 @@
+{
+  "catalog_id": "atlas_standard_metrics",
+  "version": "1.0.0",
+  "qualifiers": [
+    "gross",
+    "net",
+    "active",
+    "total",
+    "average",
+    "distinct"
+  ],
+  "units": {
+    "currency": [
+      "USD",
+      "EUR",
+      "INR",
+      "GBP",
+      "JPY",
+      "CAD",
+      "AUD",
+      "CHF",
+      "CNY",
+      "HKD",
+      "SGD",
+      "NZD",
+      "KRW",
+      "AED",
+      "SAR",
+      "QAR",
+      "KWD",
+      "BHD",
+      "OMR",
+      "BRL",
+      "MXN",
+      "ARS",
+      "CLP",
+      "COP",
+      "PEN",
+      "ZAR",
+      "NGN",
+      "KES",
+      "EGP",
+      "SEK",
+      "NOK",
+      "DKK",
+      "PLN",
+      "CZK",
+      "HUF",
+      "RON",
+      "TRY",
+      "RUB",
+      "UAH",
+      "IDR",
+      "MYR",
+      "THB",
+      "PHP",
+      "VND",
+      "PKR",
+      "BDT",
+      "LKR",
+      "NPR",
+      "$",
+      "€",
+      "₹",
+      "£",
+      "¥",
+      "₩",
+      "₽",
+      "₺",
+      "₫",
+      "₱",
+      "₦",
+      "฿",
+      "₪",
+      "₴",
+      "currency",
+      "money",
+      "dollar",
+      "dollars",
+      "rupee",
+      "rupees",
+      "euro",
+      "euros",
+      "pound",
+      "pounds",
+      "yen",
+      "yuan"
+    ],
+    "quantity": [
+      "item",
+      "items",
+      "unit",
+      "units",
+      "piece",
+      "pieces",
+      "pcs",
+      "count",
+      "order",
+      "orders",
+      "row",
+      "rows",
+      "record",
+      "records",
+      "user",
+      "users",
+      "customer",
+      "customers",
+      "seat",
+      "seats",
+      "guest",
+      "guests",
+      "pax",
+      "ticket",
+      "tickets",
+      "employee",
+      "employees"
+    ],
+    "time": [
+      "ms",
+      "millisecond",
+      "milliseconds",
+      "s",
+      "sec",
+      "secs",
+      "second",
+      "seconds",
+      "min",
+      "mins",
+      "minute",
+      "minutes",
+      "hr",
+      "hrs",
+      "hour",
+      "hours",
+      "day",
+      "days",
+      "week",
+      "weeks",
+      "month",
+      "months",
+      "quarter",
+      "quarters",
+      "year",
+      "years"
+    ],
+    "percentage": [
+      "%",
+      "pct",
+      "percent",
+      "percentage",
+      "bps",
+      "basis points"
+    ],
+    "ratio": [
+      "ratio",
+      "rate",
+      "index",
+      "multiplier",
+      "factor"
+    ],
+    "weight": [
+      "mg",
+      "g",
+      "gram",
+      "grams",
+      "kg",
+      "kilogram",
+      "kilograms",
+      "lb",
+      "lbs",
+      "pound",
+      "pounds",
+      "oz",
+      "ton",
+      "tons",
+      "tonne",
+      "tonnes"
+    ],
+    "distance": [
+      "mm",
+      "cm",
+      "m",
+      "meter",
+      "meters",
+      "km",
+      "kilometer",
+      "kilometers",
+      "in",
+      "inch",
+      "inches",
+      "ft",
+      "foot",
+      "feet",
+      "mi",
+      "mile",
+      "miles"
+    ]
+  },
+  "metrics": [
+    {
+      "id": "base.record_count",
+      "aliases": [
+        "record count",
+        "row count",
+        "total records",
+        "total rows",
+        "count"
+      ],
+      "definition": "Total number of records in the scoped population.",
+      "unit_dimensions": {
+        "quantity": 1
+      },
+      "reported_unit_dimensions": [],
+      "dependencies": [],
+      "formulas": [
+        {
+          "id": "count_all",
+          "expression": "COUNT(*)",
+          "operands": [],
+          "aggregation": null
+        }
+      ]
+    },
+    {
+      "id": "base.distinct_entity_count",
+      "aliases": [
+        "unique count",
+        "distinct count",
+        "unique entities",
+        "distinct identifiers"
+      ],
+      "definition": "Count of distinct non-null entity identifiers in the scoped population.",
+      "unit_dimensions": {
+        "quantity": 1
+      },
+      "reported_unit_dimensions": [],
+      "dependencies": [],
+      "formulas": [
+        {
+          "id": "count_distinct",
+          "expression": "COUNT(DISTINCT {entity_id})",
+          "operands": [
+            "entity_id"
+          ],
+          "aggregation": null
+        }
+      ]
+    },
+    {
+      "id": "finance.revenue",
+      "aliases": [
+        "revenue",
+        "turnover",
+        "sales proceeds",
+        "gross revenue",
+        "net revenue"
+      ],
+      "definition": "Income from ordinary business activities. Gross billings, net sales, collections and recognized revenue are distinct interpretations.",
+      "unit_dimensions": {
+        "currency": 1
+      },
+      "reported_unit_dimensions": [],
+      "dependencies": [],
+      "formulas": [
+        {
+          "id": "amount",
+          "expression": "SUM({amount})",
+          "operands": [
+            "amount"
+          ],
+          "aggregation": null
+        },
+        {
+          "id": "price_quantity",
+          "expression": "SUM({price} * {quantity})",
+          "operands": [
+            "price",
+            "quantity"
+          ],
+          "aggregation": null
+        }
+      ]
+    },
+    {
+      "id": "commerce.total_sales",
+      "aliases": [
+        "total sales",
+        "sales",
+        "sales amount",
+        "gmv"
+      ],
+      "definition": "The additive monetary sales amount at the requested grain.",
+      "unit_dimensions": {
+        "currency": 1
+      },
+      "reported_unit_dimensions": [],
+      "dependencies": [],
+      "formulas": [
+        {
+          "id": "amount",
+          "expression": "SUM({amount})",
+          "operands": [
+            "amount"
+          ],
+          "aggregation": null
+        },
+        {
+          "id": "price_quantity",
+          "expression": "SUM({price} * {quantity})",
+          "operands": [
+            "price",
+            "quantity"
+          ],
+          "aggregation": null
+        }
+      ]
+    },
+    {
+      "id": "finance.gross_profit",
+      "aliases": [
+        "gross profit",
+        "gross income",
+        "profit"
+      ],
+      "definition": "Revenue less the cost of goods or services sold; excludes other expenses.",
+      "unit_dimensions": {
+        "currency": 1
+      },
+      "reported_unit_dimensions": [],
+      "dependencies": [
+        "finance.revenue"
+      ],
+      "formulas": [
+        {
+          "id": "reported",
+          "expression": "SUM({gross_income})",
+          "operands": [
+            "gross_income"
+          ],
+          "aggregation": null
+        },
+        {
+          "id": "revenue_cost",
+          "expression": "SUM({amount}) - SUM({cost})",
+          "operands": [
+            "amount",
+            "cost"
+          ],
+          "aggregation": null
+        }
+      ]
+    },
+    {
+      "id": "finance.net_profit",
+      "aliases": [
+        "net profit",
+        "net income",
+        "profit",
+        "earnings after tax"
+      ],
+      "definition": "Revenue less all applicable costs and expenses, including taxes and financing where applicable.",
+      "unit_dimensions": {
+        "currency": 1
+      },
+      "reported_unit_dimensions": [],
+      "dependencies": [
+        "finance.revenue",
+        "finance.gross_profit"
+      ],
+      "formulas": [
+        {
+          "id": "reported",
+          "expression": "SUM({net_income})",
+          "operands": [
+            "net_income"
+          ],
+          "aggregation": null
+        },
+        {
+          "id": "revenue_cost_expenses",
+          "expression": "SUM({amount}) - SUM({cost}) - SUM({expenses})",
+          "operands": [
+            "amount",
+            "cost",
+            "expenses"
+          ],
+          "aggregation": null
+        }
+      ]
+    },
+    {
+      "id": "finance.profit_margin",
+      "aliases": [
+        "profit margin",
+        "gross margin",
+        "net margin",
+        "gross profit margin",
+        "net profit margin"
+      ],
+      "definition": "A specified profit divided by the corresponding revenue. A ratio of totals, not an average of row margins.",
+      "unit_dimensions": {},
+      "reported_unit_dimensions": [
+        {
+          "percent": 1
+        },
+        {
+          "percentage": 1
+        }
+      ],
+      "dependencies": [
+        "finance.revenue",
+        "finance.gross_profit",
+        "finance.net_profit"
+      ],
+      "formulas": [
+        {
+          "id": "net",
+          "expression": "SUM({net_income}) / SUM({amount})",
+          "operands": [
+            "net_income",
+            "amount"
+          ],
+          "aggregation": null
+        },
+        {
+          "id": "gross",
+          "expression": "SUM({gross_income}) / SUM({amount})",
+          "operands": [
+            "gross_income",
+            "amount"
+          ],
+          "aggregation": null
+        },
+        {
+          "id": "gross_derived",
+          "expression": "(SUM({amount}) - SUM({cost})) / SUM({amount})",
+          "operands": [
+            "amount",
+            "cost"
+          ],
+          "aggregation": null
+        },
+        {
+          "id": "net_derived",
+          "expression": "(SUM({amount}) - SUM({cost}) - SUM({expenses})) / SUM({amount})",
+          "operands": [
+            "amount",
+            "cost",
+            "expenses"
+          ],
+          "aggregation": null
+        }
+      ]
+    },
+    {
+      "id": "commerce.units_sold",
+      "aliases": [
+        "units sold",
+        "items sold",
+        "quantity sold",
+        "total quantity"
+      ],
+      "definition": "The additive quantity of units sold.",
+      "unit_dimensions": {
+        "quantity": 1
+      },
+      "reported_unit_dimensions": [],
+      "dependencies": [],
+      "formulas": [
+        {
+          "id": "quantity",
+          "expression": "SUM({quantity})",
+          "operands": [
+            "quantity"
+          ],
+          "aggregation": null
+        }
+      ]
+    },
+    {
+      "id": "commerce.average_selling_price",
+      "aliases": [
+        "average selling price",
+        "selling price",
+        "average sale price",
+        "asp"
+      ],
+      "definition": "The average of inspected unit selling prices.",
+      "unit_dimensions": {
+        "currency": 1,
+        "quantity": -1
+      },
+      "reported_unit_dimensions": [],
+      "dependencies": [],
+      "formulas": [
+        {
+          "id": "price",
+          "expression": "AVG({price})",
+          "operands": [
+            "price"
+          ],
+          "aggregation": null
+        },
+        {
+          "id": "weighted_price",
+          "expression": "SUM({amount}) / SUM({quantity})",
+          "operands": [
+            "amount",
+            "quantity"
+          ],
+          "aggregation": null
+        }
+      ]
+    },
+    {
+      "id": "commerce.order_count",
+      "aliases": [
+        "order count",
+        "number of orders",
+        "orders",
+        "total orders"
+      ],
+      "definition": "The count of distinct inspected orders.",
+      "unit_dimensions": {
+        "quantity": 1
+      },
+      "reported_unit_dimensions": [],
+      "dependencies": [],
+      "formulas": [
+        {
+          "id": "distinct",
+          "expression": "COUNT(DISTINCT {order_id})",
+          "operands": [
+            "order_id"
+          ],
+          "aggregation": null
+        }
+      ]
+    },
+    {
+      "id": "commerce.average_order_value",
+      "aliases": [
+        "average order value",
+        "average basket value",
+        "aov"
+      ],
+      "definition": "Total compatible sales divided by distinct orders.",
+      "unit_dimensions": {
+        "currency": 1,
+        "quantity": -1
+      },
+      "reported_unit_dimensions": [],
+      "dependencies": [
+        "commerce.total_sales",
+        "commerce.order_count"
+      ],
+      "formulas": [
+        {
+          "id": "sales_per_order",
+          "expression": "SUM({amount}) / COUNT(DISTINCT {order_id})",
+          "operands": [
+            "amount",
+            "order_id"
+          ],
+          "aggregation": null
+        }
+      ]
+    },
+    {
+      "id": "commerce.revenue_per_customer",
+      "aliases": [
+        "revenue per customer",
+        "sales per customer",
+        "arpu",
+        "average revenue per user"
+      ],
+      "definition": "Compatible sales divided by distinct customers.",
+      "unit_dimensions": {
+        "currency": 1,
+        "quantity": -1
+      },
+      "reported_unit_dimensions": [],
+      "dependencies": [
+        "commerce.total_sales"
+      ],
+      "formulas": [
+        {
+          "id": "sales_per_customer",
+          "expression": "SUM({amount}) / COUNT(DISTINCT {customer_id})",
+          "operands": [
+            "amount",
+            "customer_id"
+          ],
+          "aggregation": null
+        }
+      ]
+    },
+    {
+      "id": "customer.active_customers",
+      "aliases": [
+        "active customers",
+        "active customer count",
+        "unique customers",
+        "customer count",
+        "total customers"
+      ],
+      "definition": "Distinct customer identifiers observed in the scoped dataset or period.",
+      "unit_dimensions": {
+        "quantity": 1
+      },
+      "reported_unit_dimensions": [],
+      "dependencies": [],
+      "formulas": [
+        {
+          "id": "distinct_customers",
+          "expression": "COUNT(DISTINCT {customer_id})",
+          "operands": [
+            "customer_id"
+          ],
+          "aggregation": null
+        }
+      ]
+    },
+    {
+      "id": "customer.retention_rate",
+      "aliases": [
+        "retention rate",
+        "customer retention rate",
+        "repeat rate"
+      ],
+      "definition": "Share of a starting customer cohort active in a subsequent period.",
+      "unit_dimensions": {},
+      "reported_unit_dimensions": [],
+      "dependencies": [
+        "customer.active_customers"
+      ],
+      "formulas": []
+    },
+    {
+      "id": "saas.mrr",
+      "aliases": [
+        "mrr",
+        "monthly recurring revenue",
+        "recurring revenue"
+      ],
+      "definition": "Sum of normalized monthly recurring subscription amounts.",
+      "unit_dimensions": {
+        "currency": 1
+      },
+      "reported_unit_dimensions": [],
+      "dependencies": [],
+      "formulas": [
+        {
+          "id": "sum_mrr",
+          "expression": "SUM({recurring_amount})",
+          "operands": [
+            "recurring_amount"
+          ],
+          "aggregation": null
+        }
+      ]
+    },
+    {
+      "id": "operations.stock_movement",
+      "aliases": [
+        "stock movement",
+        "units moved",
+        "inventory movement"
+      ],
+      "definition": "The additive quantity of stock movement.",
+      "unit_dimensions": {
+        "quantity": 1
+      },
+      "reported_unit_dimensions": [],
+      "dependencies": [],
+      "formulas": [
+        {
+          "id": "sum",
+          "expression": "SUM({quantity})",
+          "operands": [
+            "quantity"
+          ],
+          "aggregation": null
+        }
+      ]
+    },
+    {
+      "id": "operations.fulfilment_rate",
+      "aliases": [
+        "fulfilment rate",
+        "fulfillment rate",
+        "fill rate"
+      ],
+      "definition": "Fulfilled quantity divided by ordered quantity for the same population.",
+      "unit_dimensions": {},
+      "reported_unit_dimensions": [],
+      "dependencies": [],
+      "formulas": [
+        {
+          "id": "ratio",
+          "expression": "SUM({fulfilled}) / SUM({ordered})",
+          "operands": [
+            "fulfilled",
+            "ordered"
+          ],
+          "aggregation": null
+        }
+      ]
+    },
+    {
+      "id": "operations.defect_rate",
+      "aliases": [
+        "defect rate",
+        "defective rate"
+      ],
+      "definition": "Defective units divided by inspected or produced units.",
+      "unit_dimensions": {},
+      "reported_unit_dimensions": [],
+      "dependencies": [],
+      "formulas": [
+        {
+          "id": "ratio",
+          "expression": "SUM({defects}) / SUM({processed})",
+          "operands": [
+            "defects",
+            "processed"
+          ],
+          "aggregation": null
+        }
+      ]
+    },
+    {
+      "id": "operations.average_processing_time",
+      "aliases": [
+        "average processing time",
+        "average cycle time",
+        "processing time",
+        "average delivery time",
+        "average transit time",
+        "average lead time",
+        "average turnaround time",
+        "average tat",
+        "average resolution time",
+        "average response time"
+      ],
+      "definition": "The average of inspected processing, transit, or resolution durations.",
+      "unit_dimensions": {
+        "time": 1
+      },
+      "reported_unit_dimensions": [],
+      "dependencies": [],
+      "formulas": [
+        {
+          "id": "average",
+          "expression": "AVG({duration})",
+          "operands": [
+            "duration"
+          ],
+          "aggregation": null
+        }
+      ]
+    },
+    {
+      "id": "operations.inventory_turnover",
+      "aliases": [
+        "inventory turnover",
+        "stock turnover"
+      ],
+      "definition": "Cost of goods sold divided by compatible inventory valuation.",
+      "unit_dimensions": {},
+      "reported_unit_dimensions": [],
+      "dependencies": [],
+      "formulas": [
+        {
+          "id": "ratio",
+          "expression": "SUM({cost}) / AVG({inventory})",
+          "operands": [
+            "cost",
+            "inventory"
+          ],
+          "aggregation": null
+        }
+      ]
+    },
+    {
+      "id": "logistics_service.total_refunds",
+      "aliases": [
+        "total refunds",
+        "refund amount",
+        "total returns value",
+        "return value"
+      ],
+      "definition": "Sum of monetary refunds or return credits in the scoped period.",
+      "unit_dimensions": {
+        "currency": 1
+      },
+      "reported_unit_dimensions": [],
+      "dependencies": [],
+      "formulas": [
+        {
+          "id": "sum_refunds",
+          "expression": "SUM({refund_amount})",
+          "operands": [
+            "refund_amount"
+          ],
+          "aggregation": null
+        }
+      ]
+    },
+    {
+      "id": "logistics_service.ticket_count",
+      "aliases": [
+        "ticket count",
+        "number of tickets",
+        "shipment count",
+        "number of shipments",
+        "case count"
+      ],
+      "definition": "Count of distinct support tickets, cases, or shipments.",
+      "unit_dimensions": {
+        "quantity": 1
+      },
+      "reported_unit_dimensions": [],
+      "dependencies": [],
+      "formulas": [
+        {
+          "id": "distinct_tickets",
+          "expression": "COUNT(DISTINCT {ticket_id})",
+          "operands": [
+            "ticket_id"
+          ],
+          "aggregation": null
+        }
+      ]
+    },
+    {
+      "id": "workforce.headcount",
+      "aliases": [
+        "headcount",
+        "employee count",
+        "staff count",
+        "number of employees",
+        "active employees"
+      ],
+      "definition": "Count of distinct employee identifiers.",
+      "unit_dimensions": {
+        "quantity": 1
+      },
+      "reported_unit_dimensions": [],
+      "dependencies": [],
+      "formulas": [
+        {
+          "id": "distinct_employees",
+          "expression": "COUNT(DISTINCT {employee_id})",
+          "operands": [
+            "employee_id"
+          ],
+          "aggregation": null
+        }
+      ]
+    },
+    {
+      "id": "workforce.total_payroll",
+      "aliases": [
+        "total payroll",
+        "total salary",
+        "total compensation",
+        "payroll cost"
+      ],
+      "definition": "Sum of employee salary or compensation amounts.",
+      "unit_dimensions": {
+        "currency": 1
+      },
+      "reported_unit_dimensions": [],
+      "dependencies": [],
+      "formulas": [
+        {
+          "id": "sum_salary",
+          "expression": "SUM({salary})",
+          "operands": [
+            "salary"
+          ],
+          "aggregation": null
+        }
+      ]
+    },
+    {
+      "id": "marketing.impressions",
+      "aliases": [
+        "impressions",
+        "ad impressions",
+        "page views"
+      ],
+      "definition": "The additive number of measured ad impressions.",
+      "unit_dimensions": {
+        "quantity": 1
+      },
+      "reported_unit_dimensions": [],
+      "dependencies": [],
+      "formulas": [
+        {
+          "id": "sum",
+          "expression": "SUM({impressions})",
+          "operands": [
+            "impressions"
+          ],
+          "aggregation": null
+        }
+      ]
+    },
+    {
+      "id": "marketing.clicks",
+      "aliases": [
+        "clicks",
+        "ad clicks"
+      ],
+      "definition": "The additive number of measured ad clicks.",
+      "unit_dimensions": {
+        "quantity": 1
+      },
+      "reported_unit_dimensions": [],
+      "dependencies": [],
+      "formulas": [
+        {
+          "id": "sum",
+          "expression": "SUM({clicks})",
+          "operands": [
+            "clicks"
+          ],
+          "aggregation": null
+        }
+      ]
+    },
+    {
+      "id": "marketing.conversions",
+      "aliases": [
+        "conversions",
+        "converted orders",
+        "leads"
+      ],
+      "definition": "The additive number of measured conversions.",
+      "unit_dimensions": {
+        "quantity": 1
+      },
+      "reported_unit_dimensions": [],
+      "dependencies": [],
+      "formulas": [
+        {
+          "id": "sum",
+          "expression": "SUM({conversions})",
+          "operands": [
+            "conversions"
+          ],
+          "aggregation": null
+        }
+      ]
+    },
+    {
+      "id": "marketing.click_through_rate",
+      "aliases": [
+        "click through rate",
+        "click-through rate",
+        "ctr"
+      ],
+      "definition": "Clicks divided by impressions for the same population.",
+      "unit_dimensions": {},
+      "reported_unit_dimensions": [],
+      "dependencies": [
+        "marketing.clicks",
+        "marketing.impressions"
+      ],
+      "formulas": [
+        {
+          "id": "ratio",
+          "expression": "SUM({clicks}) / SUM({impressions})",
+          "operands": [
+            "clicks",
+            "impressions"
+          ],
+          "aggregation": null
+        }
+      ]
+    },
+    {
+      "id": "marketing.conversion_rate",
+      "aliases": [
+        "conversion rate",
+        "conversions rate",
+        "cvr"
+      ],
+      "definition": "Conversions divided by clicks or impressions for the same population.",
+      "unit_dimensions": {},
+      "reported_unit_dimensions": [],
+      "dependencies": [
+        "marketing.conversions"
+      ],
+      "formulas": [
+        {
+          "id": "click_based",
+          "expression": "SUM({conversions}) / SUM({clicks})",
+          "operands": [
+            "conversions",
+            "clicks"
+          ],
+          "aggregation": null
+        },
+        {
+          "id": "impression_based",
+          "expression": "SUM({conversions}) / SUM({impressions})",
+          "operands": [
+            "conversions",
+            "impressions"
+          ],
+          "aggregation": null
+        }
+      ]
+    },
+    {
+      "id": "marketing.cost_per_click",
+      "aliases": [
+        "cost per click",
+        "cpc"
+      ],
+      "definition": "Advertising spend divided by clicks.",
+      "unit_dimensions": {
+        "currency": 1,
+        "quantity": -1
+      },
+      "reported_unit_dimensions": [],
+      "dependencies": [
+        "marketing.clicks"
+      ],
+      "formulas": [
+        {
+          "id": "ratio",
+          "expression": "SUM({spend}) / SUM({clicks})",
+          "operands": [
+            "spend",
+            "clicks"
+          ],
+          "aggregation": null
+        }
+      ]
+    },
+    {
+      "id": "marketing.cost_per_acquisition",
+      "aliases": [
+        "cost per acquisition",
+        "cpa",
+        "cost per conversion"
+      ],
+      "definition": "Advertising spend divided by conversions.",
+      "unit_dimensions": {
+        "currency": 1,
+        "quantity": -1
+      },
+      "reported_unit_dimensions": [],
+      "dependencies": [
+        "marketing.conversions"
+      ],
+      "formulas": [
+        {
+          "id": "ratio",
+          "expression": "SUM({spend}) / SUM({conversions})",
+          "operands": [
+            "spend",
+            "conversions"
+          ],
+          "aggregation": null
+        }
+      ]
+    },
+    {
+      "id": "marketing.return_on_ad_spend",
+      "aliases": [
+        "return on advertising spend",
+        "roas"
+      ],
+      "definition": "Attributable advertising revenue divided by advertising spend.",
+      "unit_dimensions": {},
+      "reported_unit_dimensions": [],
+      "dependencies": [],
+      "formulas": [
+        {
+          "id": "ratio",
+          "expression": "SUM({attributed_revenue}) / SUM({spend})",
+          "operands": [
+            "attributed_revenue",
+            "spend"
+          ],
+          "aggregation": null
+        }
+      ]
+    }
+  ]
+}

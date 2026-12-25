@@ -1744,16 +1744,29 @@ def public_schema(context: dict) -> dict:
     for source, metadata in (context.get("excel") or {}).items():
         # The schema model has already verified these advisory hints against
         # actual spreadsheet column names. Do not expose sample rows or values.
-        hinted = (metadata.get("semantic_hints") or {}).get("columns") or {}
+        sem_hints = metadata.get("semantic_hints") or {}
+        table_hint_entry = ((sem_hints.get("tables") or {}).get(source) or {}) if isinstance(sem_hints, dict) else {}
+        hinted_cols = {}
+        if isinstance(table_hint_entry, dict) and isinstance(table_hint_entry.get("columns"), dict):
+            hinted_cols.update(table_hint_entry["columns"])
+        if isinstance(sem_hints, dict) and isinstance(sem_hints.get("columns"), dict):
+            hinted_cols.update(sem_hints["columns"])
+        table_description = (
+            table_hint_entry.get("description")
+            if isinstance(table_hint_entry, dict) and isinstance(table_hint_entry.get("description"), str) and table_hint_entry["description"].strip()
+            else (metadata.get("description") if isinstance(metadata.get("description"), str) and metadata["description"].strip() else None)
+        )
         columns = {}
         for name, info in (metadata.get("columns") or {}).items():
             column = {
                 "type": str(info.get("type", "unknown"))
                 if isinstance(info, dict) else str(info)
             }
-            description = hinted.get(name)
+            description = hinted_cols.get(name)
+            if not description and isinstance(info, dict) and isinstance(info.get("description"), str) and info["description"].strip():
+                description = info["description"]
             if isinstance(description, str) and description.strip():
-                column["hint"] = description[:180]
+                column["hint"] = description.strip()[:180]
             columns[name] = column
         source_file = None
         if isinstance(metadata.get("path"), str) and metadata["path"].strip():
@@ -1764,6 +1777,7 @@ def public_schema(context: dict) -> dict:
         sheet_name = metadata.get("sheet") or (str(source).split("::", 1)[1] if "::" in str(source) else str(source))
         excel[source] = {
             "columns": columns,
+            **({"description": table_description.strip()[:240]} if table_description else {}),
             **({"source_file": source_file} if source_file else {}),
             "sheet": str(sheet_name),
         }

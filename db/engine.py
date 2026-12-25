@@ -254,7 +254,6 @@ _INSERT_OR_REPLACE_RE = re.compile(
 
 # Primary key columns for tables that historically used SQLite `INSERT OR REPLACE`
 _UPSERT_PK_MAP: dict[str, list[str]] = {
-    "analytical_metadata": ["user_id"],
     "dashboard_filter_cache": ["cache_key"],
     "dashboard_profile_cache": ["cache_key"],
     "dashboard_user_preferences": ["dashboard_id", "user_id"],

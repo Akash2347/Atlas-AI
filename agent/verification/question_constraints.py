@@ -685,8 +685,7 @@ def metric_resolution_contracts(evidence, failures, schema):
     groups = {}
     for metric in evidence:
         scope = json.dumps(sorted(metric["source_bindings"].values(), key=lambda value: json.dumps(value, sort_keys=True)), sort_keys=True)
-        key = (tuple(word for word in _words(metric["requested_metric"]) if word not in {"total", "sum"}),
-               "ontology" if metric.get("concept_id") else scope)
+        key = (tuple(word for word in _words(metric["requested_metric"]) if word not in {"total", "sum"}), scope)
         groups.setdefault(key, []).append(metric)
     outcomes = []
     for metrics in groups.values():
@@ -704,7 +703,7 @@ def metric_resolution_contracts(evidence, failures, schema):
                 candidate_id=metric["id"], concept_id=metric.get("concept_id"), formula_template=metric.get("formula_template"),
                 display_formula=re.split(r"\bmeans\b|\bis defined as\b|=", metric["definition"], maxsplit=1, flags=re.I)[-1].strip(),
                 aggregation=metric.get("aggregation"), input_grain=metric.get("input_grain", {}),
-                output_grain=metric.get("output_grain") or [], ontology_version=metric.get("ontology_version"),
+                output_grain=metric.get("output_grain") or [],
                 missing_information=metric.get("missing_information", []),
                 execution_authorized=not ambiguous and (not inferred or schema.get("allow_inferred_metrics") is True
                                                         or schema.get("auto_authorize_inferred") is True
@@ -732,38 +731,6 @@ def metric_resolution_schema(question, schema):
     if schema.get("inferred_definitions") and schema.get("allow_inferred_metrics") is not True:
         denied = [metric for metric in metric_resolution_evidence(question, dict(schema, allow_inferred_metrics=True))
                   if metric.get("semantic_state") == "INFERRED"]
-    from metadata.ontology import enabled, candidates, context, compatible_evidence
-    if enabled() and context(question):
-        # A compound metric may mention its operands (for example, "clicks"
-        # inside "click-through rate"). Keep those operands as evidence for
-        # the compound candidate, not as separate requested metrics.
-        aliases = [set(_words(alias)) for _, _, alias in context(question)]
-        from agent.reasoning.deterministic_planner import words as raw_words
-        question_terms = raw_words(question)
-        def is_explicit_label(value):
-            label = raw_words(value.get("requested_metric", ""))
-            return bool(label) and any(question_terms[i:i + len(label)] == label
-                                       for i in range(len(question_terms) - len(label) + 1))
-        def requested_metric(value):
-            return set(_words(value.get("requested_metric", "")))
-        evidence = [metric for metric in evidence
-                    if not any(requested_metric(metric) < alias for alias in aliases) or is_explicit_label(metric)]
-        denied = [metric for metric in denied
-                  if not any(requested_metric(metric) < alias for alias in aliases) or is_explicit_label(metric)]
-        evidence, incompatible = compatible_evidence(question, evidence)
-        denied, incompatible_denied = compatible_evidence(question, denied)
-        failures += incompatible + incompatible_denied
-        proposed, missing = candidates(question, schema, evidence + denied)
-        selected = [metric for metric in proposed if metric["id"] in schema.get("authorized_inferred_metrics", [])]
-        selected_labels = {metric["requested_metric"] for metric in selected}
-        proposed = [metric for metric in proposed if metric["requested_metric"] not in selected_labels or metric in selected]
-        for metric in proposed:
-            metric["concept_ambiguous"] = sum(alias.title() == metric["requested_metric"] for _, _, alias in context(question)) > 1 and metric not in selected
-        contracts = metric_resolution_contracts(proposed, [], schema)
-        authorized = {item["candidate_id"] for item in contracts if item["execution_authorized"]}
-        evidence += [metric for metric in proposed if metric["id"] in authorized]
-        denied += [metric for metric in proposed if metric["id"] not in authorized]
-        failures += [failure for failure in missing if failure["requested_metric"] not in selected_labels]
     stale_keys = ("metric_resolutions", "metric_resolution_failures", "metric_resolution_outcomes", "_metric_resolution_definition_ids")
     if not evidence and not failures and not denied:
         if not any(key in schema for key in stale_keys): return schema

@@ -115,8 +115,12 @@ def _result_for_source(verified: dict, spreadsheet: bool) -> dict:
     return verified
 
 
-def sanitized_schema_metadata(schema: dict) -> dict:
-    """Only discovered identifiers, SQL type families, PK, nullability and FK; no data."""
+def sanitized_schema_metadata(schema: dict, *, include_spreadsheet_samples: bool = False) -> dict:
+    """Only discovered identifiers, SQL type families, PK, nullability and FK; no SQL data.
+
+    For imported spreadsheets (`include_spreadsheet_samples=True`), bounded representative
+    sample values and inferred types may be included for local schema understanding only.
+    """
     tables = schema.get("tables") or {}
     relationships = schema.get("relationships") or []
     if not isinstance(tables, dict) or len(tables) > _MAX_TABLES:
@@ -133,14 +137,33 @@ def sanitized_schema_metadata(schema: dict) -> dict:
         for raw_col, raw_info in columns.items():
             col = _identifier(raw_col)
             info = raw_info if isinstance(raw_info, dict) else {"type": raw_info}
-            # Remove ENUM literals, dimensions, defaults, comments, sample_values etc.
+            # Remove ENUM literals, dimensions, defaults, comments, sample_values etc. for SQL.
             m = re.match(r"^[a-z][a-z0-9_]*", str(info.get("type") or "").strip().lower())
             family = m.group(0) if m and m.group(0) in _KNOWN_TYPES else "unknown"
-            safe_columns[col] = {
+            col_payload = {
                 "type": family,
                 "primary_key": bool(info.get("primary_key", info.get("pk", False))),
                 "nullable": info["nullable"] if isinstance(info.get("nullable"), bool) else None,
             }
+            if include_spreadsheet_samples and table == _SPREADSHEET_TABLE:
+                inferred = info.get("inferred_type")
+                if isinstance(inferred, str) and inferred.strip():
+                    col_payload["inferred_type"] = inferred.strip()[:48]
+                raw_samples = info.get("sample_values")
+                if isinstance(raw_samples, list) and raw_samples:
+                    cleaned_samples = []
+                    for sv in raw_samples[:3]:
+                        if sv is None:
+                            continue
+                        if isinstance(sv, str):
+                            sv_clean = " ".join(re.sub(r"[\x00-\x1f\x7f]+", " ", sv).split())[:60]
+                            if sv_clean:
+                                cleaned_samples.append(sv_clean)
+                        elif isinstance(sv, (int, float, bool)):
+                            cleaned_samples.append(sv)
+                    if cleaned_samples:
+                        col_payload["sample_values"] = cleaned_samples
+            safe_columns[col] = col_payload
         safe[table] = {"columns": safe_columns}
     valid_rels = []
     for rel in relationships:
@@ -587,7 +610,7 @@ class SchemaUnderstanding:
             self._activity("disabled", "Schema understanding disabled; using inspected metadata")
             return empty_result
         try:
-            safe = sanitized_schema_metadata(_model_schema(database_schema))
+            safe = sanitized_schema_metadata(_model_schema(database_schema), include_spreadsheet_samples=spreadsheet)
             if not safe["tables"] or not any(t["columns"] for t in safe["tables"].values()):
                 self.last_status = "empty"
                 return empty_result

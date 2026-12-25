@@ -28,6 +28,7 @@ import { getPivotFields } from '../lib/pivot';
 import { cn, downloadCsv, human } from '../lib/utils';
 import { formatValue, inferSemantic } from '../utils/format_number';
 import PivotView from './PivotView';
+import MinimalPillSelect from './MinimalPillSelect';
 import { Badge, SegmentedTabs } from './UI';
 
 export { prepareChartData };
@@ -673,21 +674,22 @@ export default function ResultView({
                 </p>
               </div>
               {options.length > 0 && (
-                <label className="chart-select">
-                  <span>Chart type</span>
-                  <select
-                    aria-label="Chart type"
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-medium text-[#3E4A63] dark:text-[#C5C9D0]">
+                    Chart type
+                  </span>
+                  <MinimalPillSelect
+                    ariaLabel="Chart type"
+                    size="sm"
+                    placement="bottom-right"
                     value={selected}
-                    onChange={e => setChartType(e.target.value as ChartType)}
-                  >
-                    {options.map(option => (
-                      <option key={option.type} value={option.type}>
-                        {option.label}
-                        {option.type === recommended ? ' (recommended)' : ''}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    onChange={val => setChartType(val as ChartType)}
+                    options={options.map(option => ({
+                      value: option.type,
+                      label: `${option.label}${option.type === recommended ? ' (recommended)' : ''}`,
+                    }))}
+                  />
+                </div>
               )}
             </div>
 

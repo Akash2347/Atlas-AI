@@ -9,6 +9,7 @@ import {
   validateRequired,
 } from '../../lib/validation';
 import { Button, Empty, Input } from '../UI';
+import MinimalPillSelect from '../MinimalPillSelect';
 
 type Props = {
   dashboardId: string;
@@ -185,23 +186,23 @@ export default function DashboardEmailModal({
           </div>
         ) : (
           <form className="space-y-4 p-6" onSubmit={handleSubmit} noValidate>
-            <label className="block">
+            <div className="block">
               <span className="mb-1.5 block text-xs font-semibold text-[#3B4D48] dark:text-[#C5C9D0]">
                 From account
               </span>
-              <select
-                aria-label="From account"
-                className="field"
-                value={senderId}
-                onChange={e => setSenderId(Number(e.target.value))}
-              >
-                {accounts.map(a => (
-                  <option key={a.id} value={a.id}>
-                    {a.email}
-                  </option>
-                ))}
-              </select>
-            </label>
+              <MinimalPillSelect
+                ariaLabel="From account"
+                fullWidth
+                size="md"
+                alignText="left"
+                value={String(senderId)}
+                onChange={val => setSenderId(Number(val))}
+                options={accounts.map(a => ({
+                  value: String(a.id),
+                  label: a.email,
+                }))}
+              />
+            </div>
 
             <Input
               label="To"

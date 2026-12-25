@@ -361,23 +361,6 @@ def test_period_comparison_oracle_checks_values_and_their_date_associations(rows
     assert period_comparison_answer_matches(rows, [("2025-01", 6), ("2025-02", 14)], today=date(2025, 2, 15)) is correct
 
 
-def test_inactive_business_metadata_is_preserved_but_never_verified_for_active_sources():
-    from metadata.business_metadata import apply_metadata
-    from test_atlas_v2 import excel_schema, frame_sources
-    source = {"kind": "excel", "source_id": "retired.csv::CSV", "table": "retired.csv::CSV"}
-    envelope = {"version": 4, "metadata": {"keys": [{"source": source, "columns": ["retired_key"]}]}}
-    schema = excel_schema()
-    with pytest.raises(ValueError, match="unavailable source"):
-        apply_metadata(schema, envelope, frame_sources())  # New API metadata must remain strict.
-    scoped = apply_metadata(schema, envelope, frame_sources(), allow_inactive=True)
-    assert scoped["inactive_business_metadata_sources"] == [source]
-    assert scoped["verified_relationships"] == [] and scoped["business_metadata_version"] == 4
-    assert envelope["metadata"]["keys"][0]["source"] == source
-    bad = {"version": 5, "metadata": {"keys": [{"source": {"kind": "excel", "source_id": "Groups", "table": "Groups"}, "columns": ["nonexistent"]}]}}
-    with pytest.raises(ValueError, match="unknown physical column"):
-        apply_metadata(schema, bad, frame_sources(), allow_inactive=True)
-
-
 def test_repair_prompt_compaction_preserves_all_nodes_clauses_and_authoritative_evidence():
     from agent.reasoning.requirements import RequirementExtractor
     from agent.reasoning.analytical_ir import AnalyticalPlan, Definition

@@ -33,6 +33,7 @@ import { sanitizeErrorMessage } from '../../lib/errorSanitizer';
 import { downloadCsv, human } from '../../lib/utils';
 import { formatExactValue, formatValue, inferSemantic } from '../../utils/format_number';
 import { AnimatedCheckmark, SegmentedTabs } from '../UI';
+import MinimalPillSelect from '../MinimalPillSelect';
 import { useDeleteCollapse } from '../../lib/useDeleteCollapse';
 import AddWidgetModal from './AddWidgetModal';
 import DashboardEmailModal from './DashboardEmailModal';
@@ -646,23 +647,20 @@ export default function DashboardCanvas({ initialDashboard, onDeleted }: Props) 
         {/* Global Dashboard Actions */}
         <div className="flex flex-wrap items-center gap-1.5">
           {hasMonetaryWidgets && (
-            <label className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4CCBC] bg-white px-2.5 py-1 text-xs font-medium text-[#3E4A63] dark:border-[#2C3038] dark:bg-[#1C1E22] dark:text-[#C5C9D0]" title="Display currency (original database values remain unchanged)">
-              <span className="text-[11px]">Currency</span>
-              <select
-                aria-label="Display currency"
-                data-testid="dashboard-currency-select"
-                value={activeCurrency}
-                disabled={switchingCurrency}
-                onChange={e => void handleCurrencyChange(e.target.value)}
-                className="cursor-pointer bg-transparent text-xs font-semibold text-[#14213D] focus:outline-none disabled:opacity-50 dark:text-[#FAF7F2]"
-              >
-                {['INR', 'USD', 'EUR', 'GBP', 'AED', 'JPY', 'CAD', 'AUD'].map(code => (
-                  <option key={code} value={code} className="bg-white text-[#14213D] dark:bg-[#1C1E22] dark:text-[#FAF7F2]">
-                    {code}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <MinimalPillSelect
+              ariaLabel="Display currency"
+              testId="dashboard-currency-select"
+              title="Display currency (original database values remain unchanged)"
+              size="sm"
+              placement="bottom-right"
+              value={activeCurrency}
+              disabled={switchingCurrency}
+              onChange={val => void handleCurrencyChange(val)}
+              options={['INR', 'USD', 'EUR', 'GBP', 'AED', 'JPY', 'CAD', 'AUD'].map(code => ({
+                value: code,
+                label: code,
+              }))}
+            />
           )}
           {canEdit && (
             <button
@@ -708,7 +706,7 @@ export default function DashboardCanvas({ initialDashboard, onDeleted }: Props) 
               data-open={showActionsMenu ? 'true' : 'false'}
               data-testid="dashboard-actions-menu"
               style={{ transformOrigin: 'top right' }}
-              className="origin-menu absolute right-0 top-full z-40 mt-1 w-48 rounded-md border border-[#D4CCBC] bg-white p-1 shadow-float dark:border-[#2C3038] dark:bg-[#1C1E22]"
+              className="origin-menu absolute right-0 top-[calc(100%+8px)] z-40 flex w-48 flex-col gap-1.5 bg-transparent p-0"
             >
               <a
                 role="menuitem"
@@ -717,9 +715,9 @@ export default function DashboardCanvas({ initialDashboard, onDeleted }: Props) 
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={() => setShowActionsMenu(false)}
-                className="flex w-full items-center gap-2 rounded px-2.5 py-1.5 text-left text-xs font-medium text-[#14213D] transition-colors hover:bg-[#F6F2EA] dark:text-[#FAF7F2] dark:hover:bg-[#24272D]"
+                className="flex w-full items-center gap-2 rounded-full border border-[#2E3137] bg-[#191A1D] px-3.5 py-1.5 text-left text-xs font-medium text-[#E6E2D8] shadow-[0_3px_10px_rgba(0,0,0,0.2)] transition-all duration-200 ease-out hover:-translate-y-[2.5px] hover:border-[#4D525E] hover:bg-[#23252A] hover:shadow-[0_6px_16px_rgba(0,0,0,0.3)]"
               >
-                <FileSpreadsheet size={13} strokeWidth={1.6} className="shrink-0 text-[#7B5902] dark:text-[#EEC067]" />
+                <FileSpreadsheet size={13} strokeWidth={1.6} className="shrink-0 text-[#D8B45C]" />
                 Export as CSV
               </a>
               <button
@@ -730,29 +728,26 @@ export default function DashboardCanvas({ initialDashboard, onDeleted }: Props) 
                   setShowActionsMenu(false);
                   setShowEmailModal(true);
                 }}
-                className="flex w-full items-center gap-2 rounded px-2.5 py-1.5 text-left text-xs font-medium text-[#14213D] transition-colors hover:bg-[#F6F2EA] dark:text-[#FAF7F2] dark:hover:bg-[#24272D]"
+                className="flex w-full items-center gap-2 rounded-full border border-[#2E3137] bg-[#191A1D] px-3.5 py-1.5 text-left text-xs font-medium text-[#E6E2D8] shadow-[0_3px_10px_rgba(0,0,0,0.2)] transition-all duration-200 ease-out hover:-translate-y-[2.5px] hover:border-[#4D525E] hover:bg-[#23252A] hover:shadow-[0_6px_16px_rgba(0,0,0,0.3)]"
               >
-                <Mail size={13} strokeWidth={1.6} className="shrink-0 text-[#7B5902] dark:text-[#EEC067]" />
+                <Mail size={13} strokeWidth={1.6} className="shrink-0 text-[#D8B45C]" />
                 Email dashboard
               </button>
               {canDelete && (
-                <>
-                  <div className="my-1 border-t border-[#D4CCBC] dark:border-[#2C3038]" />
-                  <button
-                    type="button"
-                    role="menuitem"
-                    data-testid="dashboard-delete-action"
-                    onClick={() => {
-                      setShowActionsMenu(false);
-                      setDeleteError(null);
-                      setShowDeleteModal(true);
-                    }}
-                    className="flex w-full items-center gap-2 rounded px-2.5 py-1.5 text-left text-xs font-semibold text-[#BA1A1A] transition-colors hover:bg-[#FFDAD6] dark:text-[#FFB4AB] dark:hover:bg-[#4A1519]"
-                  >
-                    <Trash2 size={13} strokeWidth={1.6} className="shrink-0" />
-                    Delete dashboard
-                  </button>
-                </>
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="dashboard-delete-action"
+                  onClick={() => {
+                    setShowActionsMenu(false);
+                    setDeleteError(null);
+                    setShowDeleteModal(true);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-full border border-[#5A2929] bg-[#191A1D] px-3.5 py-1.5 text-left text-xs font-medium text-[#FFB4AB] shadow-[0_3px_10px_rgba(0,0,0,0.2)] transition-all duration-200 ease-out hover:-translate-y-[2.5px] hover:border-[#D97777] hover:bg-[#2A191A] hover:shadow-[0_6px_16px_rgba(0,0,0,0.3)]"
+                >
+                  <Trash2 size={13} strokeWidth={1.6} className="shrink-0" />
+                  Delete dashboard
+                </button>
               )}
             </div>
           </div>

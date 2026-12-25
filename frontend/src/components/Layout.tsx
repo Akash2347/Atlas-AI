@@ -7,7 +7,6 @@ import {
   Clock,
   Database,
   Edit3,
-  FileSpreadsheet,
   Layers,
   LayoutDashboard,
   LoaderCircle,
@@ -91,7 +90,6 @@ export default function Layout({
   overview,
   mobile,
   setMobile,
-  activeSourceId,
   setActiveSourceId,
   hideShell = false,
 }: Props) {
@@ -435,78 +433,6 @@ export default function Layout({
             )}
           </div>
         )}
-
-        {/* Connected Sources */}
-        <div className="border-t border-[#D4CCBC] pt-3 dark:border-[#2C3038]">
-          {!collapsed && (
-            <div className="mb-2 flex items-center justify-between px-2.5">
-              <span className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[#3E4A63] dark:text-[#C5C9D0]">
-                Data sources
-              </span>
-              <button
-                type="button"
-                onClick={() => navigate('sources')}
-                className="text-[11px] font-semibold text-[#7B5902] hover:underline dark:text-[#EEC067]"
-              >
-                Manage
-              </button>
-            </div>
-          )}
-          {connectedSources.length === 0 ? (
-            !collapsed && (
-              <button
-                type="button"
-                onClick={() => navigate('sources')}
-                className="flex w-full items-center gap-2 rounded-full border border-dashed border-[#D4CCBC] bg-white px-3 py-1.5 text-left text-xs text-[#3E4A63] transition-colors hover:border-[#7B5902] hover:text-[#7B5902] dark:border-[#2C3038] dark:bg-[#181A1E] dark:text-[#C5C9D0] dark:hover:border-[#EEC067] dark:hover:text-[#EEC067]"
-              >
-                <Plus size={14} strokeWidth={1.5} />
-                <span>Connect source</span>
-              </button>
-            )
-          ) : (
-            <div className="space-y-1">
-              {connectedSources.map(source => {
-                const isSelected = activeSourceId === source.id;
-                const isFile = source.kind === 'file' || source.kind === 'excel';
-                return (
-                  <button
-                    key={source.id}
-                    type="button"
-                    onClick={() => {
-                      setActiveSourceId(isSelected ? 'all' : source.id);
-                      if (page !== 'chat' && page !== 'schema') navigate('chat');
-                    }}
-                    title={`${source.label} (${isFile ? 'Spreadsheet' : source.kind.toUpperCase()})`}
-                    className={cn(
-                      'flex h-8 w-full items-center gap-2 rounded px-2.5 text-left text-xs transition-colors duration-state-change',
-                      collapsed && 'justify-center px-2',
-                      isSelected
-                        ? 'bg-[#D9E2FF] font-semibold text-[#0D1B36] dark:bg-[#262A32] dark:text-[#EDF0FF]'
-                        : 'bg-[#EFE9DD]/70 text-[#14213D] hover:bg-[#E6DFD0] dark:bg-[#1C1E22] dark:text-[#FAF7F2] dark:hover:bg-[#24272D]',
-                    )}
-                  >
-                    <span className="relative flex shrink-0 items-center">
-                      {isFile ? (
-                        <FileSpreadsheet size={14} strokeWidth={1.6} />
-                      ) : (
-                        <Database size={14} strokeWidth={1.6} />
-                      )}
-                      <span className="absolute -bottom-0.5 -right-0.5 h-1.5 w-1.5 rounded-full bg-[#166534] ring-1 ring-[#F6F2EA] dark:bg-[#4ADE80] dark:ring-[#141619]" />
-                    </span>
-                    {!collapsed && (
-                      <>
-                        <span className="min-w-0 flex-1 truncate">{source.label}</span>
-                        <span className="font-mono text-[10px] text-[#3E4A63] dark:text-[#C5C9D0]">
-                          {isFile ? 'sheet' : source.kind}
-                        </span>
-                      </>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
       </div>
 
       {/* Bottom User Profile & Origin-Aware Dropdown */}

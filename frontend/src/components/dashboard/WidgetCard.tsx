@@ -24,6 +24,7 @@ import { compatibleCharts, type ChartType } from '../../lib/chartContract';
 import { prepareChartData } from '../../lib/chartData';
 import { downloadCsv, human } from '../../lib/utils';
 import { ChartErrorBoundary } from '../ResultView';
+import MinimalPillSelect from '../MinimalPillSelect';
 import DashboardKpiWidget from './DashboardKpiWidget';
 import DashboardTableWidget from './DashboardTableWidget';
 import { validateWidgetSpec } from './widgetRegistry';
@@ -398,19 +399,19 @@ function WidgetCard({
               </button>
             )}
             {effectiveType === 'chart' && hasValidChart && allowedCharts.length > 1 && canEdit && (
-              <select
-                aria-label={`Chart type for ${displayTitle}`}
+              <MinimalPillSelect
+                ariaLabel={`Chart type for ${displayTitle}`}
                 title="Switch chart type"
+                size="xs"
+                placement="bottom-right"
+                className="mr-0.5 max-w-[145px]"
                 value={activeChartType}
-                onChange={e => onChartTypeChange(e.target.value as ChartType)}
-                className="mr-0.5 max-w-[145px] truncate rounded-md border border-[#D4CCBC] bg-[#FCF9F4] px-1.5 py-0.5 text-[11px] text-[#3B4D48] focus:border-[#14213D] focus:outline-none dark:border-[#2C3038] dark:bg-[#1C1E22] dark:text-[#C5C9D0]"
-              >
-                {allowedCharts.map(c => (
-                  <option key={c.type} value={c.type}>
-                    {c.label}
-                  </option>
-                ))}
-              </select>
+                onChange={val => onChartTypeChange(val as ChartType)}
+                options={allowedCharts.map(c => ({
+                  value: c.type,
+                  label: c.label,
+                }))}
+              />
             )}
             {canEdit && canMovePrev && (
               <button
@@ -537,15 +538,19 @@ function WidgetCard({
                 placeholder="Widget title"
                 className="w-full min-w-0 rounded border border-[#B8AF9D] bg-white px-2 py-1 text-xs dark:border-[#3C424D] dark:bg-[#0E0F11] dark:text-[#FAF7F2]"
               />
-              <select
+              <MinimalPillSelect
+                ariaLabel="Widget type"
+                fullWidth
+                size="xs"
+                alignText="left"
                 value={draftType}
-                onChange={e => setDraftType(e.target.value as DashboardWidget['widget_type'])}
-                className="w-full min-w-0 rounded border border-[#B8AF9D] bg-white px-2 py-1 text-xs dark:border-[#3C424D] dark:bg-[#0E0F11] dark:text-[#FAF7F2]"
-              >
-                <option value="kpi">KPI Card</option>
-                {rows.length >= 2 && <option value="chart">Chart</option>}
-                <option value="table">Table</option>
-              </select>
+                onChange={val => setDraftType(val as DashboardWidget['widget_type'])}
+                options={[
+                  { value: 'kpi', label: 'KPI Card' },
+                  ...(rows.length >= 2 ? [{ value: 'chart', label: 'Chart' }] : []),
+                  { value: 'table', label: 'Table' },
+                ]}
+              />
             </div>
             <div className="mt-2 flex justify-end gap-1.5">
               <button

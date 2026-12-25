@@ -15,6 +15,7 @@ import { api, type Chat, type DashboardData, type Overview as OverviewData } fro
 import { sanitizeErrorMessage } from '../lib/errorSanitizer';
 import type { Page } from '../components/Layout';
 import DashboardCanvas from '../components/dashboard/DashboardCanvas';
+import MinimalPillSelect from '../components/MinimalPillSelect';
 import DeleteDashboardModal from '../components/dashboard/DeleteDashboardModal';
 import { Badge, Button, CollapsibleDeleteItem, DashboardSkeleton, Empty, LinkArrow, SectionHeading } from '../components/UI';
 import { useDeleteCollapse } from '../lib/useDeleteCollapse';
@@ -210,18 +211,18 @@ export default function Overview({ data, chats, setPage, newChat, openChat }: Pr
           {dashboards.length > 0 && (
             <div className="flex flex-wrap items-center gap-2">
               {dashboards.length > 1 && (
-                <select
-                  aria-label="Select saved dashboard"
+                <MinimalPillSelect
+                  ariaLabel="Select saved dashboard"
                   value={selectedDashId ?? ''}
-                  onChange={e => setSelectedDashId(e.target.value)}
-                  className="field !w-auto max-w-[280px] !py-1.5 !text-xs"
-                >
-                  {dashboards.map(d => (
-                    <option key={d.dashboard_id} value={d.dashboard_id}>
-                      {d.title} (v{d.version})
-                    </option>
-                  ))}
-                </select>
+                  onChange={setSelectedDashId}
+                  placement="bottom-right"
+                  size="sm"
+                  className="max-w-[280px]"
+                  options={dashboards.map(d => ({
+                    value: d.dashboard_id,
+                    label: `${d.title} (v${d.version})`,
+                  }))}
+                />
               )}
               {selectedSummary?.chat_id && (
                 <Button

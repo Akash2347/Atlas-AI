@@ -84,3 +84,54 @@ def test_cached_rates_expire_and_reverse_conversion_uses_provider_direction():
     assert cached.rate("USD", "INR").value == Decimal("83.25")
     assert cached.rate("USD", "INR").value == Decimal("83.25")
     assert provider.calls == 1
+
+
+def test_default_cache_ttl_is_12_hours_and_stale_fallback_is_explicitly_flagged():
+    import config
+    from web_api.currency import CurrencyRateError
+
+    assert config.EXCHANGE_RATE_CACHE_SECONDS == 43200
+
+    class FlakyProvider:
+        def __init__(self):
+            self.fail = False
+            self.calls = 0
+
+        def rate(self, source, target):
+            self.calls += 1
+            if self.fail:
+                raise CurrencyRateError("upstream timeout")
+            return ExchangeRate(source, target, Decimal("0.012"), "2026-12-25", "live-test")
+
+    provider = FlakyProvider()
+    cached = CachedRates(provider, ttl=0, stale_max_seconds=3600)
+    fresh = cached.rate("INR", "USD")
+    assert fresh.is_stale is False
+    assert fresh.fetched_at is not None
+
+    # Simulate upstream outage after TTL expiry -> stale fallback must be explicitly flagged
+    provider.fail = True
+    stale = cached.rate("INR", "USD")
+    assert stale.value == Decimal("0.012")
+    assert stale.is_stale is True
+    assert stale.fetched_at == fresh.fetched_at
+
+    result = {
+        "columns": ["revenue"],
+        "rows": [{"revenue": Decimal("1000")}],
+        "column_semantics": {"revenue": {"type": "currency", "currency": "INR"}},
+    }
+    context, limits = presentation_context(result, "Show revenue in USD", rates=cached)
+    assert context["conversions"]["revenue"]["is_stale"] is True
+    assert context["conversions"]["revenue"]["fetched_at"] == fresh.fetched_at
+    assert any("stale" in msg.lower() for msg in limits)
+
+    # Recovery via refresh_cached_pairs clears stale flag without restart
+    provider.fail = False
+    summary = cached.refresh_cached_pairs()
+    assert summary["refreshed"] >= 1
+    assert cached.status()["last_refresh_at"] is not None
+    cached.start_auto_refresh(interval_seconds=3600)
+    assert cached.status()["auto_refresh_active"] is True
+    cached.stop_auto_refresh()
+    assert cached.status()["auto_refresh_active"] is False

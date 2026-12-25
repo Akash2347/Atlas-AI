@@ -28,6 +28,7 @@ import type {
 import { api } from '../lib/api';
 import { sanitizeErrorMessage } from '../lib/errorSanitizer';
 import { AnimatedCheckmark, Badge, Button, CollapsibleDeleteItem, Input, Loading } from './UI';
+import MinimalPillSelect from './MinimalPillSelect';
 import { useDeleteCollapse } from '../lib/useDeleteCollapse';
 import {
   useFormValidation,
@@ -600,29 +601,30 @@ export default function DatabaseConfigModal({
                   }}
                   onBlur={() => validation.onBlurField('label', form)}
                 />
-                <label className="block text-xs font-semibold text-[#3B4D48] dark:text-[#C5C9D0]">
-                  Database engine
-                  <select
-                    className="field mt-1.5"
+                <div className="block text-xs font-semibold text-[#3B4D48] dark:text-[#C5C9D0]">
+                  <span className="mb-1.5 block">Database engine</span>
+                  <MinimalPillSelect
+                    ariaLabel="Database engine"
+                    fullWidth
+                    size="md"
+                    alignText="left"
                     value={form.dialect}
-                    onChange={e => {
-                      const kind = dbTypes.find(v => v.id === e.target.value);
+                    onChange={nextDialect => {
+                      const kind = dbTypes.find(v => v.id === nextDialect);
                       setForm(prev => ({
                         ...prev,
-                        dialect: e.target.value,
+                        dialect: nextDialect,
                         port: kind?.default_port ?? prev.port,
-                        authMode: e.target.value === 'mssql' ? prev.authMode : 'sql',
+                        authMode: nextDialect === 'mssql' ? prev.authMode : 'sql',
                       }));
                       validation.resetValidation();
                     }}
-                  >
-                    {dbTypes.map(kind => (
-                      <option key={kind.id} value={kind.id}>
-                        {kind.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    options={dbTypes.map(kind => ({
+                      value: kind.id,
+                      label: kind.label,
+                    }))}
+                  />
+                </div>
               </div>
 
               {currentType?.requires_host !== false && (
@@ -679,23 +681,27 @@ export default function DatabaseConfigModal({
               </div>
 
               {form.dialect === 'mssql' && (
-                <label className="block text-xs font-semibold text-[#3B4D48] dark:text-[#C5C9D0]">
-                  Authentication
-                  <select
-                    className="field mt-1.5"
+                <div className="block text-xs font-semibold text-[#3B4D48] dark:text-[#C5C9D0]">
+                  <span className="mb-1.5 block">Authentication</span>
+                  <MinimalPillSelect
+                    ariaLabel="Authentication"
+                    fullWidth
+                    size="md"
+                    alignText="left"
                     value={form.authMode}
-                    onChange={e => {
+                    onChange={val => {
                       setForm(prev => ({
                         ...prev,
-                        authMode: e.target.value as 'sql' | 'windows',
+                        authMode: val as 'sql' | 'windows',
                       }));
                       validation.resetValidation();
                     }}
-                  >
-                    <option value="windows">Windows Authentication</option>
-                    <option value="sql">SQL Server Authentication</option>
-                  </select>
-                </label>
+                    options={[
+                      { value: 'windows', label: 'Windows Authentication' },
+                      { value: 'sql', label: 'SQL Server Authentication' },
+                    ]}
+                  />
+                </div>
               )}
 
               {currentType?.requires_credentials !== false &&

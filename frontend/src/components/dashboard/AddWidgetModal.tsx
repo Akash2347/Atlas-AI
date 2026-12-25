@@ -3,6 +3,7 @@ import { LoaderCircle, Plus, X } from 'lucide-react';
 import { CHART_REGISTRY } from '../../lib/chartContract';
 import { useFormValidation, validateMinLength, validateRequired } from '../../lib/validation';
 import { FieldError } from '../UI';
+import MinimalPillSelect from '../MinimalPillSelect';
 
 type Props = {
   busy: boolean;
@@ -74,33 +75,40 @@ export default function AddWidgetModal({ busy, onClose, onSubmit }: Props) {
 
           <div className="grid grid-cols-2 gap-2.5">
             <div>
-              <label className="mb-1 block font-semibold text-[#3B4D48] dark:text-[#C5C9D0]">Widget type</label>
-              <select
+              <span className="mb-1 block font-semibold text-[#3B4D48] dark:text-[#C5C9D0]">Widget type</span>
+              <MinimalPillSelect
+                ariaLabel="Widget type"
+                fullWidth
+                size="sm"
+                alignText="left"
                 value={widgetType}
-                onChange={e => setWidgetType(e.target.value as typeof widgetType)}
-                className="w-full rounded-lg border border-[#B8AF9D] bg-white px-2.5 py-1.5 text-xs dark:border-[#3C424D] dark:bg-[#0E0F11] dark:text-[#FAF7F2]"
-              >
-                <option value="auto">Auto-detect</option>
-                <option value="kpi">KPI Card</option>
-                <option value="chart">Chart</option>
-                <option value="table">Summary Table</option>
-              </select>
+                onChange={val => setWidgetType(val as typeof widgetType)}
+                options={[
+                  { value: 'auto', label: 'Auto-detect' },
+                  { value: 'kpi', label: 'KPI Card' },
+                  { value: 'chart', label: 'Chart' },
+                  { value: 'table', label: 'Summary Table' },
+                ]}
+              />
             </div>
             <div>
-              <label className="mb-1 block font-semibold text-[#3B4D48] dark:text-[#C5C9D0]">Preferred chart</label>
-              <select
+              <span className="mb-1 block font-semibold text-[#3B4D48] dark:text-[#C5C9D0]">Preferred chart</span>
+              <MinimalPillSelect
+                ariaLabel="Preferred chart"
+                fullWidth
+                size="sm"
+                alignText="left"
                 value={chartType}
                 disabled={widgetType !== 'chart'}
-                onChange={e => setChartType(e.target.value)}
-                className="w-full rounded-lg border border-[#B8AF9D] bg-white px-2.5 py-1.5 text-xs disabled:opacity-40 dark:border-[#3C424D] dark:bg-[#0E0F11] dark:text-[#FAF7F2]"
-              >
-                <option value="">Automatic</option>
-                {CHART_REGISTRY.map(c => (
-                  <option key={c.type} value={c.type}>
-                    {c.label}
-                  </option>
-                ))}
-              </select>
+                onChange={setChartType}
+                options={[
+                  { value: '', label: 'Automatic' },
+                  ...CHART_REGISTRY.map(c => ({
+                    value: c.type,
+                    label: c.label,
+                  })),
+                ]}
+              />
             </div>
           </div>
 

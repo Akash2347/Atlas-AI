@@ -62,10 +62,38 @@ def make_json_safe(value):
 # EXCEL / CSV
 # ============================================================
 
+def _infer_series_type(series) -> str:
+    """Infer a concise semantic data type, detecting mixed types in object columns safely."""
+    dtype_str = str(series.dtype)
+    if dtype_str != "object":
+        return dtype_str
+    non_null = series.dropna().head(50).tolist()
+    if not non_null:
+        return "empty"
+    kinds: set[str] = set()
+    for val in non_null:
+        if isinstance(val, bool):
+            kinds.add("bool")
+        elif isinstance(val, int):
+            kinds.add("int")
+        elif isinstance(val, (float, Decimal)):
+            kinds.add("float")
+        elif isinstance(val, (datetime, date, pd.Timestamp)):
+            kinds.add("datetime")
+        else:
+            kinds.add("string")
+    if len(kinds) == 1:
+        only = next(iter(kinds))
+        return "string" if only == "string" else only
+    if kinds == {"int", "float"}:
+        return "numeric"
+    return f"mixed ({', '.join(sorted(kinds))})"
+
+
 def inspect_dataframe(
     dataframe,
     source_name="excel",
-    sample_size=2
+    sample_size=3
 ):
 
     columns = {}
@@ -73,22 +101,29 @@ def inspect_dataframe(
     for column in dataframe.columns:
 
         series = dataframe[column]
+        raw_samples = [
+            make_json_safe(value)
+            for value in (
+                series
+                .dropna()
+                .head(sample_size)
+                .tolist()
+            )
+        ]
+        bounded_samples = [
+            (s[:80] if isinstance(s, str) else s)
+            for s in raw_samples
+            if s is not None
+        ]
 
         columns[str(column)] = {
 
             "type": str(
                 series.dtype
             ),
+            "inferred_type": _infer_series_type(series),
 
-            "sample_values": [
-                make_json_safe(value)
-                for value in (
-                    series
-                    .dropna()
-                    .head(sample_size)
-                    .tolist()
-                )
-            ]
+            "sample_values": bounded_samples,
         }
         # DataFrame attributes are source metadata, separate from advisory model hints.
         columns[str(column)].update({key: value for key, value in
@@ -248,11 +283,13 @@ def compact_schema(schema):
     if schema.get("type") == "spreadsheet":
         return {
             "source": schema.get("source"),
-            **{key: schema[key] for key in ("path", "mtime_ns", "size", "sheet") if key in schema},
+            **{key: schema[key] for key in ("path", "mtime_ns", "size", "sheet", "row_count") if key in schema},
             **{key: schema[key] for key in ("description", "row_grain") if key in schema},
             "columns": {
-                name: ({key: info[key] for key in ("type", "description", "unit", "aggregation", "allowed_aggregations", "computed", "aliases", "nullable", "primary_key", "pk", "grain") if key in info}
-                       if any(key in info for key in ("description", "unit", "aggregation", "allowed_aggregations", "computed", "aliases", "grain")) else info.get("type", ""))
+                name: (
+                    {key: info[key] for key in ("type", "inferred_type", "sample_values", "description", "unit", "aggregation", "allowed_aggregations", "computed", "aliases", "nullable", "primary_key", "pk", "grain") if key in info}
+                    if isinstance(info, dict) else {"type": str(info)}
+                )
                 for name, info in schema.get("columns", {}).items()
             },
             "sample_rows": schema.get("sample_rows", [])[:2],

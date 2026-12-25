@@ -32,6 +32,7 @@ import {
 import '@xyflow/react/dist/style.css';
 import { api } from '../lib/api';
 import { useTheme } from '../lib/theme';
+import MinimalPillSelect from './MinimalPillSelect';
 import {
   buildErdGraph,
   CARD_WIDTH,
@@ -624,20 +625,21 @@ export default function PlainView({
         </div>
 
         {/* Datasource Selector */}
-        <select
-          aria-label="Datasource"
-          data-testid="erd-datasource-select"
+        <MinimalPillSelect
+          ariaLabel="Datasource"
+          testId="erd-datasource-select"
+          size="sm"
+          placement="bottom-left"
           value={sourceMode}
-          onChange={e => setSourceMode(e.target.value)}
-          className="rounded-lg border border-[#CBD6D1] bg-white px-2.5 py-1.5 text-xs font-medium text-[#172421] focus:border-[#55BFA3] focus:outline-none dark:border-[#292F30] dark:bg-[#101213] dark:text-[#F2F4F5]"
-        >
-          <option value="all">All Sources ({Object.keys(sources).length})</option>
-          {Object.entries(sources).map(([id, source]) => (
-            <option key={id} value={id}>
-              {source.label || id}
-            </option>
-          ))}
-        </select>
+          onChange={setSourceMode}
+          options={[
+            { value: 'all', label: `All Sources (${Object.keys(sources).length})` },
+            ...Object.entries(sources).map(([id, source]) => ({
+              value: id,
+              label: source.label || id,
+            })),
+          ]}
+        />
 
         {/* Global Search */}
         <div className="relative min-w-[160px] max-w-xs flex-1">

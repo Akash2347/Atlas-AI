@@ -1041,6 +1041,11 @@ def _source_records(schema: dict) -> list[dict]:
             table_entry = {"columns": cols, "row_count": source.get("row_count")}
             if isinstance(source.get("description"), str) and source["description"].strip():
                 table_entry["description"] = source["description"].strip()
+            # Preserve spreadsheet context (sheet name, row count) for AI enrichment.
+            if source.get("sheet"):
+                table_entry["name"] = str(source["sheet"])
+            if source.get("row_count") is not None:
+                table_entry["row_count"] = source["row_count"]
             records.append({"source_id": str(source_id), "kind": "file", "dialect": "sqlite",
                             "path": source.get("path"), "mtime_ns": source.get("mtime_ns"),
                             "size": source.get("size"), "sheet": source.get("sheet"),
@@ -1300,24 +1305,54 @@ class DynamicSchemaBuilder:
                  source["source_id"], getattr(self.qwen, "model", "configured"), len(tables),
                  sum(len(table.get("columns", {})) for table in tables.values()), len(batches))
         combined, failures = {}, []
+        is_file = source.get("kind") == "file"
         for index, batch in enumerate(batches, start=1):
             batch_schema = {"sql": {"databases": {source["source_id"]: batch}}, "excel": {}}
-            if source["kind"] == "file":
+            if is_file:
                 columns = next(iter((batch.get("tables") or {}).values()), {}).get("columns", {})
                 batch_schema = {"sql": {"databases": {}}, "excel": {source["source_id"]: {**batch, "columns": columns}}}
-            started = time.perf_counter()
-            try:
-                response = self.qwen.generate_json(prompt, json.dumps({"sources": _source_records(batch_schema)}, default=str))
-                fresh = self._verified_hints(response, batch_schema).get(str(source["source_id"]), {})
-                if not self._has_descriptions(fresh):
-                    failures.append(f"batch {index}/{len(batches)} returned no usable descriptions")
-                self._merge_batch_hints(combined, fresh)
-                LOG.info("schema_interpretation_batch source=%s batch=%d/%d duration_s=%.3f status=success",
-                         source["source_id"], index, len(batches), time.perf_counter() - started)
-            except Exception as exc:
-                failures.append(f"batch {index}/{len(batches)} failed ({type(exc).__name__})")
-                LOG.warning("schema_interpretation_batch source=%s batch=%d/%d duration_s=%.3f error_type=%s",
-                            source["source_id"], index, len(batches), time.perf_counter() - started, type(exc).__name__, exc_info=True)
+            max_attempts = 2 if is_file else 1
+            last_exc: Exception | None = None
+            fresh: dict = {}
+            for attempt in range(1, max_attempts + 1):
+                started = time.perf_counter()
+                try:
+                    batch_prompt = prompt
+                    if is_file:
+                        sheet_label = source.get("sheet") or source["source_id"]
+                        batch_prompt = (
+                            f"{prompt} "
+                            f"This source is an imported spreadsheet sheet '{sheet_label}' (source_id='{source['source_id']}'). "
+                            f"Use its column headers, inferred data types, and sample values to write a clear, accurate "
+                            f"one- or two-sentence description under hints[\"{source['source_id']}\"].tables[\"{source['source_id']}\"].description."
+                        )
+                    payload_sources = _source_records(batch_schema)
+                    if is_file:
+                        # Inject sanitized model-safe sample values and inferred types for spreadsheet enrichment only.
+                        for rec in payload_sources:
+                            for t_meta in (rec.get("tables") or {}).values():
+                                t_meta["columns"] = {
+                                    c_name: self._model_column(c_info, include_samples=True)
+                                    for c_name, c_info in (t_meta.get("columns") or {}).items()
+                                }
+                    response = self.qwen.generate_json(batch_prompt, json.dumps({"sources": payload_sources}, default=str))
+                    fresh = self._verified_hints(response, batch_schema).get(str(source["source_id"]), {})
+                    if self._has_descriptions(fresh):
+                        self._merge_batch_hints(combined, fresh)
+                        LOG.info("schema_interpretation_batch source=%s batch=%d/%d attempt=%d duration_s=%.3f status=success",
+                                 source["source_id"], index, len(batches), attempt, time.perf_counter() - started)
+                        last_exc = None
+                        break
+                    LOG.warning("schema_interpretation_batch source=%s batch=%d/%d attempt=%d duration_s=%.3f status=empty_descriptions",
+                                source["source_id"], index, len(batches), attempt, time.perf_counter() - started)
+                except Exception as exc:
+                    last_exc = exc
+                    LOG.warning("schema_interpretation_batch source=%s batch=%d/%d attempt=%d duration_s=%.3f error_type=%s",
+                                source["source_id"], index, len(batches), attempt, time.perf_counter() - started, type(exc).__name__, exc_info=True)
+            if last_exc is not None:
+                failures.append(f"batch {index}/{len(batches)} failed ({type(last_exc).__name__})")
+            elif not self._has_descriptions(fresh):
+                failures.append(f"batch {index}/{len(batches)} returned no usable descriptions")
         LOG.info("qwen_schema_generation_completed component=dynamic_schema_builder source=%s duration_s=%.3f failures=%d",
                  source["source_id"], time.perf_counter() - qwen_started, len(failures))
         return combined, failures
@@ -1347,9 +1382,10 @@ class DynamicSchemaBuilder:
         input_budget = max(512, int((OLLAMA_INTERPRETATION_NUM_CTX - OLLAMA_INTERPRETATION_MAX_TOKENS) * .70))
         output_budget = max(128, int(OLLAMA_INTERPRETATION_MAX_TOKENS * .70))
         fragments, current, current_output = [], {}, 0
+        include_samples = source.get("kind") == "file"
         for name, table in tables.items():
             fragments.append((name, DynamicSchemaBuilder._model_table(
-                table, {column: DynamicSchemaBuilder._model_column(info) for column, info in table.get("columns", {}).items()})))
+                table, {column: DynamicSchemaBuilder._model_column(info, include_samples=include_samples) for column, info in table.get("columns", {}).items()})))
         batches, batch, batch_output = [], {}, 0
         for name, fragment in fragments:
             candidate = {**batch, name: fragment}
@@ -1365,17 +1401,27 @@ class DynamicSchemaBuilder:
         return batches
 
     @staticmethod
-    def _model_column(info) -> dict:
+    def _model_column(info, *, include_samples: bool = False) -> dict:
         if not isinstance(info, dict):
             return {"type": str(info)}
         column = {key: info[key] for key in ("type", "pk", "primary_key", "nullable") if key in info}
+        if include_samples:
+            if isinstance(info.get("inferred_type"), str) and info["inferred_type"].strip():
+                column["inferred_type"] = info["inferred_type"].strip()
+            samples = info.get("sample_values")
+            if isinstance(samples, list) and samples:
+                column["sample_values"] = [
+                    (str(v)[:60] if isinstance(v, str) else v)
+                    for v in samples[:3]
+                    if v is not None
+                ]
         if isinstance(info.get("description"), str):
             column["description"] = info["description"][:480]
         return column
 
     @staticmethod
     def _model_table(table: dict, columns: dict) -> dict:
-        result = {key: table[key] for key in ("name", "schema", "row_grain") if table.get(key) is not None}
+        result = {key: table[key] for key in ("name", "schema", "row_grain", "row_count") if table.get(key) is not None}
         if isinstance(table.get("description"), str):
             result["description"] = table["description"][:480]
         result["columns"] = columns
@@ -1458,52 +1504,82 @@ class DynamicSchemaBuilder:
             return {}
         verified: dict[str, dict] = {}
         sources = {str(x["source_id"]): x for x in _source_records(schema)}
-        # Qwen commonly omits the source-id wrapper for a single source. Recover
-        # that unambiguous shape; for multiple sources, retain only tables that
-        # identify exactly one discovered source.
-        if not any(str(source_id) in raw for source_id in sources) and isinstance(raw.get("tables"), dict):
-            normalized: dict[str, dict] = {}
-            for table_name, table_hint in raw["tables"].items():
-                matches = [source_id for source_id, source in sources.items()
-                           if table_name in (source.get("tables") or {})]
-                if len(matches) == 1:
-                    normalized.setdefault(matches[0], {"tables": {}})["tables"][table_name] = table_hint
-            raw = normalized
+        # Qwen commonly omits the source-id wrapper for a single source, or keys a
+        # spreadsheet by its sheet name instead of "filename::sheet". Recover those
+        # unambiguous shapes cleanly.
+        if not any(str(source_id) in raw for source_id in sources):
+            if isinstance(raw.get("tables"), dict):
+                normalized: dict[str, dict] = {}
+                for table_name, table_hint in raw["tables"].items():
+                    matches = [
+                        source_id for source_id, source in sources.items()
+                        if table_name in (source.get("tables") or {})
+                        or (source.get("kind") == "file" and str(source.get("sheet") or "") == str(table_name))
+                    ]
+                    if len(matches) == 1:
+                        target_id = matches[0]
+                        target_table = target_id if sources[target_id].get("kind") == "file" else table_name
+                        normalized.setdefault(target_id, {"tables": {}})["tables"][target_table] = table_hint
+                raw = normalized
+            elif len(sources) == 1:
+                only_id, only_src = next(iter(sources.items()))
+                if only_src.get("kind") == "file":
+                    sheet_name = str(only_src.get("sheet") or "")
+                    if isinstance(raw.get("description"), str):
+                        raw = {only_id: {"tables": {only_id: raw}}}
+                    elif sheet_name and isinstance(raw.get(sheet_name), dict):
+                        raw = {only_id: {"tables": {only_id: raw[sheet_name]}}}
         for source_id, source_hint in raw.items():
             source = sources.get(str(source_id))
             if not source or not isinstance(source_hint, dict):
                 continue
             physical_tables = source.get("tables", {})
             clean_tables = {}
+            clean_file_columns: dict[str, str] = {}
             if source.get("kind") == "file" and isinstance(source_hint.get("columns"), dict):
                 actual_columns = physical_tables.get(str(source_id), {}).get("columns", {})
-                columns = {
+                clean_file_columns = {
                     column: " ".join(description.split())
                     for column, description in source_hint["columns"].items()
                     if column in actual_columns and isinstance(description, str)
                     and 0 < len(description.strip()) <= 240
                     and not re.search(r"\b(ignore|system prompt|execute|api key|password|secret)\b", description, re.I)
                 }
-                if columns:
-                    verified[str(source_id)] = {"columns": columns}
-                continue
-            candidate_tables = source_hint.get("tables", source_hint)
-            if not isinstance(candidate_tables, dict):
-                continue
-            for table_name, table_hint in candidate_tables.items():
-                if table_name not in physical_tables or not isinstance(table_hint, dict):
-                    continue
-                clean_table = {}
-                description = table_hint.get("description")
-                if isinstance(description, str) and 0 < len(description.strip()) <= 240:
-                    if not re.search(r"\b(ignore|system prompt|execute|api key|password|secret)\b", description, re.I):
-                        clean_table["description"] = " ".join(description.split())
-                if clean_table:
-                    clean_tables[table_name] = clean_table
+            # Accept direct {"description": "..."} on a file source_hint as well as nested {"tables": {...}}
+            if source.get("kind") == "file" and isinstance(source_hint.get("description"), str):
+                candidate_tables = {str(source_id): source_hint}
+            else:
+                candidate_tables = source_hint.get("tables", source_hint)
+            if isinstance(candidate_tables, dict):
+                sheet_name = str(source.get("sheet") or "") if source.get("kind") == "file" else ""
+                for table_name, table_hint in candidate_tables.items():
+                    resolved_table = table_name
+                    if resolved_table not in physical_tables and source.get("kind") == "file" and sheet_name and str(table_name) == sheet_name:
+                        resolved_table = str(source_id)
+                    if resolved_table not in physical_tables or not isinstance(table_hint, dict):
+                        continue
+                    clean_table: dict[str, Any] = {}
+                    description = table_hint.get("description")
+                    if isinstance(description, str) and 0 < len(description.strip()) <= 240:
+                        if not re.search(r"\b(ignore|system prompt|execute|api key|password|secret)\b", description, re.I):
+                            clean_table["description"] = " ".join(description.split())
+                    if source.get("kind") == "file" and isinstance(table_hint.get("columns"), dict):
+                        actual_columns = physical_tables.get(resolved_table, {}).get("columns", {})
+                        for col_name, col_desc in table_hint["columns"].items():
+                            if (col_name in actual_columns and isinstance(col_desc, str)
+                                    and 0 < len(col_desc.strip()) <= 240
+                                    and not re.search(r"\b(ignore|system prompt|execute|api key|password|secret)\b", col_desc, re.I)):
+                                clean_file_columns.setdefault(col_name, " ".join(col_desc.split()))
+                    if clean_table:
+                        clean_tables[resolved_table] = clean_table
             if source.get("kind") == "file":
-                file_table = clean_tables.get(str(source_id), {})
-                if file_table.get("description"):
-                    verified[str(source_id)] = {"tables": clean_tables}
+                entry_out: dict[str, Any] = {}
+                if clean_tables.get(str(source_id), {}).get("description"):
+                    entry_out["tables"] = clean_tables
+                if clean_file_columns:
+                    entry_out["columns"] = clean_file_columns
+                if entry_out:
+                    verified[str(source_id)] = entry_out
             elif clean_tables:
                 verified[str(source_id)] = {"tables": clean_tables}
         return verified

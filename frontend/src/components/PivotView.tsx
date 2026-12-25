@@ -4,6 +4,7 @@ import type { ResultData } from '../lib/api';
 import { buildPivot, getPivotFields, type PivotAggregation } from '../lib/pivot';
 import { cn, downloadCsv, human } from '../lib/utils';
 import { formatValue, inferSemantic } from '../utils/format_number';
+import MinimalPillSelect from './MinimalPillSelect';
 
 type PivotViewProps = {
   result: NonNullable<ResultData>;
@@ -84,86 +85,86 @@ export default function PivotView({ result, fullscreen = false }: PivotViewProps
     downloadCsv({ rows: output, row_count: output.length, truncated: result.truncated }, 'atlas-pivot.csv');
   }
 
-  const controlClass =
-    'w-full min-w-0 rounded-lg border border-[#B8AF9D] bg-white px-2.5 py-1.5 text-xs font-medium text-[#14213D] outline-none transition-colors focus:border-[#14213D] focus:ring-2 focus:ring-[#14213D]/15 dark:border-[#2C3038] dark:bg-[#1C1E22] dark:text-[#FAF7F2] dark:focus:border-[#EEC067] dark:focus:ring-[#EEC067]/20';
-
   return (
     <div className="bg-white dark:bg-[#1C1E22]">
       <div className="grid grid-cols-2 gap-3 border-b border-[#D4CCBC] bg-[#FCF9F4] px-4 py-3.5 dark:border-[#2C3038] dark:bg-[#141619] sm:px-5 md:grid-cols-[1fr_1fr_1fr_1fr_auto]">
-        <label className="block text-[11px] font-semibold text-[#3E4A63] dark:text-[#C5C9D0]">
-          Rows
-          <select
-            aria-label="Pivot rows"
-            className={`mt-1 ${controlClass}`}
+        <div className="block text-[11px] font-semibold text-[#3E4A63] dark:text-[#C5C9D0]">
+          <span className="mb-1 block">Rows</span>
+          <MinimalPillSelect
+            ariaLabel="Pivot rows"
+            fullWidth
+            size="sm"
+            alignText="left"
             value={rowField}
-            onChange={e => {
-              const next = e.target.value;
+            onChange={next => {
               if (next === columnField) setColumnChoice(rowField);
               setRowChoice(next);
             }}
-          >
-            {fields.dimensions.map(name => (
-              <option value={name} key={name}>
-                {human(name)}
-              </option>
-            ))}
-          </select>
-        </label>
+            options={fields.dimensions.map(name => ({
+              value: name,
+              label: human(name),
+            }))}
+          />
+        </div>
 
-        <label className="block text-[11px] font-semibold text-[#3E4A63] dark:text-[#C5C9D0]">
-          Columns
-          <select
-            aria-label="Pivot columns"
-            className={`mt-1 ${controlClass}`}
+        <div className="block text-[11px] font-semibold text-[#3E4A63] dark:text-[#C5C9D0]">
+          <span className="mb-1 block">Columns</span>
+          <MinimalPillSelect
+            ariaLabel="Pivot columns"
+            fullWidth
+            size="sm"
+            alignText="left"
             value={columnField}
-            onChange={e => {
-              const next = e.target.value;
+            onChange={next => {
               if (next === rowField) setRowChoice(columnField);
               setColumnChoice(next);
             }}
-          >
-            {fields.dimensions
-              .filter(name => name !== rowField)
-              .map(name => (
-                <option value={name} key={name}>
-                  {human(name)}
-                </option>
-              ))}
-            <option value="">None (1D summary)</option>
-          </select>
-        </label>
+            options={[
+              ...fields.dimensions
+                .filter(name => name !== rowField)
+                .map(name => ({
+                  value: name,
+                  label: human(name),
+                })),
+              { value: '', label: 'None (1D summary)' },
+            ]}
+          />
+        </div>
 
-        <label className="block text-[11px] font-semibold text-[#3E4A63] dark:text-[#C5C9D0]">
-          Measure
-          <select
-            aria-label="Pivot measure"
-            className={`mt-1 ${controlClass}`}
+        <div className="block text-[11px] font-semibold text-[#3E4A63] dark:text-[#C5C9D0]">
+          <span className="mb-1 block">Measure</span>
+          <MinimalPillSelect
+            ariaLabel="Pivot measure"
+            fullWidth
+            size="sm"
+            alignText="left"
             value={measureField}
-            onChange={e => setMeasureChoice(e.target.value)}
-          >
-            {fields.measures.map(name => (
-              <option value={name} key={name}>
-                {human(name)}
-              </option>
-            ))}
-          </select>
-        </label>
+            onChange={setMeasureChoice}
+            options={fields.measures.map(name => ({
+              value: name,
+              label: human(name),
+            }))}
+          />
+        </div>
 
-        <label className="block text-[11px] font-semibold text-[#3E4A63] dark:text-[#C5C9D0]">
-          Aggregation
-          <select
-            aria-label="Pivot aggregation"
-            className={`mt-1 ${controlClass}`}
+        <div className="block text-[11px] font-semibold text-[#3E4A63] dark:text-[#C5C9D0]">
+          <span className="mb-1 block">Aggregation</span>
+          <MinimalPillSelect
+            ariaLabel="Pivot aggregation"
+            fullWidth
+            size="sm"
+            alignText="left"
             value={aggregation}
-            onChange={e => setAggregation(e.target.value as PivotAggregation)}
-          >
-            <option value="sum">Sum</option>
-            <option value="average">Average</option>
-            <option value="count">Count (non-null)</option>
-            <option value="min">Minimum</option>
-            <option value="max">Maximum</option>
-          </select>
-        </label>
+            onChange={v => setAggregation(v as PivotAggregation)}
+            options={[
+              { value: 'sum', label: 'Sum' },
+              { value: 'average', label: 'Average' },
+              { value: 'count', label: 'Count (non-null)' },
+              { value: 'min', label: 'Minimum' },
+              { value: 'max', label: 'Maximum' },
+            ]}
+          />
+        </div>
 
         <div className="col-span-2 flex items-end gap-1.5 md:col-span-1">
           <button

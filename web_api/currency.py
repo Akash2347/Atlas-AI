@@ -12,20 +12,29 @@ Design guarantees:
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 import inspect
 import json
+import logging
 import re
-from threading import RLock
+from threading import Event, RLock, Thread
 from time import monotonic
 from typing import Any, Protocol
 from urllib.error import URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
-from config import ATLAS_DEFAULT_CURRENCY, EXCHANGE_RATE_CACHE_SECONDS, EXCHANGE_RATE_TIMEOUT_SECONDS, EXCHANGE_RATE_URL
+from config import (
+    ATLAS_DEFAULT_CURRENCY,
+    EXCHANGE_RATE_CACHE_SECONDS,
+    EXCHANGE_RATE_STALE_MAX_SECONDS,
+    EXCHANGE_RATE_TIMEOUT_SECONDS,
+    EXCHANGE_RATE_URL,
+)
+
+LOG = logging.getLogger("atlas.currency")
 
 # Recognized ISO 4217 currency codes (prevents matching English 3-letter words like "the", "all", "may", "tax").
 ISO_4217_CODES: frozenset[str] = frozenset({
@@ -73,6 +82,8 @@ class ExchangeRate:
     timestamp: str
     provider: str
     effective_date: str | None = None
+    fetched_at: str | None = None
+    is_stale: bool = False
 
 
 class ExchangeRateProvider(Protocol):
@@ -124,8 +135,18 @@ class FrankfurterRateProvider:
                 raise InvalidOperation
         except (KeyError, InvalidOperation, ValueError) as exc:
             raise CurrencyRateError(f"Exchange-rate provider has no valid {src}/{tgt} rate") from exc
-        eff = str(payload.get("date") or rate_date or datetime.now(timezone.utc).date().isoformat())
-        return ExchangeRate(src, tgt, value, eff, self.provider_name, effective_date=eff)
+        now_utc = datetime.now(timezone.utc)
+        eff = str(payload.get("date") or rate_date or now_utc.date().isoformat())
+        return ExchangeRate(
+            src,
+            tgt,
+            value,
+            eff,
+            self.provider_name,
+            effective_date=eff,
+            fetched_at=now_utc.isoformat(),
+            is_stale=False,
+        )
 
 
 class OpenERAPIRateProvider:
@@ -158,9 +179,19 @@ class OpenERAPIRateProvider:
                 raise InvalidOperation
         except (KeyError, InvalidOperation, ValueError) as exc:
             raise CurrencyRateError(f"Fallback provider has no valid {src}/{tgt} rate") from exc
-        ts = str(payload.get("time_last_update_utc") or datetime.now(timezone.utc).isoformat())
-        eff = datetime.now(timezone.utc).date().isoformat()
-        return ExchangeRate(src, tgt, value, ts, self.provider_name, effective_date=eff)
+        now_utc = datetime.now(timezone.utc)
+        ts = str(payload.get("time_last_update_utc") or now_utc.isoformat())
+        eff = now_utc.date().isoformat()
+        return ExchangeRate(
+            src,
+            tgt,
+            value,
+            ts,
+            self.provider_name,
+            effective_date=eff,
+            fetched_at=now_utc.isoformat(),
+            is_stale=False,
+        )
 
 
 class CompositeRateProvider:
@@ -181,31 +212,144 @@ class CompositeRateProvider:
 
 
 class CachedRates:
-    """Thread-safe exchange-rate cache keyed by (provider_context, source, target, effective_date)."""
+    """Thread-safe exchange-rate cache keyed by (provider_context, source, target, effective_date).
 
-    def __init__(self, provider: ExchangeRateProvider, ttl: int = EXCHANGE_RATE_CACHE_SECONDS, *, provider_context: str | None = None):
+    - Default TTL is 12 hours (EXCHANGE_RATE_CACHE_SECONDS = 43200s).
+    - Supports automatic periodic background refresh without server restart.
+    - On live provider failure after TTL expiry, falls back to the last known live
+      cached rate (within stale_max_seconds) and explicitly flags `is_stale=True`.
+    """
+
+    def __init__(
+        self,
+        provider: ExchangeRateProvider,
+        ttl: int = EXCHANGE_RATE_CACHE_SECONDS,
+        *,
+        provider_context: str | None = None,
+        stale_max_seconds: int = EXCHANGE_RATE_STALE_MAX_SECONDS,
+    ):
         self.provider = provider
         self.ttl = ttl
+        self.stale_max_seconds = max(ttl, int(stale_max_seconds))
         self.provider_context = provider_context or getattr(provider, "provider_name", type(provider).__name__)
         self._values: dict[tuple[str, str, str, str], tuple[float, ExchangeRate]] = {}
         self._lock = RLock()
+        self._stop_event = Event()
+        self._refresh_thread: Thread | None = None
+        self._last_refresh_at: str | None = None
 
     def rate(self, source: str, target: str, *, rate_date: str | None = None) -> ExchangeRate:
         src = source.upper()
         tgt = target.upper()
         norm_date = _normalize_iso_date(rate_date) if rate_date else None
         if src == tgt:
-            eff = norm_date or datetime.now(timezone.utc).date().isoformat()
-            return ExchangeRate(src, tgt, Decimal("1"), eff, "identity", effective_date=eff)
+            now_utc = datetime.now(timezone.utc)
+            eff = norm_date or now_utc.date().isoformat()
+            return ExchangeRate(
+                src, tgt, Decimal("1"), eff, "identity",
+                effective_date=eff, fetched_at=now_utc.isoformat(), is_stale=False,
+            )
         key = (self.provider_context, src, tgt, norm_date or "latest")
+        cached: tuple[float, ExchangeRate] | None = None
+        now_mono = monotonic()
         with self._lock:
             cached = self._values.get(key)
-            if cached and monotonic() - cached[0] < self.ttl:
+            if cached and now_mono - cached[0] < self.ttl:
                 return cached[1]
-        value = _call_provider_rate(self.provider, src, tgt, norm_date)
+        try:
+            value = _call_provider_rate(self.provider, src, tgt, norm_date)
+            if not value.fetched_at or value.is_stale:
+                value = replace(
+                    value,
+                    fetched_at=value.fetched_at or datetime.now(timezone.utc).isoformat(),
+                    is_stale=False,
+                )
+            with self._lock:
+                self._values[key] = (monotonic(), value)
+            return value
+        except CurrencyRateError:
+            if cached is not None and (monotonic() - cached[0]) <= self.stale_max_seconds:
+                stale_rate = replace(cached[1], is_stale=True)
+                LOG.warning(
+                    "exchange_rate_stale_fallback pair=%s/%s fetched_at=%s",
+                    src, tgt, stale_rate.fetched_at or stale_rate.timestamp,
+                )
+                return stale_rate
+            raise
+
+    def refresh_cached_pairs(self) -> dict[str, int]:
+        """Refresh all cached latest pairs from live providers without clearing valid entries on failure."""
         with self._lock:
-            self._values[key] = (monotonic(), value)
-        return value
+            pairs = sorted({(s, t) for (_, s, t, d) in self._values.keys() if d == "latest" and s != t})
+        if not pairs:
+            base = (ATLAS_DEFAULT_CURRENCY or "INR").upper()
+            pairs = [(base, tgt) for tgt in COMMON_DISPLAY_CURRENCIES if tgt != base]
+        refreshed = 0
+        failed = 0
+        for src, tgt in pairs:
+            if self._stop_event.is_set():
+                break
+            try:
+                value = _call_provider_rate(self.provider, src, tgt, None)
+                if not value.fetched_at or value.is_stale:
+                    value = replace(
+                        value,
+                        fetched_at=value.fetched_at or datetime.now(timezone.utc).isoformat(),
+                        is_stale=False,
+                    )
+                key = (self.provider_context, src, tgt, "latest")
+                with self._lock:
+                    self._values[key] = (monotonic(), value)
+                refreshed += 1
+            except Exception as exc:
+                failed += 1
+                LOG.warning("exchange_rate_background_refresh_failed pair=%s/%s error=%s", src, tgt, type(exc).__name__)
+        with self._lock:
+            self._last_refresh_at = datetime.now(timezone.utc).isoformat()
+        return {"refreshed": refreshed, "failed": failed}
+
+    def start_auto_refresh(self, interval_seconds: int | None = None) -> None:
+        """Start a daemon background thread that refreshes live rates every 12 hours (configurable)."""
+        interval = max(60, int(interval_seconds if interval_seconds is not None else (self.ttl or 43200)))
+        with self._lock:
+            if self._refresh_thread is not None and self._refresh_thread.is_alive():
+                return
+            self._stop_event.clear()
+
+            def _loop() -> None:
+                while not self._stop_event.wait(interval):
+                    try:
+                        summary = self.refresh_cached_pairs()
+                        LOG.info(
+                            "exchange_rate_auto_refresh_completed refreshed=%d failed=%d interval_s=%d",
+                            summary["refreshed"], summary["failed"], interval,
+                        )
+                    except Exception as exc:
+                        LOG.warning("exchange_rate_auto_refresh_error error=%s", type(exc).__name__)
+
+            self._refresh_thread = Thread(target=_loop, name="atlas-fx-auto-refresh", daemon=True)
+            self._refresh_thread.start()
+
+    def stop_auto_refresh(self) -> None:
+        self._stop_event.set()
+        with self._lock:
+            thread = self._refresh_thread
+            self._refresh_thread = None
+        if thread is not None and thread.is_alive():
+            thread.join(timeout=1.0)
+
+    def status(self) -> dict[str, Any]:
+        now_mono = monotonic()
+        with self._lock:
+            stale_count = sum(1 for ts, _ in self._values.values() if now_mono - ts >= self.ttl)
+            return {
+                "ttl_seconds": self.ttl,
+                "stale_max_seconds": self.stale_max_seconds,
+                "auto_refresh_active": bool(self._refresh_thread and self._refresh_thread.is_alive()),
+                "cached_pairs": len(self._values),
+                "stale_pairs": stale_count,
+                "last_refresh_at": self._last_refresh_at,
+            }
 
     def invalidate(self, *, source: str | None = None, target: str | None = None, rate_date: str | None = None) -> int:
         with self._lock:
@@ -425,8 +569,13 @@ def presentation_context(
                     per_source_rates[src] = {
                         "source_currency": src, "target_currency": target, "rate": str(r_obj.value),
                         "timestamp": r_obj.timestamp, "effective_date": r_obj.effective_date or effective_rate_date,
+                        "fetched_at": r_obj.fetched_at, "is_stale": bool(r_obj.is_stale),
                         "provider": r_obj.provider,
                     }
+                    if r_obj.is_stale:
+                        limitations.append(
+                            f"{column}: live exchange-rate provider was unavailable; displaying cached {src}/{target} rate from {r_obj.fetched_at or r_obj.timestamp} (stale)."
+                        )
                 except CurrencyRateError:
                     failed_sources.append(src)
             if failed_sources:
@@ -453,6 +602,8 @@ def presentation_context(
                 "rate_date": effective_rate_date,
                 "provider": next((v["provider"] for v in per_source_rates.values() if v["provider"] != "identity"), "identity"),
                 "timestamp": next((v["timestamp"] for v in per_source_rates.values() if v.get("timestamp")), None),
+                "fetched_at": next((v.get("fetched_at") for v in per_source_rates.values() if v.get("fetched_at")), None),
+                "is_stale": any(bool(v.get("is_stale")) for v in per_source_rates.values()),
             }
             conversions[column] = conv_entry
             currency_columns[column] = conv_entry
@@ -505,12 +656,18 @@ def presentation_context(
                 f"{column}: conversion to {target} could not be completed; the original {source} value is shown."
             )
             continue
+        if rate.is_stale:
+            limitations.append(
+                f"{column}: live exchange-rate provider was unavailable; displaying cached {source}/{target} rate from {rate.fetched_at or rate.timestamp} (stale)."
+            )
         conversions[column] = {
             **column_context,
             "display_currency": target,
             "rate": str(rate.value),
             "timestamp": rate.timestamp,
             "effective_date": rate.effective_date or effective_rate_date,
+            "fetched_at": rate.fetched_at,
+            "is_stale": bool(rate.is_stale),
             "provider": rate.provider,
             "transaction_date_column": tx_date_col if (use_transaction_dates and not effective_rate_date) else None,
         }

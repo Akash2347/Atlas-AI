@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   AlertCircle,
   BarChart3,
@@ -6,7 +6,6 @@ import {
   Briefcase,
   Building2,
   CheckCircle2,
-  ChevronDown,
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
@@ -42,6 +41,8 @@ import {
   setCachedSchemaEntry,
   setInFlightSchemaPromise,
 } from '../lib/schemaCache';
+import DatasourcePillSelect from '../components/DatasourcePillSelect';
+import MinimalPillSelect from '../components/MinimalPillSelect';
 import ProcessingIndicator from '../components/ProcessingIndicator';
 import { Button, Empty, Loading } from '../components/UI';
 
@@ -101,16 +102,6 @@ function formatSourceKind(kind: string): string {
   return kind || 'Data source';
 }
 
-function isFileSource(src: Source | null | undefined): boolean {
-  if (!src) return false;
-  return (
-    src.category === 'file' ||
-    src.kind === 'file' ||
-    src.kind === 'excel' ||
-    src.kind === 'csv'
-  );
-}
-
 export function schemaTableItems(schema: SchemaResponse | null): SchemaTableEntry[] {
   const items: SchemaTableEntry[] = [];
   for (const [db, meta] of Object.entries(schema?.schema.sql || {})) {
@@ -142,6 +133,7 @@ export function schemaTableItems(schema: SchemaResponse | null): SchemaTableEntr
       sourceId: workbookSourceId,
       source: 'file',
       columns: meta.columns,
+      description: meta.description,
       columnCount: Object.keys(meta.columns || {}).length,
       relationshipCount: 0,
     });
@@ -190,6 +182,49 @@ function HighlightText({ text, query }: { text: string; query: string }) {
         ),
       )}
     </>
+  );
+}
+
+function TableDetailCollapse({
+  table,
+  renderDetail,
+}: {
+  table: SchemaTableEntry | null;
+  renderDetail: (entry: SchemaTableEntry) => ReactNode;
+}) {
+  const [rendered, setRendered] = useState<SchemaTableEntry | null>(table);
+  const [visible, setVisible] = useState(Boolean(table));
+
+  useEffect(() => {
+    if (table) {
+      setRendered(table);
+      const raf = requestAnimationFrame(() => setVisible(true));
+      return () => cancelAnimationFrame(raf);
+    }
+    setVisible(false);
+    const timer = window.setTimeout(() => setRendered(null), 260);
+    return () => window.clearTimeout(timer);
+  }, [table]);
+
+  if (!rendered) return null;
+
+  return (
+    <div
+      aria-hidden={!visible}
+      className={`grid transition-[grid-template-rows,opacity] duration-[250ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        visible ? 'grid-rows-[1fr] opacity-100' : 'pointer-events-none grid-rows-[0fr] opacity-0'
+      }`}
+    >
+      <div className="overflow-hidden">
+        <div
+          className={`transition-transform duration-[250ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            visible ? 'translate-y-0' : '-translate-y-1.5'
+          }`}
+        >
+          {renderDetail(rendered)}
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -424,9 +459,31 @@ export default function Schema({
 
   const isSearching = query.trim().length > 0;
 
+  const anyExpanded = useMemo(() => {
+    if (selectedTableKey !== null) return true;
+    if (!groups.length) return false;
+    return groups.some((g, idx) =>
+      isSearching || selectedGroupFilter !== 'all'
+        ? true
+        : g.id in expandedGroups
+          ? Boolean(expandedGroups[g.id])
+          : groups.length <= 3 || idx < 2,
+    );
+  }, [groups, expandedGroups, selectedTableKey, isSearching, selectedGroupFilter]);
+
   function toggleGroup(groupId: string) {
+    const groupObj = groups.find(g => g.id === groupId);
+    const idx = groups.findIndex(g => g.id === groupId);
+    const currentlyOpen =
+      groupId in expandedGroups
+        ? Boolean(expandedGroups[groupId])
+        : groups.length <= 3 || idx < 2;
+    const nextOpen = !currentlyOpen;
+    if (!nextOpen && selectedTableKey && groupObj?.tables.some(t => t.key === selectedTableKey)) {
+      setSelectedTableKey(null);
+    }
     setExpandedGroups(prev => {
-      const next = { ...prev, [groupId]: !prev[groupId] };
+      const next = { ...prev, [groupId]: nextOpen };
       writePersistedGroups(Object.entries(next).filter(([, open]) => open).map(([id]) => id));
       return next;
     });
@@ -447,7 +504,16 @@ export default function Schema({
       next[g.id] = false;
     }
     setExpandedGroups(next);
+    setSelectedTableKey(null);
     writePersistedGroups([]);
+  }
+
+  function toggleExpandAll() {
+    if (anyExpanded) {
+      collapseAll();
+    } else {
+      expandAll();
+    }
   }
 
   if (plainViewActive && schema) {
@@ -478,23 +544,40 @@ export default function Schema({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <DatasourcePillSelect
+            id="schema-datasource-select"
+            testId="schema-datasource-selector"
+            sources={connectedSources}
+            value={selectedSourceId}
+            onChange={setSelectedSourceId}
+            ariaLabel="Select data source"
+            title={
+              selectedSource
+                ? `${selectedSource.label} (${formatSourceKind(selectedSource.kind)})`
+                : 'Select data source'
+            }
+            emptyLabel="No connected sources"
+            placement="bottom-right"
+            size="md"
+          />
           <button
             type="button"
-            onClick={expandAll}
+            onClick={toggleExpandAll}
             disabled={!groups.length}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#D4CCBC] bg-white px-3 text-xs font-medium text-[#3B4D48] transition-colors duration-150 hover:bg-[#F4F6F5] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14213D] disabled:opacity-40 dark:border-[#2C3038] dark:bg-[#19191B] dark:text-[#D4D4D8] dark:hover:bg-[#232325] dark:focus-visible:ring-[#EEC067]"
+            aria-pressed={anyExpanded}
+            className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[#2F3238] bg-[#191A1D] px-3.5 text-xs font-medium text-[#F5F2EB] transition-all duration-200 ease-out hover:border-[#454A54] hover:bg-[#202226] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#525866]/50 disabled:cursor-not-allowed disabled:opacity-40"
           >
-            <ChevronsUpDown size={14} strokeWidth={1.5} />
-            Expand all
-          </button>
-          <button
-            type="button"
-            onClick={collapseAll}
-            disabled={!groups.length}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#D4CCBC] bg-white px-3 text-xs font-medium text-[#3B4D48] transition-colors duration-150 hover:bg-[#F4F6F5] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14213D] disabled:opacity-40 dark:border-[#2C3038] dark:bg-[#19191B] dark:text-[#D4D4D8] dark:hover:bg-[#232325] dark:focus-visible:ring-[#EEC067]"
-          >
-            <ChevronsDownUp size={14} strokeWidth={1.5} />
-            Collapse all
+            {anyExpanded ? (
+              <>
+                <ChevronsDownUp size={14} strokeWidth={1.6} className="text-[#9DA3AE]" />
+                Collapse all
+              </>
+            ) : (
+              <>
+                <ChevronsUpDown size={14} strokeWidth={1.6} className="text-[#9DA3AE]" />
+                Expand all
+              </>
+            )}
           </button>
           <Button
             variant="ghost"
@@ -520,51 +603,6 @@ export default function Schema({
             <RefreshCw size={14} strokeWidth={1.5} />
             Refresh schema
           </Button>
-        </div>
-      </div>
-
-      {/* Prominent Data Source Selector Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#D4CCBC] bg-white px-4 py-3 dark:border-[#2C3038] dark:bg-[#19191B]">
-        <div className="flex min-w-0 items-center gap-2.5">
-          {isFileSource(selectedSource) ? (
-            <FileSpreadsheet size={16} strokeWidth={1.6} className="shrink-0 text-[#7B5902] dark:text-[#EEC067]" />
-          ) : (
-            <Database size={16} strokeWidth={1.6} className="shrink-0 text-[#7B5902] dark:text-[#EEC067]" />
-          )}
-          <label
-            htmlFor="schema-datasource-select"
-            className="text-xs font-semibold text-[#14213D] dark:text-[#EDEDED]"
-          >
-            Data source
-          </label>
-          {selectedSource && (
-            <span className="rounded-full border border-[#D4CCBC] bg-[#F6F2EA] px-2 py-0.5 text-[11px] font-medium text-[#3E4A63] dark:border-[#2C3038] dark:bg-[#232325] dark:text-[#C5C9D0]">
-              {formatSourceKind(selectedSource.kind)}
-            </span>
-          )}
-        </div>
-
-        <div className="flex min-w-[220px] flex-1 items-center justify-end gap-2 sm:flex-initial">
-          {connectedSources.length > 0 ? (
-            <select
-              id="schema-datasource-select"
-              data-testid="schema-datasource-selector"
-              aria-label="Select data source"
-              value={selectedSourceId}
-              onChange={e => setSelectedSourceId(e.target.value)}
-              className="h-9 min-w-[240px] max-w-full rounded-lg border border-[#D4CCBC] bg-[#FCF9F4] px-3 text-xs font-semibold text-[#14213D] transition-colors duration-150 focus:border-[#14213D] focus:outline-none dark:border-[#2C3038] dark:bg-[#141415] dark:text-[#EDEDED] dark:focus:border-[#EEC067]"
-            >
-              {connectedSources.map(src => (
-                <option key={src.id} value={src.id}>
-                  {src.label} — {formatSourceKind(src.kind)}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <span className="text-xs text-[#52645F] dark:text-[#A1A1A6]">
-              No connected sources
-            </span>
-          )}
         </div>
       </div>
 
@@ -641,19 +679,20 @@ export default function Schema({
         </div>
 
         {groups.length > 1 && (
-          <select
-            aria-label="Filter by group"
+          <MinimalPillSelect
+            ariaLabel="Filter by group"
             value={selectedGroupFilter}
-            onChange={e => setSelectedGroupFilter(e.target.value)}
-            className="h-9 rounded-lg border border-[#D8E0DD] bg-white px-3 text-xs font-medium text-[#3B4D48] transition-colors duration-150 focus:border-[#14213D] focus:outline-none dark:border-[#2C3038] dark:bg-[#19191B] dark:text-[#D4D4D8] dark:focus:border-[#EEC067]"
-          >
-            <option value="all">All groups ({groups.length})</option>
-            {groups.map(g => (
-              <option key={g.id} value={g.id}>
-                {g.label} ({g.tables.length})
-              </option>
-            ))}
-          </select>
+            onChange={setSelectedGroupFilter}
+            placement="bottom-right"
+            size="md"
+            options={[
+              { value: 'all', label: `All groups (${groups.length})` },
+              ...groups.map(g => ({
+                value: g.id,
+                label: `${g.label} (${g.tables.length})`,
+              })),
+            ]}
+          />
         )}
       </div>
 
@@ -736,18 +775,28 @@ export default function Schema({
                     </span>
                   </div>
                   <span className="shrink-0 text-[#3E4A63] dark:text-[#C5C9D0]">
-                    {isOpen ? (
-                      <ChevronDown size={16} strokeWidth={1.5} />
-                    ) : (
-                      <ChevronRight size={16} strokeWidth={1.5} />
-                    )}
+                    <ChevronRight
+                      size={16}
+                      strokeWidth={1.5}
+                      className={`transition-transform duration-200 ease-out ${isOpen ? 'rotate-90' : 'rotate-0'}`}
+                    />
                   </span>
                 </button>
 
-                {/* Expanded 2-Column Compact Table Directory */}
-                {isOpen && (
-                  <div className="border-t border-[#D4CCBC] p-3 dark:border-[#2C3038]">
-                    <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+                {/* Expanded 2-Column Compact Table Directory (smooth height + opacity + slide) */}
+                <div
+                  aria-hidden={!isOpen}
+                  className={`grid transition-[grid-template-rows,opacity] duration-[250ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                    isOpen ? 'grid-rows-[1fr] opacity-100' : 'pointer-events-none grid-rows-[0fr] opacity-0'
+                  }`}
+                >
+                  <div className="overflow-hidden">
+                    <div
+                      className={`border-t border-[#D4CCBC] p-3 transition-transform duration-[250ms] ease-[cubic-bezier(0.22,1,0.36,1)] dark:border-[#2C3038] ${
+                        isOpen ? 'translate-y-0' : '-translate-y-1.5'
+                      }`}
+                    >
+                      <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
                       {group.tables.map(item => {
                         const isSelected = selectedTableKey === item.key;
                         const matchedCols = group.matchedColumnsByTable[item.key] ?? [];
@@ -821,143 +870,147 @@ export default function Schema({
                       })}
                     </div>
 
-                    {/* Detailed Table Schema View (opens inline below grid when a table in this group is selected) */}
-                    {selectedInGroup && (() => {
-                      const tableRels = (selectedInGroup.relationships ?? []).filter(
-                        rel =>
-                          rel.from_table === selectedInGroup.name ||
-                          rel.to_table === selectedInGroup.name,
-                      );
-                      const fkColumns = new Set(
-                        (selectedInGroup.relationships ?? [])
-                          .filter(rel => rel.from_table === selectedInGroup.name)
-                          .flatMap(rel => rel.from_columns),
-                      );
-                      const statusKey =
-                        selectedInGroup.source === 'sql'
-                          ? selectedInGroup.sourceId
-                          : selectedInGroup.name;
+                    {/* Detailed Table Schema View (smoothly expands/collapses inline below grid) */}
+                    <TableDetailCollapse
+                      table={selectedInGroup}
+                      renderDetail={detailTable => {
+                        const tableRels = (detailTable.relationships ?? []).filter(
+                          rel =>
+                            rel.from_table === detailTable.name ||
+                            rel.to_table === detailTable.name,
+                        );
+                        const fkColumns = new Set(
+                          (detailTable.relationships ?? [])
+                            .filter(rel => rel.from_table === detailTable.name)
+                            .flatMap(rel => rel.from_columns),
+                        );
+                        const statusKey =
+                          detailTable.source === 'sql'
+                            ? detailTable.sourceId
+                            : detailTable.key;
 
-                      return (
-                        <div
-                          data-testid={`schema-detail-${selectedInGroup.name}`}
-                          className="mt-3 rounded-lg border border-[#D4CCBC] bg-[#FAFAFA] p-4 dark:border-[#2C3038] dark:bg-[#141415]"
-                        >
-                          <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2">
-                                <span className="font-mono text-sm font-medium text-[#14213D] dark:text-[#EDEDED]">
-                                  {selectedInGroup.name}
-                                </span>
-                                <span className="font-mono text-xs text-[#3E4A63] dark:text-[#C5C9D0]">
-                                  {selectedInGroup.db}
-                                </span>
+                        return (
+                          <div
+                            data-testid={`schema-detail-${detailTable.name}`}
+                            className="mt-3 rounded-lg border border-[#D4CCBC] bg-[#FAFAFA] p-4 dark:border-[#2C3038] dark:bg-[#141415]"
+                          >
+                            <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2">
+                                  <span className="font-mono text-sm font-medium text-[#14213D] dark:text-[#EDEDED]">
+                                    {detailTable.name}
+                                  </span>
+                                  <span className="font-mono text-xs text-[#3E4A63] dark:text-[#C5C9D0]">
+                                    {detailTable.db}
+                                  </span>
+                                </div>
+                                <p className="mt-1 text-xs leading-5 text-[#52645F] dark:text-[#A1A1A6]">
+                                  <AdvisoryDescription
+                                    description={detailTable.description}
+                                    status={schema?.status?.[statusKey]}
+                                  />
+                                </p>
                               </div>
-                              <p className="mt-1 text-xs leading-5 text-[#52645F] dark:text-[#A1A1A6]">
-                                <AdvisoryDescription
-                                  description={selectedInGroup.description}
-                                  status={schema?.status?.[statusKey]}
-                                />
-                              </p>
+                              <button
+                                type="button"
+                                onClick={() => setSelectedTableKey(null)}
+                                aria-label="Close table details"
+                                className="rounded-md p-1 text-[#3E4A63] transition-colors duration-150 hover:bg-[#E8EEEB] hover:text-[#14213D] dark:text-[#85858B] dark:hover:bg-[#232325] dark:hover:text-[#EDEDED]"
+                              >
+                                <X size={16} strokeWidth={1.5} />
+                              </button>
                             </div>
-                            <button
-                              type="button"
-                              onClick={() => setSelectedTableKey(null)}
-                              aria-label="Close table details"
-                              className="rounded-md p-1 text-[#3E4A63] transition-colors duration-150 hover:bg-[#E8EEEB] hover:text-[#14213D] dark:text-[#85858B] dark:hover:bg-[#232325] dark:hover:text-[#EDEDED]"
-                            >
-                              <X size={16} strokeWidth={1.5} />
-                            </button>
-                          </div>
 
-                          <div className="overflow-x-auto rounded-lg border border-[#D4CCBC] bg-white dark:border-[#2C3038] dark:bg-[#19191B]">
-                            <table className="w-full min-w-[480px] text-left text-xs">
-                              <thead className="border-b border-[#D4CCBC] bg-[#FCF9F4] dark:border-[#2C3038] dark:bg-[#141415]">
-                                <tr className="text-xs font-medium text-[#52645F] dark:text-[#A1A1A6]">
-                                  <th className="px-4 py-2">Column</th>
-                                  <th className="px-4 py-2">Data type</th>
-                                  <th className="px-4 py-2">Constraints</th>
-                                </tr>
-                              </thead>
-                              <tbody className="divide-y divide-[#F6F2EA] dark:divide-[#262628]">
-                                {Object.entries(selectedInGroup.columns).map(([colName, col]) => {
-                                  const isFk = fkColumns.has(colName);
-                                  return (
-                                    <tr
-                                      key={colName}
-                                      className="transition-colors duration-150 hover:bg-[#FCF9F4] dark:hover:bg-[#232325]"
-                                    >
-                                      <td className="px-4 py-2 font-mono font-medium text-[#14213D] dark:text-[#EDEDED]">
-                                        <HighlightText text={colName} query={query} />
-                                        {col.hint && (
-                                          <div className="mt-0.5 font-sans text-[11px] font-normal text-[#3E4A63] dark:text-[#85858B]">
-                                            <HighlightText text={col.hint} query={query} />
+                            <div className="overflow-x-auto rounded-lg border border-[#D4CCBC] bg-white dark:border-[#2C3038] dark:bg-[#19191B]">
+                              <table className="w-full min-w-[480px] text-left text-xs">
+                                <thead className="border-b border-[#D4CCBC] bg-[#FCF9F4] dark:border-[#2C3038] dark:bg-[#141415]">
+                                  <tr className="text-xs font-medium text-[#52645F] dark:text-[#A1A1A6]">
+                                    <th className="px-4 py-2">Column</th>
+                                    <th className="px-4 py-2">Data type</th>
+                                    <th className="px-4 py-2">Constraints</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-[#F6F2EA] dark:divide-[#262628]">
+                                  {Object.entries(detailTable.columns).map(([colName, col]) => {
+                                    const isFk = fkColumns.has(colName);
+                                    return (
+                                      <tr
+                                        key={colName}
+                                        className="transition-colors duration-150 hover:bg-[#FCF9F4] dark:hover:bg-[#232325]"
+                                      >
+                                        <td className="px-4 py-2 font-mono font-medium text-[#14213D] dark:text-[#EDEDED]">
+                                          <HighlightText text={colName} query={query} />
+                                          {col.hint && (
+                                            <div className="mt-0.5 font-sans text-[11px] font-normal text-[#3E4A63] dark:text-[#85858B]">
+                                              <HighlightText text={col.hint} query={query} />
+                                            </div>
+                                          )}
+                                        </td>
+                                        <td className="px-4 py-2">
+                                          <code className="rounded bg-[#F4F6F5] px-2 py-0.5 font-mono text-[11px] text-[#3B4D48] dark:bg-[#232325] dark:text-[#C5C9D0]">
+                                            {col.type}
+                                          </code>
+                                        </td>
+                                        <td className="px-4 py-2">
+                                          <div className="flex flex-wrap items-center gap-1.5">
+                                            {col.primary_key && (
+                                              <span className="inline-flex items-center gap-1 rounded border border-[#EAD5A7] bg-[#FDF6E7] px-1.5 py-0.5 font-mono text-[11px] text-[#8E6420] dark:border-[#D6A85C]/30 dark:bg-[#D6A85C]/12 dark:text-[#D6A85C]">
+                                                <KeyRound size={11} strokeWidth={1.5} />
+                                                PK
+                                              </span>
+                                            )}
+                                            {isFk && (
+                                              <span className="inline-flex items-center gap-1 rounded border border-[#B6C6F2] bg-[#D9E2FF] px-1.5 py-0.5 font-mono text-[11px] text-[#14213D] dark:border-[#EEC067]/30 dark:bg-[#EEC067]/12 dark:text-[#EEC067]">
+                                                <Link2 size={11} strokeWidth={1.5} />
+                                                FK
+                                              </span>
+                                            )}
+                                            {col.nullable === false && (
+                                              <span className="rounded bg-[#F4F6F5] px-1.5 py-0.5 font-mono text-[11px] text-[#52645F] dark:bg-[#232325] dark:text-[#A1A1A6]">
+                                                Not null
+                                              </span>
+                                            )}
                                           </div>
-                                        )}
-                                      </td>
-                                      <td className="px-4 py-2">
-                                        <code className="rounded bg-[#F4F6F5] px-2 py-0.5 font-mono text-[11px] text-[#3B4D48] dark:bg-[#232325] dark:text-[#C5C9D0]">
-                                          {col.type}
-                                        </code>
-                                      </td>
-                                      <td className="px-4 py-2">
-                                        <div className="flex flex-wrap items-center gap-1.5">
-                                          {col.primary_key && (
-                                            <span className="inline-flex items-center gap-1 rounded border border-[#EAD5A7] bg-[#FDF6E7] px-1.5 py-0.5 font-mono text-[11px] text-[#8E6420] dark:border-[#D6A85C]/30 dark:bg-[#D6A85C]/12 dark:text-[#D6A85C]">
-                                              <KeyRound size={11} strokeWidth={1.5} />
-                                              PK
-                                            </span>
-                                          )}
-                                          {isFk && (
-                                            <span className="inline-flex items-center gap-1 rounded border border-[#B6C6F2] bg-[#D9E2FF] px-1.5 py-0.5 font-mono text-[11px] text-[#14213D] dark:border-[#EEC067]/30 dark:bg-[#EEC067]/12 dark:text-[#EEC067]">
-                                              <Link2 size={11} strokeWidth={1.5} />
-                                              FK
-                                            </span>
-                                          )}
-                                          {col.nullable === false && (
-                                            <span className="rounded bg-[#F4F6F5] px-1.5 py-0.5 font-mono text-[11px] text-[#52645F] dark:bg-[#232325] dark:text-[#A1A1A6]">
-                                              Not null
-                                            </span>
-                                          )}
-                                        </div>
-                                      </td>
-                                    </tr>
-                                  );
-                                })}
-                              </tbody>
-                            </table>
-                          </div>
-
-                          {tableRels.length > 0 && (
-                            <div className="mt-3 rounded-lg border border-[#D4CCBC] bg-white p-3 dark:border-[#2C3038] dark:bg-[#19191B]">
-                              <div className="mb-1.5 text-xs font-medium text-[#52645F] dark:text-[#A1A1A6]">
-                                Verified foreign-key relationships ({tableRels.length})
-                              </div>
-                              <div className="space-y-1">
-                                {tableRels.map((rel, idx) => (
-                                  <div
-                                    key={idx}
-                                    className="flex items-center gap-2 font-mono text-xs text-[#3B4D48] dark:text-[#C5C9D0]"
-                                  >
-                                    <Link2
-                                      size={12}
-                                      strokeWidth={1.5}
-                                      className="shrink-0 text-[#14213D] dark:text-[#EEC067]"
-                                    />
-                                    <span>
-                                      {rel.from_table}.{rel.from_columns.join(', ')} → {rel.to_table}.
-                                      {rel.to_columns.join(', ')}
-                                    </span>
-                                  </div>
-                                ))}
-                              </div>
+                                        </td>
+                                      </tr>
+                                    );
+                                  })}
+                                </tbody>
+                              </table>
                             </div>
-                          )}
-                        </div>
-                      );
-                    })()}
+
+                            {tableRels.length > 0 && (
+                              <div className="mt-3 rounded-lg border border-[#D4CCBC] bg-white p-3 dark:border-[#2C3038] dark:bg-[#19191B]">
+                                <div className="mb-1.5 text-xs font-medium text-[#52645F] dark:text-[#A1A1A6]">
+                                  Verified foreign-key relationships ({tableRels.length})
+                                </div>
+                                <div className="space-y-1">
+                                  {tableRels.map((rel, idx) => (
+                                    <div
+                                      key={idx}
+                                      className="flex items-center gap-2 font-mono text-xs text-[#3B4D48] dark:text-[#C5C9D0]"
+                                    >
+                                      <Link2
+                                        size={12}
+                                        strokeWidth={1.5}
+                                        className="shrink-0 text-[#14213D] dark:text-[#EEC067]"
+                                      />
+                                      <span>
+                                        {rel.from_table}.{rel.from_columns.join(', ')} → {rel.to_table}.
+                                        {rel.to_columns.join(', ')}
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      }}
+                    />
+                    </div>
                   </div>
-                )}
+                </div>
               </section>
             );
           })}

@@ -4,10 +4,7 @@ import {
   Check,
   ChevronDown,
   CornerDownRight,
-  Database,
-  FileSpreadsheet,
   LoaderCircle,
-  Plus,
   Square,
   Zap,
 } from 'lucide-react';
@@ -15,6 +12,7 @@ import { toast } from 'sonner';
 import type { ModelSelection, Overview } from '../lib/api';
 import { sanitizeErrorMessage } from '../lib/errorSanitizer';
 import { cn } from '../lib/utils';
+import DatasourcePillSelect from './DatasourcePillSelect';
 
 type Props = {
   loading: boolean;
@@ -49,12 +47,10 @@ export default function ChatComposer({
   suggestions = [],
 }: Props) {
   const [input, setInput] = useState('');
-  const [sourceMenuOpen, setSourceMenuOpen] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
   const [modelBusy, setModelBusy] = useState(false);
 
   const textRef = useRef<HTMLTextAreaElement>(null);
-  const sourceMenuRef = useRef<HTMLDivElement>(null);
   const modelMenuRef = useRef<HTMLDivElement>(null);
 
   const connectedSources = overview?.sources ?? [];
@@ -62,11 +58,6 @@ export default function ChatComposer({
     connectedSources.find(s => s.id === activeSourceId) ??
     connectedSources[0] ??
     null;
-  const activeSourceIsFile =
-    activeSource?.category === 'file' ||
-    activeSource?.kind === 'file' ||
-    activeSource?.kind === 'excel' ||
-    activeSource?.kind === 'csv';
   const selectedProvider: ModelSelection['provider'] = overview?.provider ?? 'amd';
   const selectedModel =
     overview?.model ?? model ?? overview?.available_models?.amd ?? 'DeepSeek-V4.1-Flash';
@@ -74,8 +65,6 @@ export default function ChatComposer({
     selectedProvider === 'amd'
       ? selectedModel || 'AMD Token Lab'
       : selectedModel || 'Google Gemini';
-
-  const sourceLabel = activeSource ? activeSource.label : 'No sources';
 
   const modelOptions: Array<{
     provider: ModelSelection['provider'];
@@ -119,12 +108,10 @@ export default function ChatComposer({
   useEffect(() => {
     const onOutsideClick = (event: MouseEvent) => {
       const target = event.target as Node;
-      if (!sourceMenuRef.current?.contains(target)) setSourceMenuOpen(false);
       if (!modelMenuRef.current?.contains(target)) setModelOpen(false);
     };
     const onEscape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        setSourceMenuOpen(false);
         setModelOpen(false);
       }
     };
@@ -224,126 +211,20 @@ export default function ChatComposer({
           {/* Left: Sources & AI Provider/Model Selectors */}
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
             {/* Sources Selector */}
-            <div className="relative" ref={sourceMenuRef}>
-              <button
-                type="button"
-                aria-haspopup="listbox"
-                aria-expanded={sourceMenuOpen}
-                onClick={() => {
-                  setModelOpen(false);
-                  setSourceMenuOpen(v => !v);
-                }}
-                title="Select active data source"
-                className={cn(
-                  'inline-flex h-7 max-w-[200px] items-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7B5902]/35 dark:focus-visible:ring-[#EEC067]/40',
-                  sourceMenuOpen || activeSource
-                    ? 'border-[#B6C6F2] bg-[#D9E2FF] text-[#0D1B36] dark:border-[#454C59] dark:bg-[#262A32] dark:text-[#EDF0FF]'
-                    : 'border-[#D4CCBC] bg-[#F6F2EA] text-[#14213D] hover:border-[#B8AF9D] hover:bg-[#EFE9DD] dark:border-[#2C3038] dark:bg-[#1C1E22] dark:text-[#FAF7F2] dark:hover:border-[#3C424D]',
-                )}
-              >
-                {activeSourceIsFile ? (
-                  <FileSpreadsheet
-                    size={13}
-                    strokeWidth={1.6}
-                    className="shrink-0 text-[#7B5902] dark:text-[#EEC067]"
-                  />
-                ) : (
-                  <Database
-                    size={13}
-                    strokeWidth={1.6}
-                    className={cn(
-                      'shrink-0',
-                      connectedSources.length > 0
-                        ? 'text-[#7B5902] dark:text-[#EEC067]'
-                        : 'text-[#6E778C] dark:text-[#8B919E]',
-                    )}
-                  />
-                )}
-                <span className="truncate">{sourceLabel}</span>
-                <ChevronDown size={12} strokeWidth={1.6} className="shrink-0 opacity-75" />
-              </button>
-
-              <div
-                role="listbox"
-                aria-label="Active data source"
-                data-open={sourceMenuOpen ? 'true' : 'false'}
-                style={{ transformOrigin: 'bottom left' }}
-                className="origin-menu absolute bottom-[calc(100%+8px)] left-0 z-50 w-64 rounded-md border border-[#D4CCBC] bg-white p-1.5 shadow-float dark:border-[#2C3038] dark:bg-[#1C1E22] dark:shadow-[0_12px_28px_rgba(8,14,33,0.65)]"
-              >
-                <div className="px-3 py-1.5 text-[11px] font-semibold text-[#3E4A63] dark:text-[#C5C9D0]">
-                  Active data source
-                </div>
-                {connectedSources.length === 0 ? (
-                  <div className="px-3 py-2 text-xs text-[#6E778C] dark:text-[#8B919E]">
-                    No connected data sources
-                  </div>
-                ) : (
-                  connectedSources.map(src => {
-                    const isFile =
-                      src.category === 'file' ||
-                      src.kind === 'file' ||
-                      src.kind === 'excel' ||
-                      src.kind === 'csv';
-                    const isSelected = activeSource?.id === src.id;
-                    return (
-                      <button
-                        key={src.id}
-                        type="button"
-                        role="option"
-                        aria-selected={isSelected}
-                        onClick={() => {
-                          onSelectSource?.(src.id);
-                          setSourceMenuOpen(false);
-                        }}
-                        className="flex w-full items-center gap-2 rounded px-3 py-2 text-left text-xs transition-colors hover:bg-[#F6F2EA] dark:hover:bg-[#24272D]"
-                      >
-                        {isFile ? (
-                          <FileSpreadsheet size={14} strokeWidth={1.5} className="shrink-0 text-[#3E4A63] dark:text-[#C5C9D0]" />
-                        ) : (
-                          <Database size={14} strokeWidth={1.5} className="shrink-0 text-[#3E4A63] dark:text-[#C5C9D0]" />
-                        )}
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate font-medium text-[#14213D] dark:text-[#FAF7F2]">
-                            {src.label}
-                          </span>
-                          <span className="block truncate text-[10px] uppercase tracking-wider text-[#6E778C] dark:text-[#8B919E]">
-                            {src.kind === 'mssql'
-                              ? 'SQL Server'
-                              : src.kind === 'mysql'
-                                ? 'MySQL'
-                                : src.kind === 'postgresql'
-                                  ? 'PostgreSQL'
-                                  : src.kind === 'excel'
-                                    ? 'Excel'
-                                    : src.kind === 'csv'
-                                      ? 'CSV'
-                                      : src.kind}
-                          </span>
-                        </span>
-                        {isSelected && (
-                          <Check size={14} strokeWidth={1.75} className="shrink-0 text-[#7B5902] dark:text-[#EEC067]" />
-                        )}
-                      </button>
-                    );
-                  })
-                )}
-                {onNavigateSources && (
-                  <div className="mt-1 border-t border-[#D4CCBC] pt-1 dark:border-[#2C3038]">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSourceMenuOpen(false);
-                        onNavigateSources();
-                      }}
-                      className="flex w-full items-center gap-1.5 rounded px-3 py-1.5 text-xs font-semibold text-[#7B5902] transition-colors hover:bg-[#F7E6C4] dark:text-[#EEC067] dark:hover:bg-[#3B2B08]"
-                    >
-                      <Plus size={14} strokeWidth={1.75} />
-                      Manage data sources
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
+            <DatasourcePillSelect
+              sources={connectedSources}
+              value={activeSource?.id ?? ''}
+              onChange={id => onSelectSource?.(id)}
+              ariaLabel="Active data source"
+              title="Select active data source"
+              emptyLabel="No sources"
+              placement="top-left"
+              size="sm"
+              onOpenChange={open => {
+                if (open) setModelOpen(false);
+              }}
+              onNavigateSources={onNavigateSources}
+            />
 
             {/* AI Provider / Model Selector */}
             <div className="relative" ref={modelMenuRef}>
@@ -353,24 +234,30 @@ export default function ChatComposer({
                 aria-expanded={modelOpen}
                 disabled={modelBusy}
                 onClick={() => {
-                  setSourceMenuOpen(false);
                   setModelOpen(v => !v);
                 }}
                 title="Select SQL generation provider"
                 className={cn(
-                  'inline-flex h-7 max-w-[210px] items-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7B5902]/35 dark:focus-visible:ring-[#EEC067]/40',
+                  'inline-flex h-7 max-w-[220px] items-center gap-2 rounded-full border bg-[#191A1D] px-3 text-xs font-medium text-[#F5F2EB] transition-all duration-200 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#525866]/50 disabled:opacity-50',
                   modelOpen
-                    ? 'border-[#E5C98B] bg-[#F7E6C4] text-[#412D00] dark:border-[#6B5014] dark:bg-[#3B2B08] dark:text-[#FFDEA4]'
-                    : 'border-[#D4CCBC] bg-[#F6F2EA] text-[#14213D] hover:border-[#B8AF9D] hover:bg-[#EFE9DD] dark:border-[#2C3038] dark:bg-[#1C1E22] dark:text-[#FAF7F2] dark:hover:border-[#3C424D]',
+                    ? 'border-[#4D525E] bg-[#202226] shadow-[0_4px_14px_rgba(0,0,0,0.24)]'
+                    : 'border-[#2F3238] hover:border-[#454A54] hover:bg-[#202226]',
                 )}
               >
                 {modelBusy ? (
-                  <LoaderCircle size={13} strokeWidth={1.6} className="shrink-0 animate-spin text-[#7B5902] dark:text-[#EEC067]" />
+                  <LoaderCircle size={13} strokeWidth={1.65} className="shrink-0 animate-spin text-[#D8B45C]" />
                 ) : (
-                  <Zap size={13} strokeWidth={1.7} className="shrink-0 text-[#7B5902] dark:text-[#EEC067]" />
+                  <Zap size={13} strokeWidth={1.7} className="shrink-0 text-[#D8B45C]" />
                 )}
                 <span className="truncate font-mono text-[11px]">{modelLabel}</span>
-                <ChevronDown size={12} strokeWidth={1.6} className="shrink-0 opacity-75" />
+                <ChevronDown
+                  size={12}
+                  strokeWidth={1.7}
+                  className={cn(
+                    'shrink-0 text-[#9DA3AE] transition-transform duration-200 ease-out',
+                    modelOpen && 'rotate-180 text-[#E6E8EC]',
+                  )}
+                />
               </button>
 
               <div
@@ -378,38 +265,49 @@ export default function ChatComposer({
                 aria-label="Select AI model"
                 data-open={modelOpen ? 'true' : 'false'}
                 style={{ transformOrigin: 'bottom left' }}
-                className="origin-menu absolute bottom-[calc(100%+8px)] left-0 z-50 w-64 rounded-md border border-[#D4CCBC] bg-white p-1.5 shadow-float dark:border-[#2C3038] dark:bg-[#1C1E22] dark:shadow-[0_12px_28px_rgba(8,14,33,0.65)]"
+                className="origin-menu absolute bottom-[calc(100%+8px)] left-0 z-50 flex w-64 flex-col gap-1.5 bg-transparent p-0"
               >
-                <div className="px-3 py-1.5 text-[11px] font-semibold text-[#3E4A63] dark:text-[#C5C9D0]">
-                  SQL generation provider
-                </div>
-                {modelOptions.map(option => (
-                  <button
-                    key={`${option.provider}:${option.model}`}
-                    type="button"
-                    role="option"
-                    aria-selected={selectedProvider === option.provider}
-                    onClick={() =>
-                      void chooseModel({ provider: option.provider, model: option.model })
-                    }
-                    className="flex w-full items-start gap-2 rounded px-3 py-2 text-left transition-colors hover:bg-[#F6F2EA] dark:hover:bg-[#24272D]"
-                  >
-                    <span className="mt-0.5 w-4 shrink-0 text-[#7B5902] dark:text-[#EEC067]">
-                      {selectedProvider === option.provider && <Check size={14} strokeWidth={1.75} />}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-xs font-semibold text-[#14213D] dark:text-[#FAF7F2]">
-                        {option.providerLabel}
+                {modelOptions.map(option => {
+                  const isSelected = selectedProvider === option.provider;
+                  return (
+                    <button
+                      key={`${option.provider}:${option.model}`}
+                      type="button"
+                      role="option"
+                      aria-selected={isSelected}
+                      onClick={() =>
+                        void chooseModel({ provider: option.provider, model: option.model })
+                      }
+                      className={cn(
+                        'flex w-full items-center gap-2.5 rounded-full border px-3.5 py-2 text-left transition-all duration-200 ease-out will-change-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#525866]/50',
+                        'hover:-translate-y-[2.5px] hover:border-[#4D525E] hover:bg-[#23252A] hover:shadow-[0_6px_16px_rgba(0,0,0,0.3)]',
+                        isSelected
+                          ? 'border-[#4D525E] bg-[#23252A] text-[#FAF6ED] shadow-[0_4px_12px_rgba(0,0,0,0.25)]'
+                          : 'border-[#2E3137] bg-[#191A1D] text-[#E6E2D8] shadow-[0_3px_10px_rgba(0,0,0,0.2)]',
+                      )}
+                    >
+                      <Zap
+                        size={13}
+                        strokeWidth={1.7}
+                        className={cn(
+                          'shrink-0',
+                          isSelected ? 'text-[#E3BE66]' : 'text-[#A8A39A]',
+                        )}
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-xs font-medium">
+                          {option.providerLabel}
+                        </span>
+                        <span className="block truncate font-mono text-[10px] text-[#9B978F]">
+                          {option.label} · {option.note}
+                        </span>
                       </span>
-                      <span className="mt-0.5 block truncate font-mono text-[11px] text-[#3E4A63] dark:text-[#C5C9D0]">
-                        {option.label}
-                      </span>
-                      <span className="mt-0.5 block text-[11px] text-[#6E778C] dark:text-[#8B919E]">
-                        {option.note}
-                      </span>
-                    </span>
-                  </button>
-                ))}
+                      {isSelected && (
+                        <Check size={13} strokeWidth={1.9} className="shrink-0 text-[#E3BE66]" />
+                      )}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           </div>

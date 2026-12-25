@@ -10,6 +10,7 @@ import {
   validateRequired,
 } from '../lib/validation';
 import { Button, Empty, FieldError, Input } from './UI';
+import MinimalPillSelect from './MinimalPillSelect';
 
 export default function EmailCompose({
   chatId,
@@ -132,22 +133,23 @@ export default function EmailCompose({
           </div>
         ) : (
           <form className="space-y-4 p-6" onSubmit={send} noValidate>
-            <label className="block">
+            <div className="block">
               <span className="mb-1.5 block text-xs font-semibold text-[#3B4D48] dark:text-[#C5C9D0]">
                 From account
               </span>
-              <select
-                className="field"
-                value={sender}
-                onChange={e => setSender(Number(e.target.value))}
-              >
-                {accounts.map(a => (
-                  <option key={a.id} value={a.id}>
-                    {a.email}
-                  </option>
-                ))}
-              </select>
-            </label>
+              <MinimalPillSelect
+                ariaLabel="From account"
+                fullWidth
+                size="md"
+                alignText="left"
+                value={String(sender)}
+                onChange={val => setSender(Number(val))}
+                options={accounts.map(a => ({
+                  value: String(a.id),
+                  label: a.email,
+                }))}
+              />
+            </div>
 
             <Input
               label="To"

@@ -6,9 +6,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-_ONTOLOGY_PROCESS_OVERRIDE = "ATLAS_FINANCIAL_ONTOLOGY_ENABLED" in os.environ
 load_dotenv(Path(__file__).resolve().parent / ".env")
-ATLAS_FINANCIAL_ONTOLOGY_CONFIG_SOURCE = "process_environment" if _ONTOLOGY_PROCESS_OVERRIDE else "project_dotenv" if "ATLAS_FINANCIAL_ONTOLOGY_ENABLED" in os.environ else "default"
 AUTO_AUTHORIZE_INFERRED = os.getenv("ATLAS_AUTO_AUTHORIZE_INFERRED", "false").strip().lower() in {"1", "true", "yes"}
 SUPPORTED_SQL_PROVIDERS = ("amd", "gemini")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
@@ -53,7 +51,6 @@ OLLAMA_SCHEMA_MAX_TOKENS = max(256, int(os.getenv("OLLAMA_SCHEMA_MAX_TOKENS", "1
 OLLAMA_INTERPRETATION_MAX_TOKENS = max(256, int(os.getenv("OLLAMA_INTERPRETATION_MAX_TOKENS", "1100")))
 OLLAMA_INTERPRETATION_NUM_CTX = max(1024, int(os.getenv("OLLAMA_INTERPRETATION_NUM_CTX", "8192")))
 SCHEMA_UNDERSTANDING_ENABLED = os.getenv("SCHEMA_UNDERSTANDING_ENABLED", "true").lower() in ("1", "true", "yes")
-ATLAS_FINANCIAL_ONTOLOGY_ENABLED = os.getenv("ATLAS_FINANCIAL_ONTOLOGY_ENABLED", "false").lower() in {"1", "true", "yes"}
 SCHEMA_UNDERSTANDING_CACHE_PATH = os.getenv("SCHEMA_UNDERSTANDING_CACHE_PATH", "data/schema_understanding_cache.jsonl")
 SQL_GENERATION_SCHEMA_PATH = os.getenv("SQL_GENERATION_SCHEMA_PATH", "data/sql_generation_schema.json")
 SQL_REPAIR_ATTEMPTS = max(0, min(2, int(os.getenv("SQL_REPAIR_ATTEMPTS", "3"))))
@@ -68,7 +65,11 @@ RESULT_BATCH_SIZE = max(1, int(os.getenv("ATLAS_RESULT_BATCH_SIZE", "500")))
 RESULT_TTL_SECONDS = max(60, int(os.getenv("ATLAS_RESULT_TTL_SECONDS", "86400")))
 EXCHANGE_RATE_URL = os.getenv("ATLAS_EXCHANGE_RATE_URL", "https://api.frankfurter.dev").rstrip("/")
 EXCHANGE_RATE_TIMEOUT_SECONDS = max(1.0, float(os.getenv("ATLAS_EXCHANGE_RATE_TIMEOUT_SECONDS", "5")))
-EXCHANGE_RATE_CACHE_SECONDS = max(0, int(os.getenv("ATLAS_EXCHANGE_RATE_CACHE_SECONDS", "3600")))
+EXCHANGE_RATE_CACHE_SECONDS = max(0, int(os.getenv("ATLAS_EXCHANGE_RATE_CACHE_SECONDS", "43200")))
+EXCHANGE_RATE_STALE_MAX_SECONDS = max(
+    EXCHANGE_RATE_CACHE_SECONDS,
+    int(os.getenv("ATLAS_EXCHANGE_RATE_STALE_MAX_SECONDS", "604800")),
+)
 # Monetary display policy. This is deliberately independent from source-data metadata:
 # when a source has no currency metadata, it is an auditable application assumption.
 ATLAS_DEFAULT_CURRENCY = os.getenv("ATLAS_DEFAULT_CURRENCY", "INR").strip().upper() or "INR"
@@ -127,15 +128,8 @@ ATLAS_MODEL_REPETITION_MAX = max(3, int(os.getenv("ATLAS_MODEL_REPETITION_MAX", 
 ATLAS_REASONING_REPAIR_TEMPERATURE = max(0.0, min(1.0, float(os.getenv("ATLAS_REASONING_REPAIR_TEMPERATURE", "0.1"))))
 ATLAS_MODEL_SEED = int(os.getenv("ATLAS_MODEL_SEED", "0"))
 
-ATLAS_METRIC_INTELLIGENCE_ENABLED = os.getenv("ATLAS_METRIC_INTELLIGENCE_ENABLED", "true").lower() in {"1", "true", "yes"}
 SMTP_TIMEOUT_SECONDS = max(1.0, float(os.getenv("SMTP_TIMEOUT_SECONDS", "30")))
 EMAIL_MAX_ATTACHMENT_BYTES = max(1, int(os.getenv("EMAIL_MAX_ATTACHMENT_BYTES", str(20 * 1024 * 1024))))
-
-ATLAS_FINANCIAL_ONTOLOGY_ENABLED=os.getenv("ATLAS_FINANCIAL_ONTOLOGY_ENABLED", "false").lower() in {"1", "true", "yes"}
-ATLAS_COMMERCE_ONTOLOGY_ENABLED=os.getenv("ATLAS_COMMERCE_ONTOLOGY_ENABLED", "false").lower() in {"1", "true", "yes"}
-ATLAS_CUSTOMER_ONTOLOGY_ENABLED=os.getenv("ATLAS_CUSTOMER_ONTOLOGY_ENABLED", "false").lower() in {"1", "true", "yes"}
-ATLAS_MARKETING_ONTOLOGY_ENABLED=os.getenv("ATLAS_MARKETING_ONTOLOGY_ENABLED", "false").lower() in {"1", "true", "yes"}
-ATLAS_OPERATIONS_ONTOLOGY_ENABLED=os.getenv("ATLAS_OPERATIONS_ONTOLOGY_ENABLED", "false").lower() in {"1", "true", "yes"}
 
 # Native BI Dashboard configuration (never prefixed with ATLAS_INTENT_).
 ATLAS_DASHBOARD_ENABLED = os.getenv("ATLAS_DASHBOARD_ENABLED", "true").strip().lower() in {"1", "true", "yes"}

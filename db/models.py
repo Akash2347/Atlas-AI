@@ -240,14 +240,6 @@ schema_workspace_layouts = Table(
     Column("updated_at", Text, nullable=False),
 )
 
-analytical_metadata = Table(
-    "analytical_metadata",
-    METADATA,
-    Column("user_id", Integer, primary_key=True),
-    Column("version", Integer, nullable=False),
-    Column("payload", Text, nullable=False),
-)
-
 datasource_documents = Table(
     "datasource_documents",
     METADATA,

@@ -86,9 +86,6 @@ class ReasoningEngine:
             budget.request_id,
         )
         schema_key = fingerprint(schema)
-        from metadata.ontology import runtime_diagnostics
-        ontology_runtime = runtime_diagnostics()
-        LOG.info("ontology_request request_id=%s configuration=%s", budget.request_id, json.dumps(ontology_runtime))
         resume_schema_key = schema.get("workspace_schema_fingerprint", schema_key)
         plan, search, controller = None, None, None
         planning_start = None
@@ -104,11 +101,7 @@ class ReasoningEngine:
             inferred = [m for m in resolutions if m.get("semantic_state") == "INFERRED"]
             executed = result.get("verification", {}).get("status") == "VERIFIED"
             result["metric_resolution"] = {"state": ("INFERRED" if inferred else "VERIFIED") if executed else "UNSUPPORTED",
-                "metrics": resolutions, "outcomes": resolution_schema.get("metric_resolution_outcomes", []), "question": question,
-                "ontology": ontology_runtime}
-            LOG.info("ontology_resolution request_id=%s candidate_count=%d outcomes=%s", budget.request_id,
-                sum(o.get("candidate_expression") is not None for o in result["metric_resolution"]["outcomes"]),
-                json.dumps([{key: o.get(key) for key in ("concept_id", "semantic_state", "execution_authorized")} for o in result["metric_resolution"]["outcomes"]]))
+                "metrics": resolutions, "outcomes": resolution_schema.get("metric_resolution_outcomes", []), "question": question}
             if not executed and any(outcome["outcome"] == "AMBIGUOUS" for outcome in result["metric_resolution"]["outcomes"]):
                 result["metric_resolution"]["state"] = "AMBIGUOUS"
             if executed and inferred:
@@ -117,15 +110,10 @@ class ReasoningEngine:
                 result.setdefault("limitations", []).append("Business meaning is inferred under an explicitly enabled policy; structural and SQL verification do not approve that meaning.")
             if schema.get("inactive_metric_definitions"):
                 result.setdefault("limitations", []).append(schema["inactive_metric_definitions"])
-            if schema.get("inactive_business_metadata_sources"):
-                result.setdefault("limitations", []).append("Saved relationship/key metadata for inactive sources was preserved but was not applied to this analysis.")
             audit = result.setdefault("analysis_audit", {})
             audit["semantic_resolution"] = {"request_id": budget.request_id,
                 "schema_policy_fingerprint": schema_key, "outcomes": result["metric_resolution"]["outcomes"],
-                "proposal_source": "conditional Qwen ontology grounding and existing structured planner" if metrics.get("ontology_grounding_model_calls")
-                    else "deterministic semantic grounding; existing structured planner"}
-            if schema.get("_ontology_proposals"):
-                audit["ontology_proposals"] = schema["_ontology_proposals"]
+                "proposal_source": "deterministic semantic grounding; existing structured planner"}
             if extractor.metric_resolutions:
                 audit["metric_resolutions"] = extractor.metric_resolutions
             if controller is not None:
@@ -288,24 +276,6 @@ class ReasoningEngine:
                 mode = pending.mode
             if mode not in {"strict", "exploratory"}:
                 raise ValueError("Unknown analytical verification mode")
-            from metadata.ontology import enabled, ground_with_model, context as ontology_context
-            if enabled() and ontology_context(question):
-                grounding_calls = budget.reasoning_calls
-                with budget.stage("ontology_grounding"):
-                    schema = ground_with_model(self.provider, question, schema)
-                metrics["ontology_grounding_model_calls"] = budget.reasoning_calls - grounding_calls
-                from metadata.ontology import packs
-                schema_key = fingerprint([schema, packs()])
-                from agent.verification.question_constraints import metric_resolution_schema
-                ontology_schema = metric_resolution_schema(question, schema)
-                blocked = [o for o in ontology_schema.get("metric_resolution_outcomes", [])
-                           if o.get("concept_id") and not o["execution_authorized"]]
-                if blocked:
-                    if any(o["outcome"] == "AMBIGUOUS" and not o.get("physical_bindings") for o in blocked):
-                        return unresolved_source({"reason": "Multiple candidate tables match the requested count",
-                                                  "outcomes": blocked})
-                    return unresolved_evidence([o["requested_metric"] + ": " + "; ".join(
-                        o["missing_information"] or o["evidence"]) for o in blocked])
             # Day AND timezone and exact context protect relative-time plans; no result cache.
             now = budget.reference_timestamp
             key = fingerprint({"question": question, "history": history, "schema": schema_key,

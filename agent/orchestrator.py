@@ -63,7 +63,6 @@ class DataAgent:
         self._schema_enriched = False
         self.schema_resolution_mode = "uninitialized"
         self.activity_callback = None
-        self.business_metadata = None  # compatibility only; the new workflow uses physical evidence
         self.pipeline = AtlasPipeline(self.sql_connectors, self.excel_sources,
                                       provider=self.llm_provider, model=self.sql_model,
                                       knowledge_store=self.knowledge_store)
@@ -81,6 +80,23 @@ class DataAgent:
         self._sql_generation_schema = self.pipeline.build_sql_generation_schema(
             self._schema, authorization_context=self.authorization_context
         )
+        # Propagate verified spreadsheet column descriptions into semantic_hints so
+        # Schema Explorer displays column hints alongside table descriptions for Excel/CSV.
+        for source_name, enriched_sheet in ((self._sql_generation_schema or {}).get("excel") or {}).items():
+            target_sheet = (self._schema.get("excel") or {}).get(source_name)
+            if not isinstance(target_sheet, dict) or not isinstance(enriched_sheet, dict):
+                continue
+            hints_bucket = target_sheet.setdefault("semantic_hints", {})
+            if isinstance(hints_bucket, dict):
+                col_hints = hints_bucket.setdefault("columns", {})
+                if isinstance(col_hints, dict):
+                    for col_name, col_meta in (enriched_sheet.get("columns") or {}).items():
+                        if isinstance(col_meta, dict) and isinstance(col_meta.get("description"), str) and col_meta["description"].strip():
+                            col_hints.setdefault(col_name, col_meta["description"].strip())
+                if isinstance(enriched_sheet.get("description"), str) and enriched_sheet["description"].strip():
+                    tables_bucket = hints_bucket.setdefault("tables", {})
+                    if isinstance(tables_bucket, dict):
+                        tables_bucket.setdefault(source_name, {})["description"] = enriched_sheet["description"].strip()
         self.schema_resolution_mode = getattr(
             self.pipeline.schema_understanding, "last_resolution_mode", "persistent_cache_hit"
         )

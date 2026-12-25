@@ -166,9 +166,12 @@ async def _lifespan(_app: FastAPI):
                 "rust_inference_startup_check status=failed category=%s message=%s",
                 rust_status.category, rust_status.message,
             )
+    from web_api.currency import RATES as _FX_RATES
+    _FX_RATES.start_auto_refresh()
     try:
         yield
     finally:
+        _FX_RATES.stop_auto_refresh()
         shutdown_rust_inference()
         dispose_all_engines()
 

@@ -24,7 +24,6 @@ class SemanticMetricResolution(StrictModel):
     aggregation: str | None = None
     input_grain: dict = Field(default_factory=dict)
     output_grain: list[str] = Field(default_factory=list)
-    ontology_version: str | None = None
     missing_information: list[str] = Field(default_factory=list)
 
 

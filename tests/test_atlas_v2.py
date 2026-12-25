@@ -262,12 +262,13 @@ def join_plan(join_type="inner", backend="sql", reverse=False):
 
 
 def relational_excel_schema():
-    from metadata.business_metadata import apply_metadata, BusinessMetadata
-    metadata = {"definitions": {}, "relationships": [{
+    schema = excel_schema()
+    schema["verified_relationships"] = [{
         "left": {"source": {"kind": "excel", "source_id": "Observations", "table": "Observations"}, "columns": ["parent_id"]},
-        "right": {"source": {"kind": "excel", "source_id": "Groups", "table": "Groups"}, "columns": ["id"]}}], "keys": [
-        {"source": {"kind": "excel", "source_id": "Groups", "table": "Groups"}, "columns": ["id"]}]}
-    return apply_metadata(excel_schema(), {"version": 1, "metadata": metadata}, frame_sources())
+        "right": {"source": {"kind": "excel", "source_id": "Groups", "table": "Groups"}, "columns": ["id"]},
+    }]
+    schema["excel"]["Groups"]["columns"]["id"]["primary_key"] = True
+    return schema
 
 
 @pytest.mark.parametrize("kind,expected", [("inner", [1, 2, 3]), ("left", [1, 2, 3, 4]),
@@ -412,18 +413,6 @@ def test_exploratory_policy_never_certifies_an_unsupported_business_assumption()
     legacy = p.model_dump(mode="json")
     legacy["mode"] = "strict"
     assert AnalyticalPlan.model_validate(legacy).mode == "exploratory"
-
-
-def test_metadata_is_versioned_and_keys_are_checked(tmp_path):
-    from metadata.business_metadata import BusinessMetadataStore, BusinessMetadata, apply_metadata
-    store = BusinessMetadataStore(tmp_path / "metadata.db")
-    data = BusinessMetadata(definitions={"metric": "A user supplied definition"})
-    assert store.put(1, data)["version"] == 1
-    assert store.put(1, data)["version"] == 2
-    assert store.get(2)["metadata"]["definitions"] == {}
-    invalid = BusinessMetadata.model_validate({"keys": [{"source": {"kind": "excel", "source_id": "Observations", "table": "Observations"}, "columns": ["bucket"]}]})
-    with pytest.raises(ValueError, match="not unique"):
-        apply_metadata(excel_schema(), {"version": 1, "metadata": invalid.model_dump()}, frame_sources())
 
 
 def test_schema_change_is_detected_at_execution_boundary(connector):
